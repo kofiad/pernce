@@ -12,7 +12,7 @@ import { fromBase64, setCryptoProvider, toBase64 } from "../sync/crypto";
 import { runSync, type SyncResult } from "../sync/engine";
 import { hasOutbox } from "../sync/outbox";
 import { LEGACY_SECRET_KEYS, SECRET_KEYS } from "../sync/secretKeys";
-import { getServer, getSyncStatus, setSyncState } from "../sync/state";
+import { getServer, getSyncStatus, pollDelay, setSyncState } from "../sync/state";
 import { syncCryptoProvider } from "./syncCrypto";
 import { SYNC_URL } from "./syncFeature";
 
@@ -147,18 +147,6 @@ export function requestSync(): Promise<SyncResult> | null {
 /** Wait after the last local write before pushing, so a burst of edits
  * (a form that saves several rows) goes up together. */
 const DEBOUNCE_MS = 1000;
-
-/** While the app is in the foreground it pulls on a timer, so edits from
- * another device show up without leaving and returning. A run with nothing
- * new is one cheap pull. The timer slows down while nothing is happening:
- * every 5 s for 2 minutes after the last activity (opening the app, a
- * local edit, a sync that moved anything), then every 15 s, and every 30 s
- * after 10 minutes. */
-export function pollDelay(idleMs: number): number {
-  if (idleMs < 2 * 60_000) return 5_000;
-  if (idleMs < 10 * 60_000) return 15_000;
-  return 30_000;
-}
 
 /** Sync on app start, on returning to the foreground, on a timer while in
  * the foreground, and shortly after local writes (§5.2). Mounted once at the root, which also registers the

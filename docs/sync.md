@@ -163,12 +163,18 @@ Code: `web/src/sync/tokens.ts`, `accounts.ts`; table `sync_sessions`.
   refresh rotates it. Access tokens carry the session id and the hash of
   the refresh token they came with (`sid`, `rth`); the first signed-in
   request with one marks that refresh token used (`markTokenUsed`, in the
-  sync auth middleware). Presenting the immediately previous token again
+  sync auth middleware; best-effort, so a failed mark never fails the
+  request, and each server instance remembers the pairs it has marked so
+  later requests skip the write). Presenting the immediately previous token again
   is then a replay (someone else has a copy) and ends that session. Before
   that, it is a retry: the device sent it but never got the reply (lost
   signal, the app suspended or killed mid-request), so the server swaps it
   again rather than sign the device out, which used to stop sync on that
-  device until someone noticed. The client refreshes shortly before expiry
+  device until someone noticed. A retry also swaps out the current token,
+  which the server remembers (`superseded_token_hash`): if that token is
+  ever presented, its device did get the reply and someone else retried
+  from an older copy, so the session ends rather than leave them holding
+  it. The client refreshes shortly before expiry
   and on a 401, one refresh at a time (across browser tabs too, with Web
   Locks), and re-reads the stored session before treating a 401 as the end.
 - `POST /api/sync/logout` ends one device's session. A password reset ends
@@ -262,7 +268,8 @@ collisions are settled before anything is pushed.
   as an error.
 
 **When sync runs** (`mobile/src/lib/sync.ts`): at app start, on return to the
-foreground, on a timer while the app is in the foreground (`pollDelay`:
+foreground, on a timer while the app is in the foreground (`pollDelay` in
+`mobile/src/sync/state.ts`:
 every 5 seconds for 2 minutes after the last activity, then every 15, and
 every 30 after 10 minutes; opening the app, a local edit or a sync that
 moved anything counts as activity), 1 second after the last local write when there is something

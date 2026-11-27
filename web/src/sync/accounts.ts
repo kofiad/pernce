@@ -260,7 +260,14 @@ export async function login(
  * Once an access token from the new token reaches the server
  * (markTokenUsed), the device evidently has it, and the previous token
  * showing up again means someone else has a copy: the session ends, so
- * neither copy works. */
+ * neither copy works.
+ *
+ * A retry swaps out the current token too, which only a lost reply should
+ * have carried. But the device may have got that reply after all (and been
+ * killed before using it), with someone else retrying from an older copy:
+ * the retry would then hand them the session and leave the device's token
+ * looking merely unknown. So the swapped-out token is remembered
+ * (`supersededTokenHash`), and presenting it ends the session. */
 export async function refresh(refreshToken: string, ctx: SyncContext): Promise<SyncSession> {
   const hash = hashRefreshToken(refreshToken);
   const now = ctx.now();
@@ -268,7 +275,12 @@ export async function refresh(refreshToken: string, ctx: SyncContext): Promise<S
   let retry = false;
   if (!session) {
     const [previous] = await ctx.db.select().from(syncSessions).where(eq(syncSessions.previousTokenHash, hash)).limit(1);
-    if (!previous) throw unauthorized();
+    if (!previous) {
+      // A token a retry swapped out: the session was taken over from an
+      // older copy. End it so neither holder keeps it.
+      await ctx.db.delete(syncSessions).where(eq(syncSessions.supersededTokenHash, hash));
+      throw unauthorized();
+    }
     if (previous.tokenUsed) {
       await ctx.db.delete(syncSessions).where(eq(syncSessions.id, previous.id));
       throw unauthorized();
@@ -290,6 +302,9 @@ export async function refresh(refreshToken: string, ctx: SyncContext): Promise<S
       // so the device can retry again if this reply is lost too.
       previousTokenHash: hash,
       tokenUsed: false,
+      // The token this retry swaps out was never the device's, as far as
+      // the server can tell; if it shows up, the session was taken over.
+      ...(retry ? { supersededTokenHash: session.tokenHash } : {}),
       lastUsedAt: new Date(now),
       expiresAt: new Date(now + REFRESH_TOKEN_TTL_MS),
     })
@@ -310,10 +325,19 @@ export async function refresh(refreshToken: string, ctx: SyncContext): Promise<S
   return { accessToken: access.token, accessTokenExpiresAt: access.expiresAt, refreshToken: next };
 }
 
+/** Session tokens this server instance has already marked, so a device's
+ * later requests skip the write: every refresh issues a new token hash, so
+ * a marked pair never needs marking again. Bounded; a forgotten entry only
+ * costs one no-op UPDATE. Per instance (Node process or Worker isolate). */
+const marked = new Set<string>();
+const MARKED_MAX = 1000;
+
 /** An access token issued with the session's current refresh token reached
  * the server: the device has that token, so the previous one may no longer
  * be swapped (see refresh). A no-op for an older token or once marked. */
 export async function markTokenUsed(session: AccessTokenSession, ctx: SyncContext): Promise<void> {
+  const key = `${session.sessionId}:${session.tokenHash}`;
+  if (marked.has(key)) return;
   await ctx.db
     .update(syncSessions)
     .set({ tokenUsed: true })
@@ -324,6 +348,8 @@ export async function markTokenUsed(session: AccessTokenSession, ctx: SyncContex
         eq(syncSessions.tokenUsed, false),
       ),
     );
+  if (marked.size >= MARKED_MAX) marked.clear();
+  marked.add(key);
 }
 
 export async function logout(refreshToken: string, ctx: SyncContext): Promise<void> {

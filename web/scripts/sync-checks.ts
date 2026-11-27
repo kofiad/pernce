@@ -180,6 +180,33 @@ export async function runSyncChecks(db: DbClient): Promise<number> {
     (await outcome(() => accounts.refresh(r2.refreshToken, ctx))) === "unauthorized",
   );
   check("Other devices' sessions are untouched", (await outcome(() => accounts.refresh(aliceSession.refreshToken, ctx))) === "ok");
+  // The device got its new token but was killed before using it, and
+  // someone else retries from an older copy and keeps refreshing.
+  const tablet = await accounts.login({ email: alice.email, authKey: alice.authKey }, ctx);
+  const kept = await accounts.refresh(tablet.refreshToken, ctx);
+  const taken = await accounts.refresh(tablet.refreshToken, ctx);
+  await use(taken.accessToken);
+  const takenLater = await accounts.refresh(taken.refreshToken, ctx);
+  await use(takenLater.accessToken);
+  check(
+    "The token a retry swapped out ends the session when its device presents it",
+    (await outcome(() => accounts.refresh(kept.refreshToken, ctx))) === "unauthorized" &&
+      (await outcome(() => accounts.refresh(takenLater.refreshToken, ctx))) === "unauthorized",
+  );
+  // Two refreshes with the same token at once (tabs without a lock): the
+  // database decides the order; either the second is refused as a lost
+  // race or swapped as a retry, but the session survives on a winner.
+  const desk = await accounts.login({ email: alice.email, authKey: alice.authKey }, ctx);
+  const raced = await Promise.allSettled([accounts.refresh(desk.refreshToken, ctx), accounts.refresh(desk.refreshToken, ctx)]);
+  const won = raced.flatMap((r) => (r.status === "fulfilled" ? [tokens.hashRefreshToken(r.value.refreshToken)] : []));
+  const [deskRow] = await db
+    .select()
+    .from(schema.syncSessions)
+    .where(eq(schema.syncSessions.previousTokenHash, tokens.hashRefreshToken(desk.refreshToken)));
+  check(
+    "Concurrent refreshes with one token leave the session alive on a winner's token",
+    won.length >= 1 && !!deskRow && won.includes(deskRow.tokenHash),
+  );
   const phone = await accounts.login({ email: alice.email, authKey: alice.authKey }, ctx);
   await accounts.logout(phone.refreshToken, ctx);
   check("Signing out ends that session", (await outcome(() => accounts.refresh(phone.refreshToken, ctx))) === "unauthorized");

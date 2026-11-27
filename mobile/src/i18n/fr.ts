@@ -108,6 +108,18 @@ export const fr: Messages = {
     noTransactionsBody: "Touchez + pour ajouter une dépense, un revenu ou un virement.",
   },
 
+  syncBanner: {
+    stopped: "Synchronisation arrêtée",
+    signedOutBody: "Reconnectez-vous pour garder cet appareil à jour.",
+    signIn: "Se connecter",
+    needsKeyBody: "Déverrouillez vos données synchronisées pour garder cet appareil à jour.",
+    unlock: "Déverrouiller",
+    failing: "La synchronisation ne fonctionne pas",
+    failingBody: (lastSynced: string | null) =>
+      `${lastSynced ? `Dernière synchronisation le ${lastSynced}.` : "Jamais synchronisé."} Les modifications restent sur ce téléphone.`,
+    details: "Détails",
+  },
+
   accounts: {
     totalAcross: (n: number) => `Total sur ${n} ${s(n, "compte", "comptes")}`,
     showTotalsIn: "Afficher les totaux en",

@@ -108,6 +108,19 @@ export const en = {
     noTransactionsBody: "Tap + to add an expense, income or transfer.",
   },
 
+  /** Home's sync-banner (M05a/M05b): sync has stopped on this device. */
+  syncBanner: {
+    stopped: "Sync stopped",
+    signedOutBody: "Sign in again to keep this device up to date.",
+    signIn: "Sign in",
+    needsKeyBody: "Unlock your synced data to keep this device up to date.",
+    unlock: "Unlock",
+    failing: "Sync isn’t working",
+    failingBody: (lastSynced: string | null) =>
+      `${lastSynced ? `Last synced ${lastSynced}.` : "Never synced."} Changes stay on this phone.`,
+    details: "Details",
+  },
+
   accounts: {
     totalAcross: (n: number) => `Total across ${n} ${s(n, "account", "accounts")}`,
     showTotalsIn: "Show totals in",

@@ -22,6 +22,13 @@
       "when": 1795757449668,
       "tag": "0002_session_token_used",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1795762683142,
+      "tag": "0003_session_superseded_token",
+      "breakpoints": true
     }
   ]
 }

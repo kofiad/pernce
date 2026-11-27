@@ -163,23 +163,32 @@ export function recordSyncResult(db: DB, result: { error: string | null; rejecte
 /** Syncs failing for longer than this get a banner on Home. */
 const FAILING_NOTICE_MS = 24 * 60 * 60 * 1000;
 
-/** What Home's sync-banner says (docs/design, M05a/M05b), or null while
+/** Why Home's sync-banner shows (docs/design, M05a/M05b), or null while
  * sync is off or working. Sync stops without the owner noticing when the
  * session ends or the data key is needed; that, or a day of failed syncs,
- * is worth saying on Home rather than only on the Sync screen. */
-export type SyncNotice = { title: string; body: string; action: string };
+ * is worth saying on Home rather than only on the Sync screen. The words
+ * are the screen's (i18n `syncBanner`). */
+export type SyncNotice =
+  | { kind: "signed_out" }
+  | { kind: "needs_key" }
+  | { kind: "failing"; lastSyncAt: string | null };
 
 export function syncNotice(status: SyncStatus, now: number = Date.now()): SyncNotice | null {
-  if (status.state === "signed_out") {
-    return { title: "Sync stopped", body: "Sign in again to keep this device up to date.", action: "Sign in" };
-  }
-  if (status.state === "needs_key") {
-    return { title: "Sync stopped", body: "Unlock your synced data to keep this device up to date.", action: "Unlock" };
-  }
+  if (status.state === "signed_out") return { kind: "signed_out" };
+  if (status.state === "needs_key") return { kind: "needs_key" };
   if (status.state !== "on" || !status.failingSince) return null;
   if (now - new Date(status.failingSince).getTime() < FAILING_NOTICE_MS) return null;
-  const last = status.lastSyncAt
-    ? `Last synced ${new Date(status.lastSyncAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}.`
-    : "Never synced.";
-  return { title: "Sync isn’t working", body: `${last} Changes stay on this device.`, action: "Details" };
+  return { kind: "failing", lastSyncAt: status.lastSyncAt };
+}
+
+/** While the app is in the foreground it pulls on a timer, so edits from
+ * another device show up without leaving and returning. A run with nothing
+ * new is one cheap pull. The timer slows down while nothing is happening:
+ * every 5 s for 2 minutes after the last activity (opening the app, a
+ * local edit, a sync that moved anything), then every 15 s, and every 30 s
+ * after 10 minutes. */
+export function pollDelay(idleMs: number): number {
+  if (idleMs < 2 * 60_000) return 5_000;
+  if (idleMs < 10 * 60_000) return 15_000;
+  return 30_000;
 }
