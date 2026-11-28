@@ -3,7 +3,6 @@ import { ActivityIndicator, View } from "react-native";
 import { Icon } from "../components/Icon";
 import { Button, Card, Group, GroupLabel, Inline, NavHeader, Note, Row, Screen, T } from "../components/ui";
 import {
-  exportBackup,
   exportTransactionsCsv,
   importBackup,
   importTransactionsCsv,
@@ -12,6 +11,7 @@ import {
 import { countTransactions } from "../data/transactions";
 import { db } from "../db/client";
 import { translateError } from "../i18n";
+import { shareBackup } from "../lib/backupFile";
 import { useData } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 import { pickTextFile, shareTextFile, stampedName } from "../lib/files";
@@ -87,10 +87,7 @@ export default function DataScreen() {
     }
   }
 
-  const exportJson = () =>
-    run("json", () =>
-      shareTextFile(stampedName("pernce-backup", "json"), JSON.stringify(exportBackup(db), null, 2), "application/json", "public.json"),
-    );
+  const exportJson = () => run("json", shareBackup);
   const exportCsv = () =>
     run("csv", () =>
       shareTextFile(stampedName("pernce-transactions", "csv"), exportTransactionsCsv(db), "text/csv", "public.comma-separated-values-text"),

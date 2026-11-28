@@ -3,7 +3,7 @@ import {
   sanitizeAmountInput,
   toLocalISODate,
 } from "@pernce/core";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ComponentRef, type ReactNode, type Ref } from "react";
 import { FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { AccountWithBalance } from "../data/accounts";
@@ -196,9 +196,6 @@ export function ChoiceSheet({
   fill?: boolean;
   children: ReactNode;
 }) {
-  const { c } = useTheme();
-  const t = useT();
-  const insets = useSafeAreaInsets();
   const { wide } = useLayout();
   // Wide screens: a 440 dialog, stacked over whatever opened it (W11).
   if (wide) {
@@ -222,26 +219,55 @@ export function ChoiceSheet({
     >
       {/* Lifted above the keyboard, e.g. for the hex or search field. */}
       <KeyboardBox>
-        <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel={t.common.close} />
-        <View
-          style={[
-            s.sheet,
-            fill ? { height: "80%" } : null,
-            { backgroundColor: c.sheet, borderColor: c.hairline, paddingBottom: insets.bottom + 16 },
-          ]}
-        >
-          <View style={[ui.grab, { backgroundColor: c.stone }]} />
-          <SheetHeader title={title} onClose={onClose} />
-          {scroll ? (
-            <ScrollView contentContainerStyle={{ paddingHorizontal: GUTTER, paddingTop: 12 }} keyboardShouldPersistTaps="handled">
-              {children}
-            </ScrollView>
-          ) : (
-            <View style={[{ paddingHorizontal: GUTTER, paddingTop: 12 }, fill ? { flex: 1 } : null]}>{children}</View>
-          )}
-        </View>
+        <SheetSurface title={title} onClose={onClose} scroll={scroll} fill={fill}>
+          {children}
+        </SheetSurface>
       </KeyboardBox>
     </Modal>
+  );
+}
+
+/** ChoiceSheet's dim and sheet, without the Modal. */
+export function SheetSurface({
+  title,
+  onClose,
+  scroll = true,
+  fill,
+  surfaceRef,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  scroll?: boolean;
+  fill?: boolean;
+  surfaceRef?: Ref<ComponentRef<typeof View>>;
+  children: ReactNode;
+}) {
+  const { c } = useTheme();
+  const t = useT();
+  const insets = useSafeAreaInsets();
+  return (
+    <>
+      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel={t.common.close} />
+      <View
+        ref={surfaceRef}
+        style={[
+          s.sheet,
+          fill ? { height: "80%" } : null,
+          { backgroundColor: c.sheet, borderColor: c.hairline, paddingBottom: insets.bottom + 16 },
+        ]}
+      >
+        <View style={[ui.grab, { backgroundColor: c.stone }]} />
+        <SheetHeader title={title} onClose={onClose} />
+        {scroll ? (
+          <ScrollView contentContainerStyle={{ paddingHorizontal: GUTTER, paddingTop: 12 }} keyboardShouldPersistTaps="handled">
+            {children}
+          </ScrollView>
+        ) : (
+          <View style={[{ paddingHorizontal: GUTTER, paddingTop: 12 }, fill ? { flex: 1 } : null]}>{children}</View>
+        )}
+      </View>
+    </>
   );
 }
 

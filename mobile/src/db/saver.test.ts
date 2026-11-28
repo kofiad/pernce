@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createSaver, type SaverOptions } from "./saver";
 
 function setup(over: Partial<SaverOptions> = {}) {
-  const s = { changes: 1, stopped: false, stored: [] as number[] };
+  const s = { changes: 1, stopped: false, failing: false, stored: [] as number[] };
   const save = createSaver({
     changes: async () => s.changes,
     serialize: async () => new Uint8Array([s.changes]),
@@ -12,6 +12,9 @@ function setup(over: Partial<SaverOptions> = {}) {
     stopped: () => s.stopped,
     stop: () => {
       s.stopped = true;
+    },
+    failing: (now) => {
+      s.failing = now;
     },
     ...over,
   });
@@ -75,9 +78,20 @@ test("a write that fails is tried again without a new change, and never stops sa
       stored.push(image[0]);
     },
   });
-  for (let i = 0; i < 5; i++) await save();
+  const reported: boolean[] = [];
+  for (let i = 0; i < 5; i++) {
+    await save();
+    reported.push(s.failing);
+  }
+  assert.deepEqual(reported, [false, false, true, true, true], "reported from the third in a row");
   assert.equal(s.stopped, false);
   fail = false;
   await save();
   assert.deepEqual(stored, [1]);
+  assert.equal(s.failing, false, "and cleared by the first that works");
+  s.changes = 2;
+  fail = true;
+  await save();
+  await save();
+  assert.equal(s.failing, false, "the count starts again");
 });

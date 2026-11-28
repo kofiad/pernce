@@ -238,6 +238,13 @@ What differs on web:
   stops, the last good copy stays and the app asks for a reload. An error
   while checking isn't damage: at start the check is tried twice, then the
   app offers a reload and a download, not "Start fresh".
+- **Saves the browser refuses**: after three failed IndexedDB writes in a
+  row the notification bell shows a warning with a backup export, and its
+  panel opens by itself once (`src/components/NotificationPanel.tsx`),
+  when nothing is being typed and no form or dialog is open. Saving goes on
+  trying, and the warning goes when a save works. react-native-web's
+  `Modal` takes focus as it opens, so the popover, and the sheet when it
+  opens by itself, aren't Modals.
 - **Which copy it starts from** (`src/db/startup.ts`): its own, else the one
   saved before the rename, else the old OPFS database. An older copy
   replaces nothing until it has passed its check, and the OPFS original is

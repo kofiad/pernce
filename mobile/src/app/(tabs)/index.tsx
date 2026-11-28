@@ -35,6 +35,7 @@ import { useLayout } from "../../lib/layout";
 import { fmtBare, fmtMajor, fmtMinor, fmtShort } from "../../lib/money";
 import { useTheme } from "../../lib/theme";
 import { useAutoRates } from "../../lib/useAutoRates";
+import { NotificationBell } from "../../components/NotificationBell";
 import { SyncBannerSlot, useSyncRefresh } from "../../lib/syncFeature";
 
 /** M05 Home: net worth in the base currency, holdings per currency, quick
@@ -199,9 +200,12 @@ export default function Home() {
         <T variant="heading" numberOfLines={1} style={{ flexShrink: 1 }}>
           {name || "Pernce"}
         </T>
-        <Pressable accessibilityRole="button" accessibilityLabel={t.common.settings} onPress={() => router.push("/settings")}>
-          {profile ? <ProfileAvatar profile={profile} /> : null}
-        </Pressable>
+        <Inline gap={8}>
+          <NotificationBell />
+          <Pressable accessibilityRole="button" accessibilityLabel={t.common.settings} onPress={() => router.push("/settings")}>
+            {profile ? <ProfileAvatar profile={profile} /> : null}
+          </Pressable>
+        </Inline>
       </Between>
       <SyncBannerSlot />
 
