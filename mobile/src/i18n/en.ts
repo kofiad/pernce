@@ -316,6 +316,21 @@ export const en = {
     unlock: "Unlock",
   },
 
+  errorScreen: {
+    crashed: "Something went wrong",
+    crashedBody: "Pernce couldn’t show this screen.",
+    reload: "Reload",
+    tryAgain: "Try again",
+    notSaving: "Reload to keep going",
+    notSavingBody: "Pernce can’t save new changes right now. Your last saved copy is safe, but your latest changes may be missing after you reload.",
+    damaged: "Your saved data is damaged",
+    damagedBody:
+      "Pernce can’t open the copy saved in this browser, and hasn’t changed it. If you use sync, start fresh and sign in to get your synced data back.",
+    damagedNote: "Starting fresh keeps the damaged copy in this browser. Changes that were never synced are only in that copy.",
+    startFresh: "Start fresh",
+    downloadCopy: "Download damaged copy",
+  },
+
   look: {
     look: "Look",
     sameAsCategory: "Same as category",

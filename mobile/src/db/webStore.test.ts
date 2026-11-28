@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { OLD_IDB_NAME, OLD_SNAPSHOT_KEY } from "./legacyPool";
-import { loadOldNameSnapshot } from "./webStore";
+import { deleteSetAside, hasSetAside, loadOldNameSnapshot, loadSnapshot, saveSnapshot, setSnapshotAside } from "./webStore";
 
 const STORE = "snapshots";
 
@@ -66,4 +66,30 @@ test("old-name database without the key, with an empty or foreign value, or with
   await new Promise<void>((r) => (indexedDB.deleteDatabase(OLD_IDB_NAME).onsuccess = () => r()));
   await createOld({}, false);
   assert.equal(await loadOldNameSnapshot(), null);
+});
+
+test("start fresh: the saved copy is set aside unchanged, and survives later saves", async () => {
+  const damaged = new Uint8Array([1, 2, 3]);
+  await setSnapshotAside();
+  assert.equal(await hasSetAside(), false, "nothing saved, nothing to set aside");
+  await saveSnapshot(damaged);
+  await setSnapshotAside(new Date("2026-11-28T20:00:00Z"));
+  assert.equal(await loadSnapshot(), null);
+  assert.equal(await hasSetAside(), true);
+
+  await saveSnapshot(new Uint8Array([4]));
+  const db = await new Promise<IDBDatabase>((resolve) => {
+    const req = indexedDB.open("pernce");
+    req.onsuccess = () => resolve(req.result);
+  });
+  const kept = await new Promise((resolve) => {
+    const req = db.transaction(STORE).objectStore(STORE).get("damaged-2026-11-28T20:00:00.000Z");
+    req.onsuccess = () => resolve(req.result);
+  });
+  db.close();
+  assert.deepEqual(kept, damaged);
+
+  await deleteSetAside();
+  assert.equal(await hasSetAside(), false);
+  assert.deepEqual(await loadSnapshot(), new Uint8Array([4]), "only the copies set aside are deleted");
 });

@@ -16,6 +16,8 @@ import {
 const IDB_NAME = "pernce";
 const IDB_STORE = "snapshots";
 const SNAPSHOT_KEY = "pernce.db";
+/** Damaged copies set aside by "Start fresh": this, then when. */
+const SET_ASIDE_PREFIX = "damaged-";
 const TAB_LOCK = "pernce-db";
 
 function idb(): Promise<IDBDatabase> {
@@ -77,6 +79,36 @@ export async function loadOldNameSnapshot(): Promise<Uint8Array | null> {
  * crash keeps the previous copy rather than half of this one. */
 export async function saveSnapshot(bytes: Uint8Array): Promise<void> {
   await done((await store("readwrite")).put(bytes, SNAPSHOT_KEY));
+}
+
+const setAsideKeys = () => IDBKeyRange.bound(SET_ASIDE_PREFIX, SET_ASIDE_PREFIX + "\uffff");
+
+/** Moves the saved copy, as it is, out of the way, so the next start is
+ * empty. One transaction: it's never in neither place. */
+export async function setSnapshotAside(now: Date = new Date()): Promise<void> {
+  const objects = await store("readwrite");
+  const finished = new Promise<void>((resolve, reject) => {
+    objects.transaction.oncomplete = () => resolve();
+    objects.transaction.onabort = () => reject(objects.transaction.error);
+  });
+  const read = objects.get(SNAPSHOT_KEY);
+  read.onsuccess = () => {
+    if (read.result === undefined) return;
+    objects.put(read.result, SET_ASIDE_PREFIX + now.toISOString());
+    objects.delete(SNAPSHOT_KEY);
+  };
+  await finished;
+}
+
+/** Whether a damaged copy was set aside. Then a start with no saved copy
+ * is meant to be empty, and must not bring back the older data that the
+ * pre-rename and OPFS copies hold. */
+export async function hasSetAside(): Promise<boolean> {
+  return (await done((await store("readonly")).count(setAsideKeys()))) > 0;
+}
+
+export async function deleteSetAside(): Promise<void> {
+  await done((await store("readwrite")).delete(setAsideKeys()));
 }
 
 /** Two tabs would each keep their own copy in memory and overwrite each

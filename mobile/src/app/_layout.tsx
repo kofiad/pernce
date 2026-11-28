@@ -2,14 +2,17 @@ import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, us
 import { JetBrainsMono_500Medium } from "@expo-google-fonts/jetbrains-mono";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { CrashScreen, DamagedDatabaseScreen, NotSavingScreen } from "../components/ErrorScreen";
 import { LockGate } from "../components/LockGate";
 import { SideNav } from "../components/SideNav";
 import { T } from "../components/ui";
 import { getAppearance } from "../data/preferences";
 import { db, prepareDatabase } from "../db/client";
+import { savingStopped, subscribeSaveHealth } from "../db/saveHealth";
+import { DamagedDatabaseError } from "../db/snapshotCheck";
 import { useData, useProfile } from "../lib/hooks";
 import { useFocusRing, useLayout } from "../lib/layout";
 import { startPwa } from "../lib/pwa";
@@ -19,6 +22,10 @@ import { applyAppearance, useTheme } from "../lib/theme";
 // Personal build only: loading it here also registers the background task
 // before the first render (lib/syncApp.ts).
 const SyncRuntime = syncEnabled ? syncApp().SyncRuntime : null;
+
+/** Catches what any screen throws, including (on web) a screen whose code
+ * didn't load; without it the page just goes blank. */
+export { CrashScreen as ErrorBoundary };
 
 export default function RootLayout() {
   const [state, setState] = useState<"loading" | "ready" | Error>("loading");
@@ -32,6 +39,7 @@ export default function RootLayout() {
     JetBrainsMono_500Medium,
   });
   const { c } = useTheme();
+  const notSaving = useSyncExternalStore(subscribeSaveHealth, savingStopped, savingStopped);
 
   useEffect(startPwa, []);
 
@@ -46,6 +54,8 @@ export default function RootLayout() {
     );
   }, []);
 
+  if (state instanceof DamagedDatabaseError) return <DamagedDatabaseScreen />;
+  if (notSaving) return <NotSavingScreen />;
   if (state !== "ready" || (!fontsLoaded && !fontError)) {
     return (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: c.canvas, padding: 24 }}>

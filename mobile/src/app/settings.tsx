@@ -26,6 +26,7 @@ import { APPEARANCES, getAppearance, setAppearance } from "../data/preferences";
 import { updateProfile } from "../data/profile";
 import { listRates } from "../data/rates";
 import { db } from "../db/client";
+import { deleteSetAsideCopies } from "../db/recovery";
 import { useData, useProfile } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 import { LOCK_AFTER, authenticate, canUseLock, getLockAfter, isLockEnabled, lockAfterLabel, setLockAfter, setLockEnabled } from "../lib/lock";
@@ -77,6 +78,8 @@ export default function Settings() {
     await sync?.signOutBeforeWipe();
     // With no profile, the root layout's guard shows onboarding.
     deleteAllLocalData(db);
+    // Web: damaged copies kept by "Start fresh" are local data too.
+    await deleteSetAsideCopies();
   }
 
   function saveProfile() {

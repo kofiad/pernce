@@ -40,6 +40,22 @@ release pages are not public.
   plain 404 instead of `index.html` (fixes the known difference noted in
   `docs/web-deployment.md`).
 
+### Fixed
+
+- **Web: the app could corrupt its database after being reopened.** Saved
+  data was loaded with the wrong sizes (an expo-sqlite bug), so once the
+  database grew, SQLite failed with "Out of bounds memory access", which
+  stopped sync, and the saved copy could be cut short.
+- Web: saved data is checked before it's replaced and when the app opens.
+  A damaged copy is never opened or overwritten; the app offers to start
+  fresh, keeping that copy, or to download it.
+- Database queries are freed after use, on phones too. On the web, a tab
+  left open long enough could run out of memory.
+- Sync can run again after a failure that couldn't be recorded; before, it
+  stayed stuck until the app was reopened.
+- A screen that fails, or on the web doesn't load, shows an error with
+  Reload (Try again on phones) instead of a blank page.
+
 ## [2026.11.2] - 2026-11-22
 
 ### Added

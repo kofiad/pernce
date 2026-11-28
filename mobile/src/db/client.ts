@@ -6,6 +6,7 @@ import { defaultDatabaseDirectory, openDatabaseSync } from "expo-sqlite";
 import type { DB } from "../data/db";
 import { setUuidGenerator } from "../data/ids";
 import { chooseDatabaseName, DATABASE_NAME, directoryUri, LEGACY_DATABASE_NAME } from "./databaseName";
+import { freeStatements } from "./freeStatements";
 import { migrations } from "./migrations";
 import * as schema from "./schema";
 
@@ -34,7 +35,7 @@ const sqlite = openDatabaseSync(databaseName());
 sqlite.execSync("PRAGMA journal_mode = WAL;");
 
 /** The one on-device database. */
-export const db: DB = drizzle(sqlite, { schema });
+export const db: DB = drizzle(freeStatements(sqlite), { schema });
 
 let ready: Promise<void> | null = null;
 

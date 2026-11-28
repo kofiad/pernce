@@ -36,13 +36,19 @@ http.ServerResponse.prototype.writeHead = function (...args) {
   return writeHead.apply(this, args);
 };
 
-// expo-sqlite 58's synchronous web calls time out after ~16 ms of spinning;
-// use its WorkerChannel with a 10 s deadline instead (patches/expo-sqlite/).
+// Fixes for expo-sqlite 58's web code, from patches/expo-sqlite/ (each file
+// says what it fixes and when to delete it): synchronous calls time out
+// after ~16 ms of spinning, and a saved database is loaded with the wrong
+// sizes, so growing it corrupts memory.
 const sqliteWeb = path.join("node_modules", "expo-sqlite", "web");
+const SQLITE_PATCHES = {
+  "./WorkerChannel": "WorkerChannel.ts",
+  "./wa-sqlite/sqlite-api": "sqlite-api.ts",
+};
 const resolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
-  if (moduleName === "./WorkerChannel" && context.originModulePath.includes(sqliteWeb)) {
-    return { type: "sourceFile", filePath: path.resolve(__dirname, "patches/expo-sqlite/WorkerChannel.ts") };
+  if (Object.hasOwn(SQLITE_PATCHES, moduleName) && context.originModulePath.includes(sqliteWeb)) {
+    return { type: "sourceFile", filePath: path.resolve(__dirname, "patches/expo-sqlite", SQLITE_PATCHES[moduleName]) };
   }
   return (resolveRequest ?? context.resolveRequest)(context, moduleName, platform);
 };

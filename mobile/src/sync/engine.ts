@@ -43,8 +43,17 @@ export const PULL_SAVE_FAILED = "Couldn't save downloaded changes";
 /** The data key changed on the server and this device can't follow. */
 class NeedsKey extends Error {}
 
-/** Never throws: the outcome is also stored for the sync status screen. */
+/** Never throws: the outcome is also stored for the sync status screen,
+ * unless the database is too broken to store it. */
 export async function runSync(ctx: SyncContext): Promise<SyncResult> {
+  try {
+    return await runAndRecord(ctx);
+  } catch (e) {
+    return { ok: false, error: describeError(e) };
+  }
+}
+
+async function runAndRecord(ctx: SyncContext): Promise<SyncResult> {
   const { db } = ctx;
   if (getSyncStatus(db).state !== "on") return { ok: false, error: "Sync is off." };
   const before = getSyncStatus(db);
@@ -64,9 +73,15 @@ export async function runSync(ctx: SyncContext): Promise<SyncResult> {
   } catch (e) {
     rollBackLeftover(db);
     result = { ok: false, error: describeError(e) };
-    // A signed-out or locked-out state explains itself on the status screen.
-    if (getSyncStatus(db).state === "on") recordSyncResult(db, { error: result.error });
-    changed = result.error !== before.lastError || getSyncStatus(db).state !== before.state;
+    try {
+      // A signed-out or locked-out state explains itself on the status screen.
+      if (getSyncStatus(db).state === "on") recordSyncResult(db, { error: result.error });
+      changed = result.error !== before.lastError || getSyncStatus(db).state !== before.state;
+    } catch {
+      // The database is failing: the sync's own error says more than this
+      // one, and re-running every screen's queries would only fail too.
+      return result;
+    }
   }
   if (changed) notifyChange();
   return result;

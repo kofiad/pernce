@@ -315,6 +315,23 @@ export const fr: Messages = {
     unlock: "Déverrouiller",
   },
 
+  errorScreen: {
+    crashed: "Une erreur s’est produite",
+    crashedBody: "Pernce n’a pas pu afficher cet écran.",
+    reload: "Recharger",
+    tryAgain: "Réessayer",
+    notSaving: "Rechargez pour continuer",
+    notSavingBody:
+      "Pernce ne peut pas enregistrer de nouvelles modifications pour le moment. Votre dernière copie enregistrée est intacte, mais vos modifications les plus récentes peuvent manquer après le rechargement.",
+    damaged: "Vos données enregistrées sont endommagées",
+    damagedBody:
+      "Pernce ne peut pas ouvrir la copie enregistrée dans ce navigateur et ne l’a pas modifiée. Si vous utilisez la synchronisation, repartez de zéro et connectez-vous pour retrouver vos données synchronisées.",
+    damagedNote:
+      "Repartir de zéro conserve la copie endommagée dans ce navigateur. Les modifications jamais synchronisées ne se trouvent que dans cette copie.",
+    startFresh: "Repartir de zéro",
+    downloadCopy: "Télécharger la copie endommagée",
+  },
+
   look: {
     look: "Apparence",
     sameAsCategory: "Comme la catégorie",

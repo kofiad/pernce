@@ -11,6 +11,7 @@ import type { SecretStore, SyncContext } from "../sync/context";
 import { fromBase64, setCryptoProvider, toBase64 } from "../sync/crypto";
 import { runSync, type SyncResult } from "../sync/engine";
 import { hasOutbox } from "../sync/outbox";
+import { oneAtATime } from "../sync/runner";
 import { LEGACY_SECRET_KEYS, SECRET_KEYS } from "../sync/secretKeys";
 import { getServer, getSyncStatus, pollDelay, setSyncState } from "../sync/state";
 import { syncCryptoProvider } from "./syncCrypto";
@@ -120,28 +121,11 @@ export const syncContext: SyncContext = {
   deviceName: (Constants.deviceName ?? (Platform.OS === "web" ? "Web browser" : undefined))?.slice(0, 100) || undefined,
 };
 
-let running: Promise<SyncResult> | null = null;
-let again = false;
+const runOne = oneAtATime(() => runSync(syncContext));
 
-/** Syncs now, or right after the run in progress (one at a time, so two
- * runs never push the same outbox or refresh the same token). Null when
- * sync is off. */
+/** Syncs now, or right after the run in progress. Null when sync is off. */
 export function requestSync(): Promise<SyncResult> | null {
-  if (getSyncStatus(db).state !== "on") return null;
-  if (running) {
-    again = true;
-    return running;
-  }
-  running = (async () => {
-    let result: SyncResult;
-    do {
-      again = false;
-      result = await runSync(syncContext);
-    } while (again && result.ok);
-    running = null;
-    return result;
-  })();
-  return running;
+  return getSyncStatus(db).state === "on" ? runOne() : null;
 }
 
 /** Wait after the last local write before pushing, so a burst of edits
@@ -158,8 +142,14 @@ export function useSyncTriggers(state: string) {
     let lastActivity = Date.now();
     let poll: ReturnType<typeof setTimeout> | undefined;
     const run = async () => {
-      const result = await requestSync();
-      if (result?.ok && result.pulled + result.pushed > 0) lastActivity = Date.now();
+      try {
+        const result = await requestSync();
+        if (result?.ok && result.pulled + result.pushed > 0) lastActivity = Date.now();
+      } catch (e) {
+        // Only a failing database gets here (runSync reports the rest). The
+        // timer must survive it.
+        console.warn("Couldn't start a sync", e);
+      }
     };
     // One timer at a time, rescheduled after each run, so a slow run never
     // stacks up polls.

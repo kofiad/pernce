@@ -5,10 +5,13 @@ import { deserializeDatabaseAsync, openDatabaseAsync, type SQLiteDatabase } from
 import { subscribeChanges } from "../data/changes";
 import type { DB } from "../data/db";
 import { setUuidGenerator } from "../data/ids";
+import { freeStatements } from "./freeStatements";
 import { migrations } from "./migrations";
+import { savingStopped, stopSaving } from "./saveHealth";
 import * as schema from "./schema";
 import { chooseSnapshot } from "./legacyPool";
-import { loadOldNameSnapshot, loadSnapshot, lockThisTab, readLegacyDatabase, removeLegacyDatabase, saveSnapshot } from "./webStore";
+import { DamagedDatabaseError, isUndamaged, passesQuickCheck } from "./snapshotCheck";
+import { hasSetAside, loadOldNameSnapshot, loadSnapshot, lockThisTab, readLegacyDatabase, removeLegacyDatabase, saveSnapshot } from "./webStore";
 
 // The web's database (client.ts is the phones'). expo-sqlite runs SQLite in
 // a worker, and each synchronous call spins the page's main thread until the
@@ -71,9 +74,13 @@ function inUseElsewhere(e: unknown) {
 async function openDatabase() {
   await lockThisTab();
   const own = await loadSnapshot();
+  // Before anything can save over it.
+  if (own && !(await isUndamaged(own, deserializeDatabaseAsync))) throw new DamagedDatabaseError();
+  // After "Start fresh", don't fall back to the older copies below.
+  const fresh = !own && (await hasSetAside());
   // Once, after the rename to Pernce: pick up the copy saved under the old
   // IndexedDB name and save it under the new one (the old stays untouched).
-  const { bytes: first, fromOldName } = chooseSnapshot(own, own ? null : await loadOldNameSnapshot());
+  const { bytes: first, fromOldName } = chooseSnapshot(own, own || fresh ? null : await loadOldNameSnapshot());
   let bytes = first;
   if (bytes && fromOldName) {
     // Never save a damaged copy under the new name: fall through to the
@@ -84,19 +91,19 @@ async function openDatabase() {
       bytes = null;
     }
   }
-  const fromLegacy = !bytes && (bytes = await readLegacyDatabase()) !== null;
+  const fromLegacy = !bytes && !fresh && (bytes = await readLegacyDatabase()) !== null;
   if (bytes && fromLegacy) {
     // Before the worker starts: it holds the old pool's files open.
     await saveSnapshot(bytes);
     await removeLegacyDatabase();
   }
   sqlite = await openSaved(bytes);
-  if (fromLegacy && !(await isIntact(sqlite))) {
+  if (fromLegacy && !(await passesQuickCheck(sqlite))) {
     console.warn("The old web database is damaged; it will be downloaded again.");
     await sqlite.closeAsync();
     sqlite = await openSaved(null);
   }
-  opened = drizzle(sqlite, { schema });
+  opened = drizzle(freeStatements(sqlite), { schema });
   await migrate(opened, migrations);
   await save(true);
   startSaving();
@@ -106,23 +113,10 @@ function openSaved(bytes: Uint8Array | null) {
   return bytes ? deserializeDatabaseAsync(bytes) : openDatabaseAsync(":memory:");
 }
 
-/** Whether a saved database image opens and passes SQLite's quick check. */
+/** Whether an older copy can be used; one that won't open can't. */
 async function imageIntact(bytes: Uint8Array) {
-  let database: SQLiteDatabase | null = null;
   try {
-    database = await deserializeDatabaseAsync(bytes);
-    return await isIntact(database);
-  } catch {
-    return false;
-  } finally {
-    await database?.closeAsync().catch(() => {});
-  }
-}
-
-async function isIntact(database: SQLiteDatabase) {
-  try {
-    const row = await database.getFirstAsync<{ quick_check: string }>("PRAGMA quick_check");
-    return row?.quick_check === "ok";
+    return await isUndamaged(bytes, deserializeDatabaseAsync);
   } catch {
     return false;
   }
@@ -133,22 +127,30 @@ let savedChanges = -1;
 let saving: Promise<void> | null = null;
 let again = false;
 
+/** How many saves in a row SQLite itself has failed. */
+let failures = 0;
+/** One may be a fluke; a crashed SQLite fails every time. */
+const MAX_FAILURES = 2;
+
 /** Saves the database if anything changed since the last save (or always,
- * with `force`). One save at a time; a request during one runs after it. */
+ * with `force`). One save at a time; a request during one runs after it.
+ * Each image is checked before it replaces the last one. If it's damaged,
+ * or SQLite keeps failing, so is the database in memory, and saving stops
+ * for good (saveHealth.ts). A failed IndexedDB write (say, a full disk)
+ * says nothing about the database, so it's just tried again. */
 function save(force = false): Promise<void> {
   if (saving) {
     again = true;
     return saving;
   }
   saving = (async () => {
-    if (!sqlite) return;
+    if (!sqlite || savingStopped()) return;
     try {
-      // Read before serialising: a change in between is saved now and
-      // counted next time, so it's saved twice rather than missed.
-      const changes = (await sqlite.getFirstAsync<{ n: number }>("select total_changes() as n"))?.n ?? -1;
-      if (!force && changes === savedChanges) return;
-      await saveSnapshot(await sqlite.serializeAsync());
-      savedChanges = changes;
+      const next = await checkedImage(sqlite, force);
+      failures = 0;
+      if (!next) return;
+      await saveSnapshot(next.image);
+      savedChanges = next.changes;
     } catch (e) {
       console.error("Couldn't save the database", e);
     }
@@ -160,6 +162,24 @@ function save(force = false): Promise<void> {
     }
   });
   return saving;
+}
+
+/** The image to save, or null if there's nothing new or it can't be used. */
+async function checkedImage(database: SQLiteDatabase, force: boolean) {
+  try {
+    // Read before serialising: a change in between is saved now and
+    // counted next time, so it's saved twice rather than missed.
+    const changes = (await database.getFirstAsync<{ n: number }>("select total_changes() as n"))?.n ?? -1;
+    if (!force && changes === savedChanges) return null;
+    const image = await database.serializeAsync();
+    if (await isUndamaged(image, deserializeDatabaseAsync)) return { image, changes };
+    console.error("The database in memory is damaged; keeping the last saved copy.");
+    stopSaving();
+    return null;
+  } catch (e) {
+    if (++failures >= MAX_FAILURES) stopSaving();
+    throw e;
+  }
 }
 
 function startSaving() {

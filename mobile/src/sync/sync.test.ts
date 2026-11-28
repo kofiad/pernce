@@ -708,3 +708,37 @@ test("a changed currency set pulls everything again, once", async () => {
   assert.equal(getCursor(db), 0, "new set: start from the beginning");
   assert.equal(getSyncStatus(db).rejected, 0, "skipped records are retried, so the count restarts");
 });
+
+test("a database too broken to record a failure: the sync reports it, and the next one works", async () => {
+  const server = new FakeSyncServer();
+  const a = await device(server, "A", "USD");
+  await signUp(server, a);
+  await sync(a);
+
+  // From the pull on, every query fails, like a crashed wasm instance.
+  let broken = false;
+  const db = new Proxy(a.db, {
+    get(target, key) {
+      const value = Reflect.get(target, key, target);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        if (broken) throw new Error("Out of bounds memory access");
+        return value.apply(target, args);
+      };
+    },
+  }) as DB;
+  const api = new Proxy(a.api, {
+    get(target, key) {
+      if (key === "pull") broken = true;
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const result = await runSync({ ...a, db, api });
+  assert.equal(result.ok, false);
+  assert.match(result.ok ? "" : result.error, /Out of bounds memory access/);
+  assert.deepEqual(await runSync({ ...a, db }), { ok: false, error: "Out of bounds memory access" }, "broken from the start");
+
+  broken = false;
+  await sync(a);
+});
