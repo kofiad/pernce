@@ -112,7 +112,7 @@ export const syncRecords = sqliteTable(
  * allowed only until the new pair has been used (the device never got the
  * reply, e.g. it lost signal or was suspended): the server swaps it again.
  * After that it is a replayed, likely stolen token, and ends the session,
- * as does the token such a retry swapped out. */
+ * as does any token such a retry swapped out (syncSupersededTokens). */
 export const syncSessions = sqliteTable(
   "sync_sessions",
   {
@@ -126,11 +126,6 @@ export const syncSessions = sqliteTable(
      * server, so the device has the current token and the previous one
      * may no longer be swapped. */
     tokenUsed: integer("token_used", { mode: "boolean" }).notNull().default(true),
-    /** The token a retry swapped out before its device ever had it (see
-     * accounts.ts refresh). Nobody legitimate holds it, so presenting it
-     * means someone took over the session with an older token: it ends the
-     * session. Kept until the next retry replaces it. */
-    supersededTokenHash: text("superseded_token_hash"),
     deviceName: text("device_name"),
     createdAt: createdAt(),
     lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" })
@@ -141,9 +136,26 @@ export const syncSessions = sqliteTable(
   (t) => [
     uniqueIndex("sync_sessions_token_idx").on(t.tokenHash),
     index("sync_sessions_previous_token_idx").on(t.previousTokenHash),
-    index("sync_sessions_superseded_token_idx").on(t.supersededTokenHash),
     index("sync_sessions_user_idx").on(t.userId),
   ],
+);
+
+/** Every token a retry has swapped out of a session before, as far as the
+ * server could tell, its device had it (see accounts.ts refresh). Nobody
+ * legitimate should present one, so doing so means someone took over the
+ * session with an older token, and ends it. One row per retry, kept as long
+ * as the session: remembering only some would let further retries push the
+ * device's own token out. Delete these rows before their session
+ * (deleteSessions in src/sync/sessions.ts). */
+export const syncSupersededTokens = sqliteTable(
+  "sync_superseded_tokens",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    sessionId: text("session_id")
+      .notNull()
+      .references(() => syncSessions.id),
+  },
+  (t) => [index("sync_superseded_tokens_session_idx").on(t.sessionId)],
 );
 
 /** The one live emailed code per user and purpose. Stored as an HMAC;

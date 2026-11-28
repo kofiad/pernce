@@ -441,8 +441,10 @@ test("a session taken over with an older refresh token ends when its device pres
   };
   const old = (await a.secrets.getSession())!.refreshToken;
   // The device gets its new token but is killed before using it; someone
-  // with a copy of the old one retries, uses the session and refreshes on.
+  // with a copy of the old one retries (more than once), uses the session
+  // and refreshes on.
   const kept = (await call("refresh", { refreshToken: old })).json;
+  await call("refresh", { refreshToken: old });
   const taken = (await call("refresh", { refreshToken: old })).json;
   assert.equal((await call("keys", undefined, taken.accessToken)).status, 200);
   const later = (await call("refresh", { refreshToken: taken.refreshToken })).json;

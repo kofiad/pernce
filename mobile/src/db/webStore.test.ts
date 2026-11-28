@@ -2,7 +2,18 @@ import "fake-indexeddb/auto";
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { OLD_IDB_NAME, OLD_SNAPSHOT_KEY } from "./legacyPool";
-import { deleteSetAside, hasSetAside, loadOldNameSnapshot, loadSnapshot, saveSnapshot, setSnapshotAside } from "./webStore";
+import {
+  adoptSnapshot,
+  deleteSetAside,
+  hasSetAside,
+  loadOldNameSnapshot,
+  loadSnapshot,
+  loadStagedLegacy,
+  savedCopies,
+  saveSnapshot,
+  setCopiesAside,
+  stageLegacy,
+} from "./webStore";
 
 const STORE = "snapshots";
 
@@ -70,10 +81,10 @@ test("old-name database without the key, with an empty or foreign value, or with
 
 test("start fresh: the saved copy is set aside unchanged, and survives later saves", async () => {
   const damaged = new Uint8Array([1, 2, 3]);
-  await setSnapshotAside();
+  await setCopiesAside();
   assert.equal(await hasSetAside(), false, "nothing saved, nothing to set aside");
   await saveSnapshot(damaged);
-  await setSnapshotAside(new Date("2026-11-28T20:00:00Z"));
+  await setCopiesAside(new Date("2026-11-28T20:00:00Z"));
   assert.equal(await loadSnapshot(), null);
   assert.equal(await hasSetAside(), true);
 
@@ -92,4 +103,79 @@ test("start fresh: the saved copy is set aside unchanged, and survives later sav
   await deleteSetAside();
   assert.equal(await hasSetAside(), false);
   assert.deepEqual(await loadSnapshot(), new Uint8Array([4]), "only the copies set aside are deleted");
+});
+
+test("start fresh with only older copies keeps each of them, and downloads offer each of them", async () => {
+  const own = await loadSnapshot();
+  assert.ok(own);
+  assert.deepEqual(await savedCopies(), [{ suffix: ".db", bytes: own }], "its own copy is the only one offered");
+  await setCopiesAside();
+  await deleteSetAside();
+
+  const old = new Uint8Array([7]);
+  const legacy = { database: new Uint8Array([8]), journals: [{ suffix: "-journal", bytes: new Uint8Array([9]) }] };
+  await createOld({ [OLD_SNAPSHOT_KEY]: old });
+  await stageLegacy(legacy);
+  assert.deepEqual(await savedCopies(), [
+    { suffix: ".db", bytes: old },
+    { suffix: "-older.db", bytes: legacy.database },
+    { suffix: "-older.db-journal", bytes: legacy.journals[0].bytes },
+  ]);
+  await setCopiesAside();
+  assert.equal(await hasSetAside(), true);
+  assert.equal(await loadStagedLegacy(), null);
+  assert.deepEqual(await loadOldNameSnapshot(), old);
+  await deleteSetAside();
+});
+
+test("adopting an older copy saves it and clears the staged one", async () => {
+  await stageLegacy({ database: new Uint8Array([1]), journals: [] });
+  await adoptSnapshot(new Uint8Array([5]));
+  assert.deepEqual(await loadSnapshot(), new Uint8Array([5]));
+  assert.equal(await loadStagedLegacy(), null);
+});
+
+test("a save whose commit fails is an error, and the next one works", async () => {
+  await saveSnapshot(new Uint8Array([1]));
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (...args: Parameters<typeof put>) {
+    const request = put.apply(this, args);
+    // The request succeeds, and then the commit doesn't (a full disk).
+    request.addEventListener("success", () => this.transaction.abort());
+    return request;
+  };
+  try {
+    await assert.rejects(saveSnapshot(new Uint8Array([2])));
+  } finally {
+    IDBObjectStore.prototype.put = put;
+  }
+  assert.deepEqual(await loadSnapshot(), new Uint8Array([1]));
+  await saveSnapshot(new Uint8Array([3]));
+  assert.deepEqual(await loadSnapshot(), new Uint8Array([3]));
+});
+
+test("a lost connection, or one that won't open, is replaced on the next try", async () => {
+  const transaction = IDBDatabase.prototype.transaction;
+  const lost = new WeakSet<IDBDatabase>();
+  let first = true;
+  IDBDatabase.prototype.transaction = function (...args: Parameters<typeof transaction>) {
+    if (first) lost.add(this);
+    first = false;
+    if (lost.has(this)) throw new Error("Connection to Indexed Database server lost");
+    return transaction.apply(this, args);
+  };
+  const open = indexedDB.open;
+  try {
+    await assert.rejects(saveSnapshot(new Uint8Array([4])), /lost/);
+    indexedDB.open = () => {
+      throw new Error("can't open");
+    };
+    await assert.rejects(saveSnapshot(new Uint8Array([4])), /can't open/);
+    indexedDB.open = open;
+    await saveSnapshot(new Uint8Array([4]));
+  } finally {
+    indexedDB.open = open;
+    IDBDatabase.prototype.transaction = transaction;
+  }
+  assert.deepEqual(await loadSnapshot(), new Uint8Array([4]));
 });

@@ -330,6 +330,10 @@ export const fr: Messages = {
       "Repartir de zéro conserve la copie endommagée dans ce navigateur. Les modifications jamais synchronisées ne se trouvent que dans cette copie.",
     startFresh: "Repartir de zéro",
     downloadCopy: "Télécharger la copie endommagée",
+    unchecked: "Impossible de vérifier vos données",
+    uncheckedBody:
+      "Vos données sont peut-être intactes et Pernce ne les a pas modifiées. Rechargez pour réessayer. Si cela ne suffit pas, téléchargez-en une copie pour la garder en lieu sûr.",
+    downloadSaved: "Télécharger une copie",
   },
 
   look: {

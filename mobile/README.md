@@ -231,13 +231,21 @@ What differs on web:
   whether it's still needed.
 - **Damaged saved data**: every image is checked (its length against its
   header, then `quick_check` on a separate copy; `src/db/snapshotCheck.ts`)
-  before it replaces the saved one, and again at start. If an image about
-  to be saved is damaged, or SQLite fails two saves in a row, saving stops, the last good copy stays and the
-  app asks for a reload. If the saved copy is damaged, the app doesn't open
-  it: "Start fresh" moves it to a `damaged-<time>` key in the same IndexedDB
-  store and starts empty (without going back to the pre-rename or OPFS
-  copies), and "Download damaged copy" saves it as a file. "Delete all
-  data" deletes the copies set aside.
+  before it replaces the saved one, and again at start. A save
+  (`src/db/saver.ts`) counts only once its IndexedDB transaction has
+  committed. A failed write is tried again on a new connection. If an image
+  about to be saved is damaged, or SQLite fails two saves in a row, saving
+  stops, the last good copy stays and the app asks for a reload. An error
+  while checking isn't damage: at start the check is tried twice, then the
+  app offers a reload and a download, not "Start fresh".
+- **Which copy it starts from** (`src/db/startup.ts`): its own, else the one
+  saved before the rename, else the old OPFS database. An older copy
+  replaces nothing until it has passed its check, and the OPFS original is
+  deleted only once a copy of it (with any unfinished journal) is in
+  IndexedDB. If there are copies but none is usable, the app doesn't start
+  empty: "Start fresh" keeps them under `damaged-<time>...` keys in the same
+  store, and starts empty from then on, and "Download damaged copy" saves
+  them as files. "Delete all data" deletes the copies set aside.
 - **Statements are freed**: drizzle's expo-sqlite driver never finalizes the
   statement it prepares for each query, which on web eventually runs
   SQLite out of memory. Both clients give drizzle `freeStatements()`

@@ -70,6 +70,12 @@ DATABASE_URL="<libsql://… URL>" DATABASE_AUTH_TOKEN="<token>" pnpm run db:migr
 DATABASE_URL="<libsql://… URL>" DATABASE_AUTH_TOKEN="<token>" pnpm run db:seed
 ```
 
+Migrate before merging: a production build first checks the database
+(`web/scripts/check-migrations.mjs`, read-only) and fails if a migration
+isn't applied, so the old version stays live. `DATABASE_URL` and
+`DATABASE_AUTH_TOKEN` must therefore be available to builds, not only at
+runtime. Previews skip the check.
+
 The database settings are Production-only, so preview deployments of the
 server build (it connects on first query, not at import) but can't reach
 your data: a preview's web app runs, but can't sign in to sync. `web/vercel.json` declares the two daily crons (`/api/cron/fx-rates` at

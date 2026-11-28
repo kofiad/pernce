@@ -70,3 +70,23 @@ test("failing to open a copy isn't damage: it throws, so nothing is replaced", a
     /invalid state/,
   );
 });
+
+test("an error while checking isn't damage; SQLite's own errors about the file are", async () => {
+  const bytes = await image(10);
+  const failing = (message: string) => async () => ({
+    getFirstAsync: () => Promise.reject(new Error(message)),
+    closeAsync: async () => {},
+  });
+  for (const message of ["Error code 7: out of memory", "The database stopped responding. Reload the page.", "Error code 14: unable to open database file"]) {
+    await assert.rejects(isUndamaged(bytes, failing(message)), { message });
+  }
+  for (const message of ["Error code 11: malformed database schema (t)", "Error code 26: file is not a database"]) {
+    assert.equal(await isUndamaged(bytes, failing(message)), false, message);
+  }
+
+  // The wasm's own message for a file whose schema is garbage.
+  const w = await loadWasm();
+  const garbled = (await image(400)).slice();
+  garbled.fill(0xff, 100, 4096);
+  assert.equal(await isUndamaged(garbled, w.openChecked), false);
+});

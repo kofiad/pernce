@@ -19,6 +19,12 @@ export default defineConfig([
     },
   },
   {
+    // Browser tests: their transactions are IndexedDB's, and they never
+    // touch D1.
+    files: ["tests/site/**/*.ts"],
+    rules: { "no-restricted-syntax": "off" },
+  },
+  {
     // Plain Node scripts.
     files: ["**/*.mjs"],
     languageOptions: { globals: { process: "readonly", console: "readonly", fetch: "readonly", setTimeout: "readonly" } },

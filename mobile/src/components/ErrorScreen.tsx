@@ -2,13 +2,13 @@ import type { ErrorBoundaryProps } from "expo-router";
 import { useState, type ReactNode } from "react";
 import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { downloadDamagedDatabase, startFresh } from "../db/recovery";
+import { downloadSavedCopies, startFresh } from "../db/recovery";
 import { showAlert } from "../lib/alert";
 import { useT } from "../lib/i18n";
 import { GUTTER, useTheme } from "../lib/theme";
 import { Button, IconButton, T } from "./ui";
 
-/** error-screen (docs/design M03a-M03c): replaces the whole app when it
+/** error-screen (docs/design M03a-M03d): replaces the whole app when it
  * can't go on. It can show before the database opens or after it fails, so
  * nothing here may read it. */
 function ErrorScreen({ title, body, detail, children }: { title: string; body: string; detail?: string; children: ReactNode }) {
@@ -65,8 +65,8 @@ export function NotSavingScreen() {
   );
 }
 
-/** M03c, web only: the saved copy is damaged. Nothing is overwritten. */
-export function DamagedDatabaseScreen() {
+/** Runs an action, and says if it failed. */
+function useAttempt() {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const attempt = (action: () => Promise<void>) => async () => {
@@ -79,10 +79,30 @@ export function DamagedDatabaseScreen() {
       setBusy(false);
     }
   };
+  return { busy, attempt };
+}
+
+/** M03c, web only: no saved copy is usable. Nothing is overwritten. */
+export function DamagedDatabaseScreen() {
+  const t = useT();
+  const { busy, attempt } = useAttempt();
   return (
     <ErrorScreen title={t.errorScreen.damaged} body={t.errorScreen.damagedBody} detail={t.errorScreen.damagedNote}>
       <Button label={t.errorScreen.startFresh} disabled={busy} onPress={attempt(startFresh)} />
-      <Button label={t.errorScreen.downloadCopy} variant="outline" disabled={busy} onPress={attempt(downloadDamagedDatabase)} />
+      <Button label={t.errorScreen.downloadCopy} variant="outline" disabled={busy} onPress={attempt(() => downloadSavedCopies("pernce-damaged"))} />
+    </ErrorScreen>
+  );
+}
+
+/** M03d, web only: the saved copy couldn't be checked, so it may be fine.
+ * No "Start fresh" here; the download is for when reloading doesn't help. */
+export function UncheckedDatabaseScreen({ error }: { error: Error }) {
+  const t = useT();
+  const { busy, attempt } = useAttempt();
+  return (
+    <ErrorScreen title={t.errorScreen.unchecked} body={t.errorScreen.uncheckedBody} detail={error.message}>
+      <Button label={t.errorScreen.reload} icon="refresh" disabled={busy} onPress={() => window.location.reload()} />
+      <Button label={t.errorScreen.downloadSaved} variant="outline" disabled={busy} onPress={attempt(() => downloadSavedCopies("pernce-copy"))} />
     </ErrorScreen>
   );
 }

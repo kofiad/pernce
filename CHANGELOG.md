@@ -47,8 +47,14 @@ release pages are not public.
   database grew, SQLite failed with "Out of bounds memory access", which
   stopped sync, and the saved copy could be cut short.
 - Web: saved data is checked before it's replaced and when the app opens.
-  A damaged copy is never opened or overwritten; the app offers to start
-  fresh, keeping that copy, or to download it.
+  A damaged copy is never opened or overwritten, including one from an
+  older version; the app offers to start fresh, keeping that copy, or to
+  download it. If the check itself fails, the data isn't called damaged.
+- Web: a save counts only once the browser has committed it, and a lost
+  storage connection is reopened.
+- Sync server: any token replaced by a retry ends the session if it's
+  presented, however many retries followed (migration 0004). Production
+  builds fail if a migration isn't applied.
 - Database queries are freed after use, on phones too. On the web, a tab
   left open long enough could run out of memory.
 - Sync can run again after a failure that couldn't be recorded; before, it

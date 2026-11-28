@@ -5,14 +5,14 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { CrashScreen, DamagedDatabaseScreen, NotSavingScreen } from "../components/ErrorScreen";
+import { CrashScreen, DamagedDatabaseScreen, NotSavingScreen, UncheckedDatabaseScreen } from "../components/ErrorScreen";
 import { LockGate } from "../components/LockGate";
 import { SideNav } from "../components/SideNav";
 import { T } from "../components/ui";
 import { getAppearance } from "../data/preferences";
 import { db, prepareDatabase } from "../db/client";
 import { savingStopped, subscribeSaveHealth } from "../db/saveHealth";
-import { DamagedDatabaseError } from "../db/snapshotCheck";
+import { DamagedDatabaseError, UncheckedDatabaseError } from "../db/snapshotCheck";
 import { useData, useProfile } from "../lib/hooks";
 import { useFocusRing, useLayout } from "../lib/layout";
 import { startPwa } from "../lib/pwa";
@@ -55,6 +55,7 @@ export default function RootLayout() {
   }, []);
 
   if (state instanceof DamagedDatabaseError) return <DamagedDatabaseScreen />;
+  if (state instanceof UncheckedDatabaseError) return <UncheckedDatabaseScreen error={state} />;
   if (notSaving) return <NotSavingScreen />;
   if (state !== "ready" || (!fontsLoaded && !fontError)) {
     return (

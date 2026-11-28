@@ -11,6 +11,7 @@ import { emailTokens, syncRecords, syncSessions, syncUsers } from "../db/schema"
 import { chunkRows, runBatch } from "../db/batch";
 import type { SyncContext } from "./context";
 import { SyncHttpError, unauthorized } from "./errors";
+import { deleteSessions } from "./sessions";
 
 /** The encrypted record store (docs/sync.md). The server
  * can't read records, so all it does is keep the latest write per id and
@@ -228,10 +229,8 @@ export async function pruneSyncData(ctx: SyncContext) {
     .select({ id: syncUsers.id })
     .from(syncUsers)
     .where(and(isNull(syncUsers.verifiedAt), lt(syncUsers.createdAt, new Date(now - UNVERIFIED_TTL_MS))));
-  const sessions = await ctx.db
-    .delete(syncSessions)
-    .where(lt(syncSessions.expiresAt, new Date(now)))
-    .returning({ id: syncSessions.id });
+  const deleted = await runBatch(ctx.db, [...deleteSessions(ctx.db, lt(syncSessions.expiresAt, new Date(now)))]);
+  const sessions = deleted.at(-1) as { id: string }[];
   const codes = await ctx.db
     .delete(emailTokens)
     .where(lt(emailTokens.expiresAt, new Date(now)))
@@ -246,7 +245,7 @@ export async function pruneSyncData(ctx: SyncContext) {
 export async function deleteSyncUserRows(userId: string, ctx: SyncContext) {
   await runBatch(ctx.db, [
     ctx.db.delete(syncRecords).where(eq(syncRecords.userId, userId)),
-    ctx.db.delete(syncSessions).where(eq(syncSessions.userId, userId)),
+    ...deleteSessions(ctx.db, eq(syncSessions.userId, userId)),
     ctx.db.delete(emailTokens).where(eq(emailTokens.userId, userId)),
     ctx.db.delete(syncUsers).where(eq(syncUsers.id, userId)),
   ]);

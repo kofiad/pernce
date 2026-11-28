@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "hono",
   "installCommand": "pnpm install --frozen-lockfile --prod && cd ../mobile && pnpm install --frozen-lockfile --prod",
-  "buildCommand": "pnpm --config.verify-deps-before-run=false run build:app && pnpm --config.verify-deps-before-run=false run build",
+  "buildCommand": "node scripts/check-migrations.mjs && pnpm --config.verify-deps-before-run=false run build:app && pnpm --config.verify-deps-before-run=false run build",
   "functions": {
     "web/server.mjs": { "includeFiles": "web/public/**" }
   },

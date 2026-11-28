@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { asSnapshot, chooseSnapshot, isHotJournal, POOL_HEADER_SIZE, poolFilePath, sqliteImage } from "./legacyPool";
+import { asSnapshot, isHotJournal, legacyImage, POOL_HEADER_SIZE, poolFilePath, sqliteImage } from "./legacyPool";
 
 // The digest exactly as the installed AccessHandlePoolVFS computes it, so
 // an upstream change to the header format fails here.
@@ -63,12 +63,14 @@ test("a journal with content is hot; an emptied one isn't", () => {
   assert.equal(isHotJournal(journal), true);
 });
 
-test("the web snapshot saved under the old name is used once, when there is no new one", () => {
-  const own = new Uint8Array([1, 2]);
-  const old = new Uint8Array([3]);
-  assert.deepEqual(chooseSnapshot(own, old), { bytes: own, fromOldName: false });
-  assert.deepEqual(chooseSnapshot(undefined, old), { bytes: old, fromOldName: true });
-  assert.deepEqual(chooseSnapshot(new Uint8Array(0), old), { bytes: old, fromOldName: true });
-  assert.deepEqual(chooseSnapshot(undefined, undefined), { bytes: null, fromOldName: false });
+test("a stored value counts as a snapshot only if it's bytes", () => {
+  assert.deepEqual(asSnapshot(new Uint8Array([1])), new Uint8Array([1]));
+  assert.equal(asSnapshot(new Uint8Array(0)), null);
   assert.equal(asSnapshot("not bytes"), null);
+});
+
+test("an old database with unfinished changes isn't used as it is", () => {
+  const database = sqliteFile();
+  assert.deepEqual(legacyImage({ database, journals: [] }), database);
+  assert.equal(legacyImage({ database, journals: [{ suffix: "-journal", bytes: new Uint8Array([1]) }] }), null);
 });

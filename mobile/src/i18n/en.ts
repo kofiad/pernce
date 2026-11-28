@@ -329,6 +329,9 @@ export const en = {
     damagedNote: "Starting fresh keeps the damaged copy in this browser. Changes that were never synced are only in that copy.",
     startFresh: "Start fresh",
     downloadCopy: "Download damaged copy",
+    unchecked: "Couldn’t check your saved data",
+    uncheckedBody: "Your data may be fine, and Pernce hasn’t changed it. Reload to try again. If that doesn’t help, download a copy to keep it safe.",
+    downloadSaved: "Download a copy",
   },
 
   look: {

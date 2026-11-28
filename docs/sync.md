@@ -171,7 +171,8 @@ Code: `web/src/sync/tokens.ts`, `accounts.ts`; table `sync_sessions`.
   signal, the app suspended or killed mid-request), so the server swaps it
   again rather than sign the device out, which used to stop sync on that
   device until someone noticed. A retry also swaps out the current token,
-  which the server remembers (`superseded_token_hash`): if that token is
+  which the server remembers for as long as the session lasts, however many
+  retries there are (`sync_superseded_tokens`): if one of those tokens is
   ever presented, its device did get the reply and someone else retried
   from an older copy, so the session ends rather than leave them holding
   it. The client refreshes shortly before expiry
