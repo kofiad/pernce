@@ -62,6 +62,27 @@ test("/app/ and client-side routes are the app shell, isolated", async ({ reques
   }
 });
 
+test("/privacy is the privacy notice, not isolated; /privacy/ redirects to it", async ({ request }) => {
+  for (const path of ["/privacy", "/privacy.html"]) {
+    const res = await get(request, path);
+    expect(res.status(), path).toBe(200);
+    expect(await res.text(), path).toContain("<h1 class=\"d-lg\">Privacy notice</h1>");
+    expect(res.headers()["cross-origin-embedder-policy"], path).toBeUndefined();
+  }
+  const slash = await get(request, "/privacy/?a=1");
+  expect(slash.status()).toBe(301);
+  expect(slash.headers().location).toBe("/privacy?a=1");
+  expect(await (await get(request, "/sitemap.xml")).text()).toContain("https://pernce.com/privacy");
+});
+
+test("Cloudflare can't add its analytics script to the app's pages or the privacy notice, only to the landing page", async ({ request }) => {
+  for (const path of ["/app/", "/app/settings", "/app/accounts/0f8c-demo", "/app/index.html", "/privacy", "/privacy.html"]) {
+    const res = await get(request, path);
+    expect(res.headers()["cache-control"], path).toBe("public, max-age=0, must-revalidate, no-transform");
+  }
+  expect((await get(request, "/")).headers()["cache-control"]).not.toContain("no-transform");
+});
+
 test("/app files are assets with COOP/COEP; the app's service worker is there", async ({ request }) => {
   for (const path of ["/app/sw.js", "/app/manifest.webmanifest", "/app/icon-192.png", "/app/favicon.ico"]) {
     const res = await get(request, path);

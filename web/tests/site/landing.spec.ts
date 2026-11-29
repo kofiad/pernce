@@ -49,6 +49,38 @@ test("head: canonical, social card, no third-party scripts", async ({ page }) =>
   expect(await page.locator('link[rel="stylesheet"]').getAttribute("href")).toMatch(/^\/site\/site\.css\?v=[0-9a-f]{10}$/);
 });
 
+test("the CSP lets Cloudflare's analytics script run and report, and nothing else from its host", async ({ page }) => {
+  const host = "https://static.cloudflareinsights.com";
+  // Added before </body>, as Cloudflare does. Its address has a version.
+  const scripts = ["/beacon.min.js", "/beacon.min.js/v0123abc", "/other.js"];
+  await page.route("/", async (route) => {
+    const response = await route.fetch();
+    const tags = scripts.map((s) => `<script type="module" src="${host}${s}" crossorigin="anonymous"></script>`).join("");
+    await route.fulfill({ response, body: (await response.text()).replace("</body>", `${tags}</body>`) });
+  });
+  // Stand-ins, so nothing reaches the real analytics.
+  const loaded: string[] = [];
+  await page.route(`${host}/**`, async (route) => {
+    const { pathname } = new URL(route.request().url());
+    loaded.push(pathname);
+    await route.fulfill({
+      contentType: "text/javascript",
+      headers: { "Access-Control-Allow-Origin": "*" },
+      body: `await fetch("/cdn-cgi/rum", { method: "POST", body: "${pathname}" });`,
+    });
+  });
+  const reported: (string | null)[] = [];
+  await page.route("**/cdn-cgi/rum", async (route) => {
+    reported.push(route.request().postData());
+    await route.fulfill({ status: 204 });
+  });
+  const blocked = page.waitForEvent("console", (m) => m.text().includes(`${host}/other.js`));
+  await page.goto("/");
+  await blocked;
+  await expect.poll(() => [...reported].sort()).toEqual(["/beacon.min.js", "/beacon.min.js/v0123abc"]);
+  expect(loaded.sort()).toEqual(["/beacon.min.js", "/beacon.min.js/v0123abc"]);
+});
+
 test("first load stays under 500 KB, images and fonts included", async ({ page }) => {
   let bytes = 0;
   page.on("response", async (r) => {

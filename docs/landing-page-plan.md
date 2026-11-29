@@ -26,8 +26,9 @@ used or installed the app at `/` (it went live 2026-11-22).
 - Old app links (`pernce.com/settings`, …) **301 to `/app/...`**, via a small
   Worker script in front of the static assets.
 - Store badges: outlined, generic phone icon, "Coming soon", no Apple/Google
-  marks. No Claude Code mention anywhere. No analytics, no third-party
-  requests.
+  marks. No Claude Code mention anywhere. No third-party requests
+  except Cloudflare Web Analytics, on the landing page only (changed
+  2026-11-29; it was no analytics).
 
 ## Non-goals
 
@@ -44,6 +45,7 @@ used or installed the app at `/` (it went live 2026-11-22).
 | `/site/*` | static assets | Landing CSS, JS, images, fonts |
 | `/favicon.svg`, `/favicon.png`, `/robots.txt`, `/og.png` | static assets | Site metadata |
 | `/sw.js` | static asset | **Retire worker** (kills the old root-scoped SW) |
+| `/privacy` | Worker → `/privacy.html` asset | Privacy notice (added 2026-11-29) |
 | `/app` | Worker | 301 → `/app/` |
 | `/app/` and `/app/<route>` | Worker → `/app/index.html` (200) | The store web app (SPA fallback) |
 | `/app/<file>` (`_expo/`, `assets/`, `sw.js`, manifest, icons) | static assets | App files |

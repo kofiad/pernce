@@ -276,6 +276,7 @@ requests and the Worker handles only navigations.
 | `/` | Worker, then `/index.html` | landing page (no COOP/COEP) |
 | `/site/*`, `/favicon.*`, `/robots.txt`, `/sitemap.xml`, `/og.png`, `/apple-touch-icon.png` | assets | landing CSS, JS, images, fonts, metadata |
 | `/sw.js` | asset | the **retire worker** (below) |
+| `/privacy` | Worker, then `/privacy.html` | the privacy notice (`/privacy/` is a 301 to it) |
 | `/app` | Worker | 301 to `/app/` (query kept) |
 | `/app/`, `/app/<route>` | Worker, then `/app/index.html` | the store app, 200, COOP/COEP set by the Worker |
 | `/app/<file>` | assets | app files, COOP/COEP from `_headers` (`/app/*`) |
@@ -301,10 +302,31 @@ still have the old worker (a few months).
 The page's CSP is a `<meta>` tag: `default-src 'self'`, inline script only for
 that redirect (by hash, computed at build time), `style-src 'self'` (the page
 has no inline styles: bar widths are `<progress>` values and SVG attributes,
-colours are classes), no third-party requests, no analytics. `index.html`
-asks for `/site/site.css`, `site.js` and the images with `?v=<content hash>`
+colours are classes). The page itself makes no third-party requests. The one
+exception the policy allows is the Cloudflare Web Analytics script, below.
+`index.html` asks for `/site/site.css`, `site.js` and the images with `?v=<content hash>`
 (build-store-app.mjs), so `/site/*` is cached for a year and a new page never
 renders against an older stylesheet.
+
+**Web Analytics: the landing page only, never the app or `/privacy`.** With automatic
+setup, Cloudflare adds its script (`static.cloudflareinsights.com`) to every
+HTML page on the zone, and choosing pages by path needs a paid plan. So:
+
+- The app's HTML (`/app/`, its routes and `/app/index.html`) and the
+  privacy notice (`/privacy`, `/privacy.html`) are sent with
+  `Cache-Control: ..., no-transform`, which stops Cloudflare adding it. It's
+  set in both `cloudflare/site-worker.ts` and `cloudflare/_headers`.
+- The landing page's CSP allows the script, at `/beacon.min.js` and below
+  `/beacon.min.js/`. Cloudflare adds a version to the path, and a CSP path
+  with no slash at the end only matches exactly. It reports to
+  `/cdn-cgi/rum` on pernce.com, which `connect-src 'self'` covers.
+
+Leave Web Analytics on automatic setup ("Enable") in the dashboard. Turning it
+off there turns it off everywhere. The tests can't see what Cloudflare adds,
+so check the live pages after each deploy (step 4 below). The privacy notice's
+CSP also blocks every script. Its text (`web/site/privacy.html`) must match
+what the site and the app send, including the exchange rate services
+(`core/src/fx.ts`).
 
 ### Landing page deploy (owner)
 
@@ -318,7 +340,10 @@ Nothing here has been run. In this order, from `web/`:
    `/app/`; `/app/` and `/app/settings` are 200 with
    `Cross-Origin-Embedder-Policy: require-corp` and
    `Cross-Origin-Opener-Policy: same-origin`; `/settings?x=1` is a 301 to
-   `/app/settings?x=1`; `/app/nope.js` and `/_expo/x.js` are 404;
+   `/app/settings?x=1`; `/app/nope.js` and `/_expo/x.js` are 404; with a
+   browser's `User-Agent` and `Accept: text/html`, `/app/`,
+   `/app/settings`, `/app/index.html` and `/privacy` have no `cloudflareinsights` in
+   them (`/` does);
    `/sw.js` contains `registration.unregister`; `/app/sw.js` has
    `pernce-app-`.
 5. In a browser that used the old app (Chrome profile with the data): open

@@ -3,6 +3,7 @@
 // what a miss means. Layout, from web/public-store/:
 //
 //   /                  the landing page (assets: /index.html)
+//   /privacy           the privacy notice (assets: /privacy.html)
 //   /site/*            landing CSS, JS, images, fonts (assets)
 //   /app/              the store web app (assets: /app/index.html)
 //   /app/<route>       a client-side route of the app: /app/index.html, 200
@@ -20,10 +21,17 @@ export interface SiteEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
 
+/** no-transform keeps Cloudflare from adding its Web Analytics script. Only
+ * the landing page has it, not the app or the privacy notice. */
+const NO_ANALYTICS: Record<string, string> = {
+  "Cache-Control": "public, max-age=0, must-revalidate, no-transform",
+};
+
 /** The app needs SharedArrayBuffer (expo-sqlite's synchronous web API), so
- * its pages are cross-origin isolated; the landing page isn't. Same pair as
- * cloudflare/_headers, which covers the files assets serve themselves. */
+ * its pages are cross-origin isolated; the landing page isn't. Same headers
+ * as cloudflare/_headers, which covers the files assets serve themselves. */
 const APP_HEADERS: Record<string, string> = {
+  ...NO_ANALYTICS,
   "Cross-Origin-Embedder-Policy": "require-corp",
   "Cross-Origin-Opener-Policy": "same-origin",
 };
@@ -60,6 +68,8 @@ export async function handle(request: Request, env: SiteEnv): Promise<Response> 
   const { pathname, search } = url;
 
   if (pathname === "/") return asset(env, request, "/index.html");
+  if (pathname === "/privacy") return asset(env, request, "/privacy.html", NO_ANALYTICS);
+  if (pathname === "/privacy/") return redirect(`/privacy${search}`);
   if (pathname === "/app") return redirect(`/app/${search}`);
   if (pathname === "/app/" || (pathname.startsWith("/app/") && !hasExtension(pathname))) {
     return asset(env, request, "/app/index.html", APP_HEADERS);

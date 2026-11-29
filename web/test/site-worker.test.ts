@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { handle, type SiteEnv } from "../cloudflare/site-worker";
 
 // A fake of the assets binding: exact file paths, like html_handling "none".
-const FILES = new Set(["/index.html", "/app/index.html", "/app/sw.js", "/sw.js", "/site/site.css"]);
+const FILES = new Set(["/index.html", "/privacy.html", "/app/index.html", "/app/sw.js", "/sw.js", "/site/site.css"]);
 const seen: string[] = [];
 const env: SiteEnv = {
   ASSETS: {
@@ -23,6 +23,17 @@ test("/ is the landing page", async () => {
   assert.equal(res.headers.get("Cross-Origin-Embedder-Policy"), null);
 });
 
+test("/privacy is the privacy notice, without analytics; /privacy/ redirects to it", async () => {
+  const res = await get("/privacy");
+  assert.equal(res.status, 200);
+  assert.equal(await res.text(), "file /privacy.html");
+  assert.match(res.headers.get("Cache-Control") ?? "", /\bno-transform\b/);
+  assert.equal(res.headers.get("Cross-Origin-Embedder-Policy"), null);
+  const slash = await get("/privacy/?a=1");
+  assert.equal(slash.status, 301);
+  assert.equal(slash.headers.get("Location"), "/privacy?a=1");
+});
+
 test("/app redirects to /app/ and keeps the query", async () => {
   const res = await get("/app?x=1");
   assert.equal(res.status, 301);
@@ -36,7 +47,10 @@ test("/app/ and client-side routes are the app shell with COOP and COEP", async 
     assert.equal(await res.text(), "file /app/index.html", path);
     assert.equal(res.headers.get("Cross-Origin-Embedder-Policy"), "require-corp", path);
     assert.equal(res.headers.get("Cross-Origin-Opener-Policy"), "same-origin", path);
+    // Keeps Cloudflare's analytics script out of the app.
+    assert.match(res.headers.get("Cache-Control") ?? "", /\bno-transform\b/, path);
   }
+  assert.doesNotMatch((await get("/")).headers.get("Cache-Control") ?? "", /no-transform/);
 });
 
 test("old root-level links go to the same path under /app", async () => {
