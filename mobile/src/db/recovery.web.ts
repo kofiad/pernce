@@ -1,4 +1,4 @@
-import { deleteSetAside, savedCopies, setCopiesAside } from "./webStore";
+import { deleteOlderCopies, savedCopies, setCopiesAside } from "./webStore";
 
 // What the screens for a damaged or unchecked database offer
 // (components/ErrorScreen.tsx). Nothing here opens a copy or needs SQLite.
@@ -22,5 +22,5 @@ export async function startFresh(): Promise<void> {
   location.reload();
 }
 
-/** "Delete all data" covers the copies set aside too. */
-export const deleteSetAsideCopies = deleteSetAside;
+/** "Delete all data" covers the older copies and those set aside too. */
+export { deleteOlderCopies };

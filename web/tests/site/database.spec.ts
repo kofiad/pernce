@@ -134,3 +134,40 @@ test("a damaged copy from before the rename isn't hidden behind an empty databas
   await page.reload();
   await expect(page.getByText("Get started")).toBeVisible();
 });
+
+test("Delete all data also deletes the copy from before the rename", async ({ page }) => {
+  await onboard(page);
+  await page.waitForTimeout(1500);
+  await page.goto("/robots.txt");
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const req = indexedDB.open("perance", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("snapshots");
+      req.onsuccess = () => resolve(req.result);
+    });
+    const tx = db.transaction("snapshots", "readwrite");
+    tx.objectStore("snapshots").put(new Uint8Array([1, 2, 3]), "perance.db");
+    await new Promise((resolve) => (tx.oncomplete = resolve));
+    db.close();
+  });
+  const oldKeys = () =>
+    page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve) => {
+        const req = indexedDB.open("perance");
+        req.onsuccess = () => resolve(req.result);
+      });
+      const req = db.transaction("snapshots").objectStore("snapshots").getAllKeys();
+      const keys = await new Promise<IDBValidKey[]>((resolve) => (req.onsuccess = () => resolve(req.result)));
+      db.close();
+      return keys.map(String);
+    });
+  await page.goto("/app/settings");
+  await page.getByText("Delete local data").filter({ visible: true }).first().click();
+  expect(await oldKeys()).toEqual(["perance.db"]);
+  await page.getByRole("button", { name: "Delete everything" }).click();
+  await expect(page.getByText("Get started")).toBeVisible();
+  await expect.poll(oldKeys).toEqual([]);
+  await page.waitForTimeout(1500);
+  await page.reload();
+  await expect(page.getByText("Get started")).toBeVisible();
+});

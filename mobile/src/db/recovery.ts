@@ -5,4 +5,4 @@ export async function downloadSavedCopies(_name: string): Promise<void> {}
 
 export async function startFresh(): Promise<void> {}
 
-export async function deleteSetAsideCopies(): Promise<void> {}
+export async function deleteOlderCopies(): Promise<void> {}

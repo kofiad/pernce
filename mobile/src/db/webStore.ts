@@ -51,7 +51,9 @@ function connection(): Promise<IDBDatabase> {
 
 /** Runs `work` in one transaction and resolves with its result once the
  * transaction has committed: a request can succeed and the commit still
- * fail (a full disk), which undoes it. After any failure the connection is
+ * fail (a full disk), which undoes it. If `work` throws (put() does when a
+ * value can't be copied), the transaction is aborted: otherwise whatever it
+ * had already asked for would still commit. After any failure the connection is
  * dropped, because the browser may have lost it without saying so (Safari
  * does), and every later call on it would fail too. */
 async function transact<T>(mode: IDBTransactionMode, work: (objects: IDBObjectStore) => IDBRequest<T>): Promise<T> {
@@ -62,7 +64,13 @@ async function transact<T>(mode: IDBTransactionMode, work: (objects: IDBObjectSt
       const transaction = database.transaction(IDB_STORE, mode);
       transaction.oncomplete = () => resolve(request.result);
       transaction.onabort = () => reject(transaction.error ?? new Error("The browser didn’t save the change."));
-      const request = work(transaction.objectStore(IDB_STORE));
+      let request: IDBRequest<T>;
+      try {
+        request = work(transaction.objectStore(IDB_STORE));
+      } catch (e) {
+        reject(e);
+        transaction.abort();
+      }
     });
   } catch (e) {
     if (opened === opening) opened = null;
@@ -83,18 +91,23 @@ export async function loadSnapshot(): Promise<Uint8Array | null> {
   return asSnapshot(await transact<unknown>("readonly", (objects) => objects.get(SNAPSHOT_KEY)));
 }
 
+/** The database under the app's old name, or null if there isn't one.
+ * Opening it doesn't create it: the upgrade that would is aborted. */
+function openOldName(): Promise<IDBDatabase | null> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(OLD_IDB_NAME);
+    req.onupgradeneeded = () => req.transaction?.abort(); // it didn't exist
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => (req.error?.name === "AbortError" ? resolve(null) : reject(req.error));
+  });
+}
+
 /** The copy saved under the app's old name (before the rename to Pernce),
- * if any; null when that database doesn't exist or can't be read. It is
- * never written or deleted, so it stays as a safety copy. Opening it
- * doesn't create it: the upgrade that would is aborted. */
+ * if any; null when that database doesn't exist or can't be read. It stays
+ * as a safety copy until "Delete all data" (deleteOlderCopies). */
 export async function loadOldNameSnapshot(): Promise<Uint8Array | null> {
   try {
-    const database = await new Promise<IDBDatabase | null>((resolve, reject) => {
-      const req = indexedDB.open(OLD_IDB_NAME);
-      req.onupgradeneeded = () => req.transaction?.abort(); // it didn't exist
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => (req.error?.name === "AbortError" ? resolve(null) : reject(req.error));
-    });
+    const database = await openOldName();
     if (!database) return null;
     try {
       if (!database.objectStoreNames.contains(IDB_STORE)) return null;
@@ -130,8 +143,9 @@ export async function stageLegacy(copy: LegacyCopy): Promise<void> {
 /** Makes a checked older copy the saved one. */
 export async function adoptSnapshot(bytes: Uint8Array): Promise<void> {
   await transact("readwrite", (objects) => {
+    const saved = objects.put(bytes, SNAPSHOT_KEY);
     objects.delete(LEGACY_KEY);
-    return objects.put(bytes, SNAPSHOT_KEY);
+    return saved;
   });
 }
 
@@ -180,7 +194,30 @@ export async function hasSetAside(): Promise<boolean> {
   return (await transact("readonly", (objects) => objects.count(setAsideKeys()))) > 0;
 }
 
-export async function deleteSetAside(): Promise<void> {
+/** Empties the database under the app's old name. Emptied rather than
+ * deleted: deleting waits for any other page that has it open. */
+async function clearOldName(): Promise<void> {
+  const database = await openOldName();
+  if (!database) return;
+  try {
+    if (!database.objectStoreNames.contains(IDB_STORE)) return;
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(IDB_STORE, "readwrite");
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error ?? new Error("The browser didn’t save the change."));
+      transaction.objectStore(IDB_STORE).clear();
+    });
+  } finally {
+    database.close();
+  }
+}
+
+/** Deletes every IndexedDB copy but the saved one: the one under the old
+ * name, a staged OPFS copy, and those set aside. The old name goes first:
+ * if that fails, the copies set aside still keep a start with no saved copy
+ * from bringing it back (hasSetAside). */
+export async function deleteOlderCopies(): Promise<void> {
+  await clearOldName();
   await transact("readwrite", (objects) => {
     objects.delete(LEGACY_KEY);
     return objects.delete(setAsideKeys());

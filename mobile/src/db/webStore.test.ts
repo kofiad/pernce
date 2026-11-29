@@ -4,7 +4,7 @@ import { beforeEach, test } from "node:test";
 import { OLD_IDB_NAME, OLD_SNAPSHOT_KEY } from "./legacyPool";
 import {
   adoptSnapshot,
-  deleteSetAside,
+  deleteOlderCopies,
   hasSetAside,
   loadOldNameSnapshot,
   loadSnapshot,
@@ -100,7 +100,7 @@ test("start fresh: the saved copy is set aside unchanged, and survives later sav
   db.close();
   assert.deepEqual(kept, damaged);
 
-  await deleteSetAside();
+  await deleteOlderCopies();
   assert.equal(await hasSetAside(), false);
   assert.deepEqual(await loadSnapshot(), new Uint8Array([4]), "only the copies set aside are deleted");
 });
@@ -110,7 +110,7 @@ test("start fresh with only older copies keeps each of them, and downloads offer
   assert.ok(own);
   assert.deepEqual(await savedCopies(), [{ suffix: ".db", bytes: own }], "its own copy is the only one offered");
   await setCopiesAside();
-  await deleteSetAside();
+  await deleteOlderCopies();
 
   const old = new Uint8Array([7]);
   const legacy = { database: new Uint8Array([8]), journals: [{ suffix: "-journal", bytes: new Uint8Array([9]) }] };
@@ -125,7 +125,7 @@ test("start fresh with only older copies keeps each of them, and downloads offer
   assert.equal(await hasSetAside(), true);
   assert.equal(await loadStagedLegacy(), null);
   assert.deepEqual(await loadOldNameSnapshot(), old);
-  await deleteSetAside();
+  await deleteOlderCopies();
 });
 
 test("adopting an older copy saves it and clears the staged one", async () => {
@@ -133,6 +133,84 @@ test("adopting an older copy saves it and clears the staged one", async () => {
   await adoptSnapshot(new Uint8Array([5]));
   assert.deepEqual(await loadSnapshot(), new Uint8Array([5]));
   assert.equal(await loadStagedLegacy(), null);
+});
+
+test("adopting a copy that can't be saved keeps the staged one, and the saved one", async () => {
+  const legacy = { database: new Uint8Array([1]), journals: [] };
+  await saveSnapshot(new Uint8Array([5]));
+  await stageLegacy(legacy);
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = () => {
+    throw new DOMException("out of memory", "DataCloneError");
+  };
+  try {
+    await assert.rejects(adoptSnapshot(new Uint8Array([6])), { name: "DataCloneError" });
+  } finally {
+    IDBObjectStore.prototype.put = put;
+  }
+  assert.deepEqual(await loadStagedLegacy(), legacy);
+  assert.deepEqual(await loadSnapshot(), new Uint8Array([5]));
+  await deleteOlderCopies();
+});
+
+test("a transaction whose work throws part way undoes what it had already asked for", async () => {
+  const legacy = { database: new Uint8Array([1]), journals: [] };
+  await stageLegacy(legacy);
+  const remove = IDBObjectStore.prototype.delete;
+  // deleteOlderCopies deletes the staged copy, then the ones set aside.
+  let calls = 0;
+  IDBObjectStore.prototype.delete = function (...args: Parameters<typeof remove>) {
+    if (++calls === 2) throw new Error("second delete");
+    return remove.apply(this, args);
+  };
+  try {
+    await assert.rejects(deleteOlderCopies(), /second delete/);
+  } finally {
+    IDBObjectStore.prototype.delete = remove;
+  }
+  assert.deepEqual(await loadStagedLegacy(), legacy);
+  await deleteOlderCopies();
+  assert.equal(await loadStagedLegacy(), null);
+});
+
+test("deleting the older copies empties the old-name database, even while another page has it open", async () => {
+  await deleteOlderCopies();
+  assert.ok(!(await names()).includes(OLD_IDB_NAME), "it isn't created");
+  await createOld({}, false);
+  await deleteOlderCopies();
+  await new Promise<void>((r) => (indexedDB.deleteDatabase(OLD_IDB_NAME).onsuccess = () => r()));
+
+  await createOld({ [OLD_SNAPSHOT_KEY]: new Uint8Array([7]) });
+  const other = await new Promise<IDBDatabase>((resolve) => {
+    const req = indexedDB.open(OLD_IDB_NAME);
+    req.onsuccess = () => resolve(req.result);
+  });
+  try {
+    await saveSnapshot(new Uint8Array([4]));
+    await deleteOlderCopies();
+    assert.equal(await loadOldNameSnapshot(), null);
+    assert.deepEqual(await loadSnapshot(), new Uint8Array([4]), "the saved copy stays");
+  } finally {
+    other.close();
+  }
+});
+
+test("if the old-name copy can't be deleted, the copies set aside stay, so it isn't brought back", async () => {
+  await createOld({ [OLD_SNAPSHOT_KEY]: new Uint8Array([7]) });
+  await saveSnapshot(new Uint8Array([4]));
+  await setCopiesAside();
+  const clear = IDBObjectStore.prototype.clear;
+  IDBObjectStore.prototype.clear = () => {
+    throw new Error("can't clear");
+  };
+  try {
+    await assert.rejects(deleteOlderCopies(), /can't clear/);
+  } finally {
+    IDBObjectStore.prototype.clear = clear;
+  }
+  assert.equal(await hasSetAside(), true);
+  await deleteOlderCopies();
+  assert.equal(await hasSetAside(), false);
 });
 
 test("a save whose commit fails is an error, and the next one works", async () => {
