@@ -24,12 +24,9 @@ test("GitHub, changelog and in-page anchors", async ({ page }) => {
   }
 });
 
-test("the landing page says it has analytics, and links to the privacy notice there and in the footer", async ({ page }) => {
+test("the footer links to the privacy notice, and its logo links back", async ({ page }) => {
   await page.goto("/");
-  const note = page.locator("#privacy .lp-note");
-  await expect(note).toContainText("This page uses Cloudflare Web Analytics. The app doesn’t.");
-  await expect(page.getByRole("navigation", { name: "Footer" }).getByRole("link", { name: "Privacy notice" })).toHaveAttribute("href", "/privacy");
-  await note.getByRole("link", { name: "Read the privacy notice" }).click();
+  await page.getByRole("navigation", { name: "Footer" }).getByRole("link", { name: "Privacy notice" }).click();
   await expect(page).toHaveURL(/\/privacy$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Privacy notice");
   await page.getByRole("link", { name: "Pernce", exact: true }).first().click();
@@ -45,11 +42,11 @@ test("store badges are not links", async ({ page }) => {
   await expect(badges.first()).toContainText("Coming soon");
 });
 
-test("no mention of Claude Code, no analytics but Cloudflare's", async ({ page }) => {
+test("no mention of Claude Code, no analytics", async ({ page }) => {
   await page.goto("/");
   const html = (await page.content()).toLowerCase();
   expect(html).not.toContain("claude");
-  expect(html).not.toMatch(/google-analytics|gtag|plausible|segment\.com/);
+  expect(html).not.toMatch(/google-analytics|gtag|plausible|segment\.com|cloudflareinsights|web analytics/);
 });
 
 for (const colorScheme of ["light", "dark"] as const) {

@@ -172,8 +172,7 @@ button.chip:hover:not(.on){background:color-mix(in srgb,var(--chip) 100%,var(--t
 .band2 .pt .ib,.band2 .big{background:var(--card)}
 .band2 .big{width:56px;height:56px;margin-bottom:24px}
 .band2 h2,.os h2{margin-bottom:16px}
-.lp-note{padding:24px 64px 0}
-.lp-note a,.lp-legal a{display:inline-flex;align-items:center;min-height:44px}
+.lp-legal a{display:inline-flex;align-items:center;min-height:44px}
 /* the privacy notice, /privacy (S03, S04) */
 .lp-legal{padding-top:64px}
 .lp-legal>*{max-width:720px}
@@ -203,7 +202,6 @@ button.chip:hover:not(.on){background:color-mix(in srgb,var(--chip) 100%,var(--t
   .device.back{left:32px}.device.front{right:32px}
   .fpanel{grid-template-columns:minmax(0,1fr);padding:40px;gap:32px}
   .band2{grid-template-columns:minmax(0,1fr);gap:40px;padding:48px}
-  .lp-note{padding:24px 48px 0}
   .os{grid-template-columns:minmax(0,1fr);gap:40px}
 }
 @media (max-width:899px){
@@ -252,7 +250,6 @@ button.chip:hover:not(.on){background:color-mix(in srgb,var(--chip) 100%,var(--t
   .pts .pt .bb{font-size:14px;font-weight:600;line-height:1.43;letter-spacing:0}
   .pts .pt p,.band2 .pt p{font-size:13px;line-height:1.4}
   .band2{padding:32px 24px;border-radius:var(--r-lg);display:block}
-  .lp-note{padding:20px 24px 0}
   .lp-legal{padding-top:24px}
   .lp-legal h1{font-size:32px;line-height:1.19;letter-spacing:-.32px;margin-bottom:32px}
   .lp-legal section{margin-bottom:32px}

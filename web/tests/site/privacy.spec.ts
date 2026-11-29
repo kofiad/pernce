@@ -10,11 +10,10 @@ test("covers the app, analytics, exchange rates and hosting", async ({ page }) =
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", "https://pernce.com/privacy");
   const main = page.getByRole("main");
   for (const text of [
-    "The app at pernce.com/app has no analytics",
+    "pernce.com doesn’t use analytics, and neither does the app",
     "jsDelivr",
     "currency-api.pages.dev",
-    "Cloudflare Web Analytics on pernce.com’s home page",
-    "This privacy page has no analytics",
+    "Cloudflare Web Analytics was on for pernce.com until 29 November 2026",
     "Cloudflare hosts pernce.com",
   ]) {
     await expect(main).toContainText(text);

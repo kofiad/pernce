@@ -50,7 +50,6 @@ test("/app/ and client-side routes are the app shell with COOP and COEP", async 
     // Keeps Cloudflare's analytics script out of the app.
     assert.match(res.headers.get("Cache-Control") ?? "", /\bno-transform\b/, path);
   }
-  assert.doesNotMatch((await get("/")).headers.get("Cache-Control") ?? "", /no-transform/);
 });
 
 test("old root-level links go to the same path under /app", async () => {

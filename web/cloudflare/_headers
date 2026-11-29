@@ -19,7 +19,7 @@
 /app/index.html
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 
-# The privacy notice, without analytics either.
+# The same for the privacy notice.
 /privacy.html
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 

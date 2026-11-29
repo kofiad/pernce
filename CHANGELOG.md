@@ -38,10 +38,10 @@ release pages are not public.
   service worker at `/sw.js` clears the old root-scoped caches on the first
   visit. Data stays in the browser (same origin). The personal instance
   (pernce.vercel.app) is unchanged.
-- pernce.com: Cloudflare Web Analytics is for the landing page only. The
-  landing page now allows its script, and the app's pages stop Cloudflare
-  adding it. A new privacy notice at https://pernce.com/privacy covers
-  this, hosting and exchange rates.
+- pernce.com has no analytics. Cloudflare Web Analytics, which added its
+  script to every page, is off, and the pages keep it out if it's turned
+  back on. A new privacy notice at https://pernce.com/privacy covers this,
+  hosting and exchange rates.
 - pernce.com: GitHub sits beside Open the app in the header, as designed.
 - `web/wrangler.app.jsonc` now has a small Worker script in front of the
   assets (`web/cloudflare/site-worker.ts`); missing files under `/app` are a
