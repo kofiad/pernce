@@ -315,6 +315,16 @@ export const fr: Messages = {
     unlock: "Déverrouiller",
   },
 
+  notifications: {
+    title: "Notifications",
+    bell: (n: number) => (n === 0 ? "Notifications" : `Notifications, ${n} ${s(n, "nécessite", "nécessitent")} votre attention`),
+    empty: "Aucune notification",
+    emptyBody: "Ce qui demande votre attention s’affiche ici.",
+    notSaving: "Les modifications ne sont pas enregistrées",
+    notSavingBody:
+      "Ce navigateur n’enregistre pas les données de Pernce. Son espace de stockage est peut-être plein. Gardez cet onglet ouvert, sinon vous perdrez vos dernières modifications. Pernce continue d’essayer.",
+  },
+
   errorScreen: {
     crashed: "Une erreur s’est produite",
     crashedBody: "Pernce n’a pas pu afficher cet écran.",

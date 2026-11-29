@@ -7,7 +7,7 @@ import type { DB } from "../data/db";
 import { setUuidGenerator } from "../data/ids";
 import { freeStatements } from "./freeStatements";
 import { migrations } from "./migrations";
-import { savingStopped, stopSaving } from "./saveHealth";
+import { savingStopped, setSaveFailing, stopSaving } from "./saveHealth";
 import * as schema from "./schema";
 import { createSaver } from "./saver";
 import { isUndamaged } from "./snapshotCheck";
@@ -86,6 +86,7 @@ async function openDatabase() {
     store: store.saveSnapshot,
     stopped: savingStopped,
     stop: stopSaving,
+    failing: setSaveFailing,
   });
   await save(true);
   startSaving(save);

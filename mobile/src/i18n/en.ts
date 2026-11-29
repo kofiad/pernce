@@ -316,6 +316,17 @@ export const en = {
     unlock: "Unlock",
   },
 
+  /** The bell and its panel (M05c-M05e, W01b, W01c). */
+  notifications: {
+    title: "Notifications",
+    bell: (n: number) => (n === 0 ? "Notifications" : `Notifications, ${n} ${s(n, "needs", "need")} attention`),
+    empty: "No notifications",
+    emptyBody: "Anything that needs your attention shows here.",
+    notSaving: "Changes aren’t being saved",
+    notSavingBody:
+      "This browser isn’t saving Pernce’s data. Its storage may be full. Keep this tab open, or you’ll lose your latest changes. Pernce keeps trying.",
+  },
+
   errorScreen: {
     crashed: "Something went wrong",
     crashedBody: "Pernce couldn’t show this screen.",

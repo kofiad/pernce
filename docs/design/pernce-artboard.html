@@ -161,6 +161,9 @@ body.hide-dark .fw[data-mode="dark"], body.hide-light .fw[data-mode="light"]{dis
 .av.sm{width:36px;height:36px;font-size:12px}.av.lg{width:56px;height:56px;font-size:18px}.av.xs{width:24px;height:24px;font-size:10px}
 .ib{width:44px;height:44px;border-radius:var(--r-full);display:inline-flex;align-items:center;justify-content:center;background:var(--soft);color:var(--soft-t);flex-shrink:0;border:0}
 .ib.sm{width:36px;height:36px}
+/* notification-bell: the dot, ringed in the surface behind it */
+.bell{position:relative}
+.bell.on::after{content:"";position:absolute;top:0;right:0;width:10px;height:10px;border-radius:50%;background:var(--warning);border:2px solid var(--bg)}
 .ib.brand{background:var(--primary);color:#fff}
 .card{background:var(--card);border:1px solid var(--card-b);border-radius:var(--r-lg);padding:20px}
 .card.p32{padding:32px}
@@ -444,6 +447,7 @@ body.hide-dark .fw[data-mode="dark"], body.hide-light .fw[data-mode="light"]{dis
     <symbol id="i-out" viewBox="0 0 24 24"><path d="M14 4.5h4a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5h-4M10 16l4-4-4-4M14 12H4"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.2"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 21h4"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17v.2"/></symbol>
     <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M9 13h6M9 16.5h6"/></symbol>
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
@@ -664,7 +668,9 @@ function phone(body, o = {}) {
 }
 const navh = (title, right = '') => `<div class="navh"><span class="ib sm" style="background:transparent" aria-label="Back">${I('cl')}</span><span class="t">${title}</span><span style="min-width:44px;display:flex;justify-content:flex-end">${right}</span></div>`;
 const insh = (on, right = '') => `${pageh('Insights', right)}<div style="margin:-8px 0 20px">${seg(['Budgets', 'Trends'], on)}</div>`;
-const pageh = (title, right = '', gear = true) => `<div class="row" style="margin:8px 0 20px"><h1 class="h-lg">${title}</h1><span class="rs" style="gap:8px">${right}${gear ? `<span class="ib sm" aria-label="Settings">${I('gear', 's')}</span>` : ''}</span></div>`;
+// notification-bell (pernce_design.md, Navigation).
+const bell = on => `<span class="ib sm bell ${on ? 'on' : ''}" aria-label="Notifications${on ? ', 1 needs attention' : ''}">${I('bell', 's')}</span>`;
+const pageh = (title, right = '', gear = true, on = false) => `<div class="row" style="margin:8px 0 20px"><h1 class="h-lg">${title}</h1><span class="rs" style="gap:8px">${right}${gear ? `${bell(on)}<span class="ib sm" aria-label="Settings">${I('gear', 's')}</span>` : ''}</span></div>`;
 
 /* =========================================================================
    Mobile screens
@@ -733,8 +739,12 @@ ms('Onboarding & security', 'M04', 'Delete local data — confirm', 'mobile/src/
 /* ---- Tabs ---- */
 // sync-banner: sync has stopped on this device (pernce_design.md, Cards, lists & status).
 const syncBanner = (title, body, action) => `<div class="card rs" style="padding:16px;gap:12px;margin-bottom:24px" role="button"><span class="ib sm" style="color:var(--warning)">${I('alert', 's')}</span><div class="grow"><div class="smb">${title}</div><div class="cap mute">${body}</div></div>${btn(action, 'p', '', 'sm" style="width:auto')}</div>`;
-const homeBody = (banner = '') => `
-  <div class="row" style="margin:8px 0 24px"><div class="h-sm">Ama</div><span aria-label="Settings">${av(C.primary, 'A', 'sm')}</span></div>${banner}
+// notification-panel
+const notSaved = `<div class="card inset" style="padding:16px"><div class="rs" style="gap:12px;align-items:flex-start"><span class="ib sm" style="background:var(--card);color:var(--warning)">${I('alert', 's')}</span><div class="grow"><div class="smb">Changes aren’t being saved</div><div class="cap mute" style="margin-top:4px">This browser isn’t saving Pernce’s data. Its storage may be full. Keep this tab open, or you’ll lose your latest changes. Pernce keeps trying.</div></div></div><div style="margin-top:16px">${btn('Export backup', 'p', 'upl', 'sm')}</div></div>`;
+const noNotes = `<div class="col" style="align-items:center;text-align:center;gap:8px;padding:24px 16px 16px"><span class="ib">${I('bell')}</span><div class="smb" style="margin-top:8px">No notifications</div><div class="cap mute">Anything that needs your attention shows here.</div></div>`;
+const notePanel = body => `<div class="ph-sheet"><div class="sheetp"><div class="grab"></div><div class="row" style="padding:12px 0 16px"><span class="h-md">Notifications</span><span class="ib sm" aria-label="Close">${I('x', 's')}</span></div>${body}</div></div>`;
+const homeBody = (banner = '', bellHtml = bell(false)) => `
+  <div class="row" style="margin:8px 0 24px"><div class="h-sm">Ama</div><span class="rs" style="gap:8px">${bellHtml}<span aria-label="Settings">${av(C.primary, 'A', 'sm')}</span></span></div>${banner}
   <div class="cap mute">Total net worth</div>
   <div class="d-md num" style="margin:4px 0 6px">$18,444.82</div>
   <div class="rs" style="gap:8px;margin-bottom:20px"><span class="rs pos smb" style="gap:4px">${I('up', 'xs')}+$482.10 (2.7%)</span><span class="cap mute">this month</span></div>
@@ -748,7 +758,7 @@ const homeBody = (banner = '') => `
   <div class="row" style="margin:28px 0 4px"><h2 class="bb">Recent activity</h2><span class="link sm rs" style="gap:2px">See all${I('cr', 'xs')}</span></div>
   ${TX.slice(0, 4).map(txRow).join('')}`;
 ms('Tabs', 'M05', 'Home', 'mobile/src/app/(tabs)/index.tsx',
-  'Net worth in base currency, holdings per currency, quick actions, accounts rail, budget health, recent activity. The header is the name alone (no greeting) with the profile avatar, which opens Settings in place of the gear the other tabs carry.',
+  'Net worth in base currency, holdings per currency, quick actions, accounts rail, budget health, recent activity. The header is the name alone (no greeting) with the bell (M05c) and the profile avatar, which opens Settings in place of the gear the other tabs carry.',
   () => phone(homeBody(), {tab: 'Home'}));
 
 ms('Tabs', 'M05a', 'Home — sync stopped', 'mobile/src/components/SyncBanner.tsx',
@@ -757,6 +767,16 @@ ms('Tabs', 'M05a', 'Home — sync stopped', 'mobile/src/components/SyncBanner.ts
 ms('Tabs', 'M05b', 'Home — sync failing', 'mobile/src/components/SyncBanner.tsx',
   'sync-banner when every sync has failed for over a day (offline for long, or a server problem): the caption gives the date of the last good sync. "Details" opens Sync (M31), which shows the error.',
   () => phone(homeBody(syncBanner('Sync isn\'t working', 'Last synced 24 Nov. Changes stay on this phone.', 'Details')), {tab: 'Home'}));
+
+ms('Tabs', 'M05c', 'Home — bell, needs attention', 'mobile/src/components/NotificationBell.tsx',
+  'notification-bell, left of the avatar; on the other tabs, left of the gear (M06a). The dot means something needs attention now. Opening the panel doesn\'t clear it: it goes when the problem does.',
+  () => phone(homeBody('', bell(true)), {tab: 'Home'}));
+ms('Tabs', 'M05d', 'Notifications — not saving (web)', 'mobile/src/components/NotificationPanel.tsx',
+  'notification-panel as a sheet. Web only: browser storage has refused several saves in a row, but the data in memory is good, so the app stays usable and keeps trying. The panel opens by itself once when this starts, because closing the tab now loses changes; it waits until nothing is being typed and no form or dialog is open, and doesn\'t take focus. "Export backup" downloads the JSON backup (M25). Not dismissible: it goes once a save works. A damaged database still shows M03b.',
+  () => phone(homeBody('', bell(true)), {tab: 'Home', overlay: notePanel(notSaved)}));
+ms('Tabs', 'M05e', 'Notifications — empty', 'mobile/src/components/NotificationPanel.tsx',
+  'The panel with nothing to show. The bell has no dot.',
+  () => phone(homeBody('', bell(false)), {tab: 'Home', overlay: notePanel(noNotes)}));
 
 ms('Tabs', 'M06', 'Accounts', 'mobile/src/app/(tabs)/accounts.tsx',
   'Grouped by account type. Non-base balances show their converted value underneath. Every tab header ends in a gear that opens Settings (M06, M07, M08, M09, M10); Home\'s avatar does the same job.',
@@ -767,6 +787,10 @@ ms('Tabs', 'M06', 'Accounts', 'mobile/src/app/(tabs)/accounts.tsx',
   ${lbl('Mobile money')}${ACC.slice(3, 5).map(accRow).join('')}
   ${lbl('Investments')}${accRow(ACC[5])}
   ${lbl('Archived')}<div class="tx" style="opacity:.6">${av(C.brown, 'BB', 'sm')}<div class="grow"><div class="tx-n">Barclays (old)</div><div class="tx-s">Bank · GBP · Archived</div></div><div class="tx-a">£0.00</div></div>`, {tab: 'Accounts'}));
+
+ms('Tabs', 'M06a', 'Accounts — bell, needs attention', 'mobile/src/components/ui/layout.tsx',
+  'Where the bell goes on Accounts, Activity and Insights: left of the gear, which stays right-most.',
+  () => phone(`${pageh('Accounts', '', true, true)}<div class="cap mute">Total across 6 accounts</div><div class="d-md num" style="margin:4px 0 20px">$18,444.82</div>${lbl('Bank accounts')}${ACC.slice(0, 3).map(accRow).join('')}${lbl('Mobile money')}${ACC.slice(3, 5).map(accRow).join('')}`, {tab: 'Accounts'}));
 
 ms('Tabs', 'M07', 'Activity', 'mobile/src/app/(tabs)/activity.tsx',
   'Day-grouped ledger. Filter chips combine (type × period × currency); totals reflect the filters.',
@@ -1142,8 +1166,8 @@ const WNAV = [['home','Home'],['wallet','Accounts'],['list','Activity'],['pie','
    page at 720 (settings-style pages); o.overlay draws a dialog or popover. */
 function web(active, body, o = {}) {
   const nav = o.md
-    ? `<aside class="rail"><div class="logo" style="padding:0">${mark(32)}</div><span class="add" aria-label="Add">${I('plus')}</span>${WNAV.map(([i, t]) => `<span class="tab ${t === active ? 'on' : ''}"><span class="ind">${I(i)}</span>${t}</span>`).join('')}<span class="who ${active === 'Settings' ? 'on' : ''}" aria-label="Settings">${av(C.primary, 'A', 'sm')}</span></aside>`
-    : `<aside class="side"><div class="logo">${mark(32)}Pernce</div>${btn('Add', 'brand', 'plus')}${WNAV.map(([i, t]) => `<span class="sb ${t === active ? 'on' : ''}">${I(i)}${t}</span>`).join('')}<div class="who ${active === 'Settings' ? 'on' : ''}">${av(C.primary, 'A', 'sm')}<div class="grow"><div style="font-weight:600">Ama Mensah</div><div class="cap stone">Settings</div></div>${I('gear', 's')}</div></aside>`;
+    ? `<aside class="rail"><div class="logo" style="padding:0">${mark(32)}</div><span class="add" aria-label="Add">${I('plus')}</span>${WNAV.map(([i, t]) => `<span class="tab ${t === active ? 'on' : ''}"><span class="ind">${I(i)}</span>${t}</span>`).join('')}<span style="margin-top:auto">${bell(o.bell)}</span><span class="who ${active === 'Settings' ? 'on' : ''}" style="margin-top:0" aria-label="Settings">${av(C.primary, 'A', 'sm')}</span></aside>`
+    : `<aside class="side"><div class="logo">${mark(32)}Pernce</div>${btn('Add', 'brand', 'plus')}${WNAV.map(([i, t]) => `<span class="sb ${t === active ? 'on' : ''}">${I(i)}${t}</span>`).join('')}<span class="sb" style="margin-top:auto;gap:8px;padding-left:8px">${bell(o.bell)}Notifications</span><div class="who ${active === 'Settings' ? 'on' : ''}" style="margin-top:0">${av(C.primary, 'A', 'sm')}<div class="grow"><div style="font-weight:600">Ama Mensah</div><div class="cap stone">Settings</div></div>${I('gear', 's')}</div></aside>`;
   return `<div class="web ${o.md ? 'md' : ''}">${nav}<main class="wm">${o.narrow ? `<div class="wnarrow">${body}</div>` : body}</main>${o.overlay || ''}</div>`;
 }
 const wtop = (title, right = '', crumb = '') => `${crumb ? `<div class="crumb">${crumb}</div>` : ''}<div class="wtop">${title.startsWith('<') ? title : `<h1 class="h-lg">${title}</h1>`}<div class="rs" style="gap:10px">${right}</div></div>`;
@@ -1195,6 +1219,14 @@ const addPop = `<div class="pop" style="left:16px;top:146px"><div class="addm">$
 wsx('Shell', 'W02', 'Add menu — popover', 'mobile/src/app/(tabs)/_layout.tsx',
   'M14 as a popover under the Add button (beside the rail\'s add button at 768): the same six plates, no title or dim. Esc or a click outside closes it. Opened from the keyboard, focus starts on Expense and the arrow keys move between plates. Each plate opens its form as a dialog (W09, W10).',
   () => web('Home', homeWide(), {overlay: addPop}));
+
+const notePop = (body, style) => `<div class="pop" style="width:360px;padding:20px;${style}"><div class="h-sm" style="margin-bottom:16px">Notifications</div>${body}</div>`;
+wsx('Shell', 'W01b', 'Notifications — sidebar', 'mobile/src/components/NotificationPanel.tsx',
+  'From 1024 the bell is a row above the profile, so it\'s on every page. notification-panel is a 360 popover beside it, with no dim. Esc or a click outside closes it, and focus returns to the bell. When it opens by itself, it doesn\'t take focus from what\'s being typed.',
+  () => web('Home', homeWide(), {bell: true, overlay: notePop(notSaved, 'left:252px;bottom:24px')}));
+wsx('Shell', 'W01c', 'Notifications — rail (768)', 'mobile/src/components/NotificationPanel.tsx',
+  'From 768 to 1023 the bell is above the avatar, without a label. The popover opens beside the rail.',
+  () => web('Home', homeWide(true), {md: true, bell: true, overlay: notePop(notSaved, 'left:84px;bottom:24px')}));
 
 /* ---- Tab pages ---- */
 wsx('Tab pages', 'W03', 'Accounts', 'mobile/src/app/(tabs)/accounts.tsx',

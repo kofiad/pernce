@@ -571,7 +571,7 @@ All buttons are 48px pills with 28px sides (`button-sm`: 36px, 16px sides), an o
 - Inactive: icon and label in `--stone`. Active: label in `--text`, icon in `--brand`, indicator filled with `--brand` at 18%.
 - Right, 8px gap: the add button, a 64px `{colors.primary}` circle with a 28px plus, opening the add menu (`add-menu`). It is on every tab and replaces the old floating FAB.
 - Four tabs is the cap. Budgets and analytics live together under Insights, switched by a segmented control (Budgets / Trends) at the top of that screen.
-- Every tab's header ends in a gear (36px soft icon button, 18px glyph) that opens Settings; it is the right-most action. Home has no gear: its profile avatar opens Settings. From 768px the rail or sidebar carries Settings, so the gear is dropped.
+- Every tab's header ends in a gear (36px soft icon button, 18px glyph) that opens Settings; it is the right-most action, with the bell (`notification-bell`) to its left. Home has no gear: its profile avatar opens Settings. From 768px the rail or sidebar carries the bell and Settings, so both are dropped.
 
 **`add-menu`** — what the add button opens (mobile app, artboard M14)
 - A short choice sheet (`--sheet`, `{rounded.lg}` top corners, grab and close) over the current tab, titled "Add".
@@ -579,13 +579,20 @@ All buttons are 48px pills with 28px sides (`button-sm`: 36px, 16px sides), an o
 - Each plate goes straight to its own form, already on that type. There is no intermediate quick-entry screen and no on-screen keypad: amount fields use the system number pad.
 - The app-icon long-press shortcuts mirror the first row (Expense, Income, Transfer).
 
+**`notification-bell`** and **`notification-panel`** (artboard M05c–M05e, M06a, W01b, W01c)
+- The bell is a 36px soft icon button (18px glyph, at least a 44px touch target) on every tab: left of the gear, or of the avatar on Home. From 768px it moves above the profile: in `nav-rail` without a label, in `side-nav` as a 44px "Notifications" row.
+- While something needs attention, the bell has a 10px `--warning` dot with a 2px ring in `--bg` around it. There is no count. Its accessible name says so too ("Notifications, 1 needs attention"). Opening the panel doesn't clear the dot; fixing the problem does.
+- The panel is a sheet on phones, with grab and close, and from 768px a 360px popover (`--sheet`, 1px `--hair`, `{rounded.lg}`) beside the bell, with no dim. Each notification is an `inset-card`: a 36px `--card` plate with the glyph in `--warning`, a 14px / 600 title, a caption in `--mute` and a small primary pill. Problems can't be dismissed. Empty: a 44px plate with the bell, "No notifications" and one line of caption.
+- "Changes aren't being saved" (web only) shows when browser storage refuses several saves in a row while the data in memory is good. The app stays usable and keeps trying, and "Export backup" downloads the JSON backup. The panel opens by itself once when the problem starts, without taking focus, and the problem is announced to screen readers. It waits until nothing is being typed and no form or dialog is open. It goes once a save works. A damaged database still uses `error-screen` (M03b).
+- `sync-banner` stays on Home.
+
 **`nav-rail`**: app navigation from 768 to 1023px wide (web, artboard W01a)
-- A 72px column on the left edge, with a 1px `--hair` border on its right. From the top: the logo mark, the add button (a 48px `{colors.primary}` circle that opens `add-popover`), then the dock's four tabs stacked 16px apart, drawn exactly as in `tab-dock` (icon in a 52×30 indicator over an 11px label). The profile avatar sits at the bottom and opens Settings. On Settings and the pages under it, it's ringed in `--brand`.
+- A 72px column on the left edge, with a 1px `--hair` border on its right. From the top: the logo mark, the add button (a 48px `{colors.primary}` circle that opens `add-popover`), then the dock's four tabs stacked 16px apart, drawn exactly as in `tab-dock` (icon in a 52×30 indicator over an 11px label). The bell (`notification-bell`) and then the profile avatar sit at the bottom; the avatar opens Settings. On Settings and the pages under it, it's ringed in `--brand`.
 
 **`side-nav`**: app navigation from 1024px wide (web, artboard W01)
 - A 240px column: the logo and wordmark, then a full-width `{colors.primary}` "Add" pill (opens `add-popover`), then the four tabs as 44px rows (20px icon, 15px / 600 label).
 - Inactive rows are in `--stone`. The active row takes the dock's active treatment, stretched to a full-row pill: `--brand` at 18%, the icon in `--brand`, the label in `--text`.
-- At the bottom, a 56px profile row (avatar, name, "Settings", gear) opens Settings, and takes the same active fill while Settings or a page under it is open.
+- At the bottom, the "Notifications" row (`notification-bell`), then a 56px profile row (avatar, name, "Settings", gear) opens Settings, and takes the same active fill while Settings or a page under it is open.
 
 **`dialog`**: sheets on wide screens (web from 768, artboard W09–W11, W13)
 - Every modal route (transaction, account, budget and category forms, the sync account flow) and every `ChoiceSheet` opens centred over a 50% black dim instead of sliding up. Forms are 560 wide and choices 440, at most 88% of the window's height.

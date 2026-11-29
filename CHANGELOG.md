@@ -20,6 +20,9 @@ release pages are not public.
   page, layout at four widths, keyboard and ARIA, the routing table, the app
   at `/app/` (data kept, offline) and the upgrade from the old root-level
   install.
+- A notification bell on every tab, and in the web sidebar and rail. On the
+  web it warns when the browser isn't saving your changes, offers a backup
+  export, and clears once a save works.
 - `WEB_BASE_URL` for the web export (the path it is served under), and a
   base path argument for `mobile/scripts/pwa.mjs`.
 

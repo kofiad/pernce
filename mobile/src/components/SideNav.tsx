@@ -8,13 +8,14 @@ import { FONT, radius, useTheme } from "../lib/theme";
 import { AddMenu } from "./AddMenu";
 import { Icon } from "./Icon";
 import { ProfileAvatar } from "./look";
+import { NotificationBell } from "./NotificationBell";
 import { BrandMark, Button, T, hoverTint, isHovered } from "./ui";
 
 type Section = "home" | "accounts" | "activity" | "insights" | "settings";
 
 /** Which nav item a path belongs to; null for the dialogs (transaction,
  * forms), which keep whatever was current under them. */
-function sectionOf(path: string): Section | null {
+export function sectionOf(path: string): Section | null {
   if (path === "/") return "home";
   const first = path.split("/")[1];
   if (first === "accounts" || first === "activity") return first;
@@ -26,7 +27,8 @@ function sectionOf(path: string): Section | null {
 /** The dock on a wide screen. `rail` (768–1023, W01a): 72px, the dock's
  * tabs stacked under the add button, the profile at the bottom. `side`
  * (1024 and up, W01): 240px, logo, an Add pill, the tabs as rows, and a
- * profile row that opens Settings, as the avatar on Home does. The add
+ * profile row that opens Settings, as the avatar on Home does. Both have
+ * the notification bell above the profile (W01b, W01c). The add
  * button opens the add menu as a popover (W02). */
 export function SideNav({ nav }: { nav: Exclude<Nav, "dock"> }) {
   const { c } = useTheme();
@@ -84,6 +86,7 @@ export function SideNav({ nav }: { nav: Exclude<Nav, "dock"> }) {
             );
           })}
           <View style={{ flex: 1 }} />
+          <NotificationBell />
           {profile ? (
             <Pressable
               accessibilityRole="button"
@@ -118,6 +121,7 @@ export function SideNav({ nav }: { nav: Exclude<Nav, "dock"> }) {
             );
           })}
           <View style={{ flex: 1 }} />
+          <NotificationBell row />
           {profile ? (
             <Pressable
               accessibilityRole="button"

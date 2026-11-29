@@ -10,10 +10,14 @@ export type SaverOptions = {
   store(image: Uint8Array): Promise<void>;
   stopped(): boolean;
   stop(): void;
+  /** Whether store() keeps failing. Called after every store(). */
+  failing(now: boolean): void;
 };
 
 /** One failure may be a fluke; a crashed SQLite fails every time. */
 const MAX_FAILURES = 2;
+/** store() failures in a row before it counts as failing. */
+const MAX_STORE_FAILURES = 3;
 
 /** Saves the database if anything changed since the last save (or always,
  * with `force`). One save at a time; a request during one runs after it.
@@ -21,12 +25,13 @@ const MAX_FAILURES = 2;
  * or SQLite fails MAX_FAILURES times in a row, so is the database in
  * memory, and saving stops for good (saveHealth.ts). A failed IndexedDB
  * write (say, a full disk) says nothing about the database, so it's just
- * tried again. */
+ * tried again; after MAX_STORE_FAILURES in a row the owner is told. */
 export function createSaver(o: SaverOptions): (force?: boolean) => Promise<void> {
   /** changes() when the database was last saved. */
   let saved = -1;
   /** How many times in a row SQLite itself has failed. */
   let failures = 0;
+  let storeFailures = 0;
   let saving: Promise<void> | null = null;
   let again = false;
 
@@ -59,8 +64,15 @@ export function createSaver(o: SaverOptions): (force?: boolean) => Promise<void>
       try {
         const next = await nextImage(force);
         if (!next) return;
-        await o.store(next.image);
+        try {
+          await o.store(next.image);
+        } catch (e) {
+          o.failing(++storeFailures >= MAX_STORE_FAILURES);
+          throw e;
+        }
         saved = next.changes;
+        storeFailures = 0;
+        o.failing(false);
       } catch (e) {
         console.error("Couldn't save the database", e);
       }

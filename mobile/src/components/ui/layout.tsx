@@ -27,6 +27,7 @@ import { useT } from "../../lib/i18n";
 import { NARROW_MAX, PAGE_MAX, useLayout } from "../../lib/layout";
 import { radius, useTheme } from "../../lib/theme";
 import { Icon } from "../Icon";
+import { NotificationBell } from "../NotificationBell";
 import { KeyboardBox, KeyboardScrollView } from "../keyboard";
 import { type ButtonVariant, IconButton, Inline, T } from "./display";
 import { DOCK_HEIGHT, hoverTint, styles, text, webRow } from "./styles";
@@ -344,8 +345,8 @@ export function Crumb({ parent, title, onBack }: { parent: { label: string; href
 }
 
 /** pageh: a heading-lg title with actions on the right. Below the wide
- * breakpoint the last action is a gear into Settings, so every tab has
- * one; the rail and the sidebar cover wide screens. */
+ * breakpoint the last actions are the bell and a gear into Settings, so
+ * every tab has them; the rail and the sidebar cover wide screens. */
 export function PageHeader({ title, right }: { title: string; right?: ReactNode }) {
   const t = useT();
   const { wide } = useLayout();
@@ -358,7 +359,10 @@ export function PageHeader({ title, right }: { title: string; right?: ReactNode 
         <Inline gap={wide ? 10 : 8}>
           {right}
           {wide ? null : (
-            <IconButton icon="gear" size="sm" variant="soft" label={t.common.settings} onPress={() => router.push("/settings")} />
+            <>
+              <NotificationBell />
+              <IconButton icon="gear" size="sm" variant="soft" label={t.common.settings} onPress={() => router.push("/settings")} />
+            </>
           )}
         </Inline>
       ) : null}

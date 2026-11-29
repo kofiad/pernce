@@ -7,6 +7,7 @@ import { ActivityIndicator, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { CrashScreen, DamagedDatabaseScreen, NotSavingScreen, UncheckedDatabaseScreen } from "../components/ErrorScreen";
 import { LockGate } from "../components/LockGate";
+import { NotificationPanel } from "../components/NotificationPanel";
 import { SideNav } from "../components/SideNav";
 import { T } from "../components/ui";
 import { getAppearance } from "../data/preferences";
@@ -122,6 +123,7 @@ function App() {
               </Stack>
             </LockGate>
           </View>
+          {hasProfile ? <NotificationPanel /> : null}
         </View>
         <StatusBar style="auto" />
       </ThemeProvider>
