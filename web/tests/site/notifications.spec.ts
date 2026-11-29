@@ -129,21 +129,27 @@ test("the sidebar's panel: opens from the keyboard, Esc gives focus back, a pres
 
 test("phone: the bell is on every tab with a 44px target, and opens a sheet", async ({ page }) => {
   await start(page, 390);
-  // Tabs behind this one keep their own bells: find the one on top.
-  const onTop = () =>
-    page.evaluate(() => {
-      for (const el of document.querySelectorAll('[data-testid="notification-bell"]')) {
+  // Every tab visited keeps its own bell, and during a switch the one being
+  // left can still be on top. So find the bell on top that no earlier tab
+  // had, and mark it as this tab's.
+  const newOnTop = (tab: string) =>
+    page.evaluate((name) => {
+      for (const el of document.querySelectorAll<HTMLElement>('[data-testid="notification-bell"]')) {
         const { x, y, width, height } = el.getBoundingClientRect();
-        if (el.contains(document.elementFromPoint(x + width / 2, y + height / 2))) return { x, y, width, height };
+        if (!el.contains(document.elementFromPoint(x + width / 2, y + height / 2))) continue;
+        if (el.dataset.tab && el.dataset.tab !== name) continue;
+        el.dataset.tab = name;
+        return { width, height };
       }
       return null;
-    });
+    }, tab);
+  await expect.poll(() => newOnTop("Home")).not.toBeNull();
   for (const tab of ["Accounts", "Activity", "Insights", "Home"]) {
     await page.getByRole("tab", { name: tab }).click();
-    await expect.poll(onTop).toMatchObject({ width: 44, height: 44 });
+    await expect.poll(() => newOnTop(tab)).toEqual({ width: 44, height: 44 });
   }
-  const box = (await onTop())!;
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  // Waits until the bell is still and nothing covers it.
+  await page.locator('[data-testid="notification-bell"][data-tab="Home"]').click();
   await expect(page.getByText("No notifications")).toBeVisible();
   await page.getByRole("button", { name: "Close" }).last().click();
   await expect(page.getByText("No notifications")).toBeHidden();
