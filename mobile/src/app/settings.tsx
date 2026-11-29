@@ -26,11 +26,13 @@ import { APPEARANCES, getAppearance, setAppearance } from "../data/preferences";
 import { updateProfile } from "../data/profile";
 import { listRates } from "../data/rates";
 import { db } from "../db/client";
+import { deleteOlderCopies } from "../db/recovery";
 import { useData, useProfile } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 import { LOCK_AFTER, authenticate, canUseLock, getLockAfter, isLockEnabled, lockAfterLabel, setLockAfter, setLockEnabled } from "../lib/lock";
 import { syncApp, syncEnabled } from "../lib/syncFeature";
 import { useTheme } from "../lib/theme";
+import { translateError } from "../i18n";
 import { showAlert } from "../lib/alert";
 
 // Personal build only (lib/syncFeature.ts).
@@ -77,6 +79,13 @@ export default function Settings() {
     await sync?.signOutBeforeWipe();
     // With no profile, the root layout's guard shows onboarding.
     deleteAllLocalData(db);
+    // Web: damaged copies kept by "Start fresh", and the copy under the
+    // app's old name, are local data too.
+    try {
+      await deleteOlderCopies();
+    } catch (e) {
+      showAlert(t.common.somethingWentWrong, translateError(e, t));
+    }
   }
 
   function saveProfile() {

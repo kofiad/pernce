@@ -47,7 +47,7 @@ import {
 import { SyncApi } from "./api";
 import { runSync } from "./engine";
 import { collectOutbox, countOutbox, hasOutbox } from "./outbox";
-import { getCursor, getSyncStatus, recordSyncResult, repullIfCurrenciesChanged, setCursor, setSyncState, syncNotice } from "./state";
+import { getCursor, getSyncStatus, pollDelay, recordSyncResult, repullIfCurrenciesChanged, setCursor, setSyncState, syncNotice } from "./state";
 import { LEGACY_SECRET_KEYS, SECRET_KEYS } from "./secretKeys";
 import { FakeSyncServer, installTestCrypto, testDevice } from "./test-server";
 
@@ -425,6 +425,33 @@ test("a refresh whose reply is lost is retried with the old token, and the devic
   assert.ok(await a.secrets.getSession());
 });
 
+test("a session taken over with an older refresh token ends when its device presents the token it was given", async () => {
+  const server = new FakeSyncServer();
+  const a = await device(server, "A", "USD");
+  await signUp(server, a);
+  const call = async (path: string, body?: unknown, token?: string) => {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (token) headers.authorization = `Bearer ${token}`;
+    const res = await server.fetch(`https://sync.test/api/sync/${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: res.status, json: (await res.json()) as { accessToken: string; refreshToken: string } };
+  };
+  const old = (await a.secrets.getSession())!.refreshToken;
+  // The device gets its new token but is killed before using it; someone
+  // with a copy of the old one retries (more than once), uses the session
+  // and refreshes on.
+  const kept = (await call("refresh", { refreshToken: old })).json;
+  await call("refresh", { refreshToken: old });
+  const taken = (await call("refresh", { refreshToken: old })).json;
+  assert.equal((await call("keys", undefined, taken.accessToken)).status, 200);
+  const later = (await call("refresh", { refreshToken: taken.refreshToken })).json;
+  assert.equal((await call("refresh", { refreshToken: kept.refreshToken })).status, 401);
+  assert.equal((await call("refresh", { refreshToken: later.refreshToken })).status, 401, "the taker loses the session too");
+});
+
 test("two browser tabs sharing one stored session refresh together and both stay signed in", async () => {
   const server = new FakeSyncServer();
   const a = await device(server, "A", "USD");
@@ -445,13 +472,9 @@ test("two browser tabs sharing one stored session refresh together and both stay
     assert.ok(results.every((r) => r.ok), JSON.stringify(results));
     assert.equal(getSyncStatus(a.db).state, "on");
   }
-  // Without the lock both requests can carry the same token; the second is
-  // treated as a retry, so neither tab is signed out.
-  const bare = () => ({ ...a, api: new SyncApi({ baseUrl: () => "https://sync.test", sessions: a.secrets, fetch: server.fetch, now: () => server.now, onSessionEnded: () => setSyncState(a.db, "signed_out") }) });
-  server.now += 16 * 60 * 1000;
-  const results = await Promise.all([runSync(bare()), runSync(bare())]);
-  assert.ok(results.every((r) => r.ok), JSON.stringify(results));
-  assert.equal(getSyncStatus(a.db).state, "on");
+  // Without the lock, how two refreshes with one token resolve depends on
+  // the real database's ordering, which this fake can't reproduce: that
+  // race is checked on libSQL and D1 (web/scripts/sync-checks.ts).
 });
 
 test("Home's sync banner: shown when signed out, locked, or failing for a day; hidden while sync works or is off", async () => {
@@ -464,17 +487,23 @@ test("Home's sync banner: shown when signed out, locked, or failing for a day; h
   assert.equal(syncNotice(getSyncStatus(db), now), null);
   recordSyncResult(db, { error: "Offline.", at: new Date(now - day + 60_000).toISOString() });
   assert.equal(syncNotice(getSyncStatus(db), now), null, "under a day of failures is not worth a banner");
-  assert.deepEqual(syncNotice(getSyncStatus(db), now + 120_000), {
-    title: "Sync isn’t working",
-    body: "Last synced 24 Nov. Changes stay on this device.",
-    action: "Details",
-  });
+  assert.deepEqual(syncNotice(getSyncStatus(db), now + 120_000), { kind: "failing", lastSyncAt: "2026-11-24T09:00:00Z" });
   recordSyncResult(db, { error: null });
   assert.equal(syncNotice(getSyncStatus(db), now + 120_000), null);
   setSyncState(db, "signed_out");
-  assert.equal(syncNotice(getSyncStatus(db), now)?.action, "Sign in");
+  assert.deepEqual(syncNotice(getSyncStatus(db), now), { kind: "signed_out" });
   setSyncState(db, "needs_key");
-  assert.equal(syncNotice(getSyncStatus(db), now)?.action, "Unlock");
+  assert.deepEqual(syncNotice(getSyncStatus(db), now), { kind: "needs_key" });
+});
+
+test("the foreground poll is fast after activity and slows down while quiet", () => {
+  const min = 60_000;
+  assert.equal(pollDelay(0), 5_000);
+  assert.equal(pollDelay(2 * min - 1), 5_000);
+  assert.equal(pollDelay(2 * min), 15_000);
+  assert.equal(pollDelay(10 * min - 1), 15_000);
+  assert.equal(pollDelay(10 * min), 30_000);
+  assert.equal(pollDelay(24 * 60 * min), 30_000);
 });
 
 test("forgot password with the recovery key: other phones sign in again with the new password", async () => {
@@ -680,4 +709,38 @@ test("a changed currency set pulls everything again, once", async () => {
   repullIfCurrenciesChanged(db, "USD,GHS,ZAR");
   assert.equal(getCursor(db), 0, "new set: start from the beginning");
   assert.equal(getSyncStatus(db).rejected, 0, "skipped records are retried, so the count restarts");
+});
+
+test("a database too broken to record a failure: the sync reports it, and the next one works", async () => {
+  const server = new FakeSyncServer();
+  const a = await device(server, "A", "USD");
+  await signUp(server, a);
+  await sync(a);
+
+  // From the pull on, every query fails, like a crashed wasm instance.
+  let broken = false;
+  const db = new Proxy(a.db, {
+    get(target, key) {
+      const value = Reflect.get(target, key, target);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        if (broken) throw new Error("Out of bounds memory access");
+        return value.apply(target, args);
+      };
+    },
+  }) as DB;
+  const api = new Proxy(a.api, {
+    get(target, key) {
+      if (key === "pull") broken = true;
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const result = await runSync({ ...a, db, api });
+  assert.equal(result.ok, false);
+  assert.match(result.ok ? "" : result.error, /Out of bounds memory access/);
+  assert.deepEqual(await runSync({ ...a, db }), { ok: false, error: "Out of bounds memory access" }, "broken from the start");
+
+  broken = false;
+  await sync(a);
 });

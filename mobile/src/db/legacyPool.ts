@@ -50,6 +50,16 @@ export function isHotJournal(contents: Uint8Array): boolean {
   return contents.length > 0 && contents.some((b) => b !== 0);
 }
 
+/** The old OPFS database as it was found: its file, and any journal or WAL
+ * that still holds changes. */
+export type LegacyCopy = { database: Uint8Array; journals: { suffix: string; bytes: Uint8Array }[] };
+
+/** The image to open, or null if the copy isn't usable as it is. With
+ * unfinished changes it isn't: the file alone may be half written. */
+export function legacyImage(copy: LegacyCopy): Uint8Array | null {
+  return copy.journals.length > 0 ? null : sqliteImage(copy.database);
+}
+
 /** The database file inside a pool file's contents, trimmed to the size its
  * header gives, or null if it isn't a usable SQLite database. */
 export function sqliteImage(contents: Uint8Array): Uint8Array | null {
@@ -70,21 +80,11 @@ export function sqliteImage(contents: Uint8Array): Uint8Array | null {
 
 /** The IndexedDB database and key the web app saved its database under
  * before the rename to Pernce (webStore.ts reads it once; it is kept as a
- * safety copy). */
+ * safety copy until "Delete all data"). */
 export const OLD_IDB_NAME = "perance";
 export const OLD_SNAPSHOT_KEY = "perance.db";
 
 /** A stored IndexedDB value as a database image, or null if it isn't one. */
 export function asSnapshot(value: unknown): Uint8Array | null {
   return value instanceof Uint8Array && value.length > 0 ? value : null;
-}
-
-/** Which saved copy to start from: this build's own, else the one saved
- * under the old name. `fromOldName` says the old one was used, so the
- * caller saves it under the new name. */
-export function chooseSnapshot(current: unknown, oldName: unknown): { bytes: Uint8Array | null; fromOldName: boolean } {
-  const own = asSnapshot(current);
-  if (own) return { bytes: own, fromOldName: false };
-  const old = asSnapshot(oldName);
-  return { bytes: old, fromOldName: old !== null };
 }

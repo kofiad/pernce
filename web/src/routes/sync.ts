@@ -42,8 +42,16 @@ export function syncRoutes(clientIp: ClientIp) {
     );
     if (!claims) return c.json({ error: "unauthorized", message: "Sign in again." } satisfies SyncError, 401);
     // The device has its current refresh token: from now on the previous one
-    // counts as a replay (accounts.ts refresh). An indexed no-op once marked.
-    if (claims.session) await markTokenUsed(claims.session, c.var.getCtx());
+    // counts as a replay (accounts.ts refresh). Best-effort: a failure only
+    // leaves the retry window open a little longer, and must not fail the
+    // request it rides on (or every request, if the column were missing).
+    if (claims.session) {
+      try {
+        await markTokenUsed(claims.session, c.var.getCtx());
+      } catch (err) {
+        console.error("Couldn't mark the sync session's refresh token used:", err);
+      }
+    }
     return next();
   });
 

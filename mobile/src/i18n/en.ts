@@ -108,6 +108,19 @@ export const en = {
     noTransactionsBody: "Tap + to add an expense, income or transfer.",
   },
 
+  /** Home's sync-banner (M05a/M05b): sync has stopped on this device. */
+  syncBanner: {
+    stopped: "Sync stopped",
+    signedOutBody: "Sign in again to keep this device up to date.",
+    signIn: "Sign in",
+    needsKeyBody: "Unlock your synced data to keep this device up to date.",
+    unlock: "Unlock",
+    failing: "Sync isn’t working",
+    failingBody: (lastSynced: string | null) =>
+      `${lastSynced ? `Last synced ${lastSynced}.` : "Never synced."} Changes stay on this phone.`,
+    details: "Details",
+  },
+
   accounts: {
     totalAcross: (n: number) => `Total across ${n} ${s(n, "account", "accounts")}`,
     showTotalsIn: "Show totals in",
@@ -301,6 +314,24 @@ export const en = {
     locked: "Pernce is locked",
     lockedBody: "Unlock with Face ID to see your balances.",
     unlock: "Unlock",
+  },
+
+  errorScreen: {
+    crashed: "Something went wrong",
+    crashedBody: "Pernce couldn’t show this screen.",
+    reload: "Reload",
+    tryAgain: "Try again",
+    notSaving: "Reload to keep going",
+    notSavingBody: "Pernce can’t save new changes right now. Your last saved copy is safe, but your latest changes may be missing after you reload.",
+    damaged: "Your saved data is damaged",
+    damagedBody:
+      "Pernce can’t open the copy saved in this browser, and hasn’t changed it. If you use sync, start fresh and sign in to get your synced data back.",
+    damagedNote: "Starting fresh keeps the damaged copy in this browser. Changes that were never synced are only in that copy.",
+    startFresh: "Start fresh",
+    downloadCopy: "Download damaged copy",
+    unchecked: "Couldn’t check your saved data",
+    uncheckedBody: "Your data may be fine, and Pernce hasn’t changed it. Reload to try again. If that doesn’t help, download a copy to keep it safe.",
+    downloadSaved: "Download a copy",
   },
 
   look: {

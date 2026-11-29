@@ -111,7 +111,8 @@ export const syncRecords = sqliteTable(
  * token rotates on every refresh. Presenting the previous token again is
  * allowed only until the new pair has been used (the device never got the
  * reply, e.g. it lost signal or was suspended): the server swaps it again.
- * After that it is a replayed, likely stolen token, and ends the session. */
+ * After that it is a replayed, likely stolen token, and ends the session,
+ * as does any token such a retry swapped out (syncSupersededTokens). */
 export const syncSessions = sqliteTable(
   "sync_sessions",
   {
@@ -137,6 +138,24 @@ export const syncSessions = sqliteTable(
     index("sync_sessions_previous_token_idx").on(t.previousTokenHash),
     index("sync_sessions_user_idx").on(t.userId),
   ],
+);
+
+/** Every token a retry has swapped out of a session before, as far as the
+ * server could tell, its device had it (see accounts.ts refresh). Nobody
+ * legitimate should present one, so doing so means someone took over the
+ * session with an older token, and ends it. One row per retry, kept as long
+ * as the session: remembering only some would let further retries push the
+ * device's own token out. Delete these rows before their session
+ * (deleteSessions in src/sync/sessions.ts). */
+export const syncSupersededTokens = sqliteTable(
+  "sync_superseded_tokens",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    sessionId: text("session_id")
+      .notNull()
+      .references(() => syncSessions.id),
+  },
+  (t) => [index("sync_superseded_tokens_session_idx").on(t.sessionId)],
 );
 
 /** The one live emailed code per user and purpose. Stored as an HMAC;

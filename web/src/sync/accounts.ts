@@ -7,13 +7,14 @@ import {
   type SyncLoginResponse,
   type SyncSession,
 } from "@pernce/core/sync";
-import { emailTokens, syncSessions, syncUsers, type SyncUser } from "../db/schema";
+import { emailTokens, syncSessions, syncSupersededTokens, syncUsers, type SyncUser } from "../db/schema";
 import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from "../lib/password";
 import { createRateLimiter } from "../lib/rate-limit";
 import { runBatch } from "../db/batch";
 import type { SyncContext } from "./context";
 import { deleteSyncUserRows } from "./records";
 import { alreadyRegisteredMessage, resetEmailMessage, verifyEmailMessage } from "./email";
+import { deleteSessions } from "./sessions";
 import { SyncHttpError, invalidCode, invalidCredentials, rateLimited, unauthorized } from "./errors";
 import {
   REFRESH_TOKEN_TTL_MS,
@@ -260,7 +261,15 @@ export async function login(
  * Once an access token from the new token reaches the server
  * (markTokenUsed), the device evidently has it, and the previous token
  * showing up again means someone else has a copy: the session ends, so
- * neither copy works. */
+ * neither copy works.
+ *
+ * A retry swaps out the current token too, which only a lost reply should
+ * have carried. But the device may have got that reply after all (and been
+ * killed before using it), with someone else retrying from an older copy:
+ * the retry would then hand them the session and leave the device's token
+ * looking merely unknown. So every swapped-out token is remembered for as
+ * long as the session lasts (`syncSupersededTokens`), and presenting any of
+ * them ends the session. */
 export async function refresh(refreshToken: string, ctx: SyncContext): Promise<SyncSession> {
   const hash = hashRefreshToken(refreshToken);
   const now = ctx.now();
@@ -268,21 +277,37 @@ export async function refresh(refreshToken: string, ctx: SyncContext): Promise<S
   let retry = false;
   if (!session) {
     const [previous] = await ctx.db.select().from(syncSessions).where(eq(syncSessions.previousTokenHash, hash)).limit(1);
-    if (!previous) throw unauthorized();
+    if (!previous) {
+      // A token a retry swapped out: the session was taken over from an
+      // older copy. End it so neither holder keeps it.
+      const [found] = await ctx.db
+        .select({ id: syncSupersededTokens.sessionId })
+        .from(syncSupersededTokens)
+        .where(eq(syncSupersededTokens.tokenHash, hash))
+        .limit(1);
+      if (found) await runBatch(ctx.db, [...deleteSessions(ctx.db, eq(syncSessions.id, found.id))]);
+      throw unauthorized();
+    }
     if (previous.tokenUsed) {
-      await ctx.db.delete(syncSessions).where(eq(syncSessions.id, previous.id));
+      await runBatch(ctx.db, [...deleteSessions(ctx.db, eq(syncSessions.id, previous.id))]);
       throw unauthorized();
     }
     session = previous;
     retry = true;
   }
   if (session.expiresAt.getTime() < now) {
-    await ctx.db.delete(syncSessions).where(eq(syncSessions.id, session.id));
+    await runBatch(ctx.db, [...deleteSessions(ctx.db, eq(syncSessions.id, session.id))]);
     throw unauthorized();
   }
   const next = newRefreshToken();
   const nextHash = hashRefreshToken(next);
-  const [rotated] = await ctx.db
+  // Nothing happens if a concurrent refresh got there first.
+  const unchanged = and(
+    eq(syncSessions.id, session.id),
+    eq(syncSessions.tokenHash, session.tokenHash),
+    retry ? eq(syncSessions.tokenUsed, false) : undefined,
+  );
+  const rotate = ctx.db
     .update(syncSessions)
     .set({
       tokenHash: nextHash,
@@ -293,16 +318,19 @@ export async function refresh(refreshToken: string, ctx: SyncContext): Promise<S
       lastUsedAt: new Date(now),
       expiresAt: new Date(now + REFRESH_TOKEN_TTL_MS),
     })
-    .where(
-      and(
-        eq(syncSessions.id, session.id),
-        eq(syncSessions.tokenHash, session.tokenHash),
-        retry ? eq(syncSessions.tokenUsed, false) : undefined,
-      ),
-    )
-    .returning();
-  // A concurrent refresh got there first.
-  if (!rotated) throw unauthorized();
+    .where(unchanged)
+    .returning({ id: syncSessions.id });
+  // The token a retry swaps out was never the device's, as far as the server
+  // can tell; if it shows up, the session was taken over. Recorded in the
+  // same batch as the swap, and only if the swap will happen.
+  const remember = ctx.db.insert(syncSupersededTokens).select(
+    ctx.db
+      .select({ tokenHash: syncSessions.tokenHash, sessionId: syncSessions.id })
+      .from(syncSessions)
+      .where(unchanged),
+  );
+  const results = await runBatch(ctx.db, retry ? [remember, rotate] : [rotate]);
+  if ((results.at(-1) as { id: string }[]).length === 0) throw unauthorized();
   const access = await createAccessToken(ctx.config.sessionSecret, session.userId, {
     sessionId: session.id,
     tokenHash: nextHash,
@@ -310,10 +338,19 @@ export async function refresh(refreshToken: string, ctx: SyncContext): Promise<S
   return { accessToken: access.token, accessTokenExpiresAt: access.expiresAt, refreshToken: next };
 }
 
+/** Session tokens this server instance has already marked, so a device's
+ * later requests skip the write: every refresh issues a new token hash, so
+ * a marked pair never needs marking again. Bounded; a forgotten entry only
+ * costs one no-op UPDATE. Per instance (Node process or Worker isolate). */
+const marked = new Set<string>();
+const MARKED_MAX = 1000;
+
 /** An access token issued with the session's current refresh token reached
  * the server: the device has that token, so the previous one may no longer
  * be swapped (see refresh). A no-op for an older token or once marked. */
 export async function markTokenUsed(session: AccessTokenSession, ctx: SyncContext): Promise<void> {
+  const key = `${session.sessionId}:${session.tokenHash}`;
+  if (marked.has(key)) return;
   await ctx.db
     .update(syncSessions)
     .set({ tokenUsed: true })
@@ -324,10 +361,12 @@ export async function markTokenUsed(session: AccessTokenSession, ctx: SyncContex
         eq(syncSessions.tokenUsed, false),
       ),
     );
+  if (marked.size >= MARKED_MAX) marked.clear();
+  marked.add(key);
 }
 
 export async function logout(refreshToken: string, ctx: SyncContext): Promise<void> {
-  await ctx.db.delete(syncSessions).where(eq(syncSessions.tokenHash, hashRefreshToken(refreshToken)));
+  await runBatch(ctx.db, [...deleteSessions(ctx.db, eq(syncSessions.tokenHash, hashRefreshToken(refreshToken)))]);
 }
 
 /** Emails a reset code if the account exists; silent either way. */
@@ -366,7 +405,7 @@ export async function confirmPasswordReset(input: ResetInput, ctx: SyncContext) 
   const { refreshToken, session, insert } = newSession(user.id, input.deviceName, ctx);
   await runBatch(ctx.db, [
     ctx.db.update(syncUsers).set(fields).where(eq(syncUsers.id, user.id)),
-    ctx.db.delete(syncSessions).where(eq(syncSessions.userId, user.id)),
+    ...deleteSessions(ctx.db, eq(syncSessions.userId, user.id)),
     insert,
   ]);
   const result = await loginResponse({ ...user, ...fields }, refreshToken, session, ctx);

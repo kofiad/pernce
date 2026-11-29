@@ -108,6 +108,18 @@ export const fr: Messages = {
     noTransactionsBody: "Touchez + pour ajouter une dépense, un revenu ou un virement.",
   },
 
+  syncBanner: {
+    stopped: "Synchronisation arrêtée",
+    signedOutBody: "Reconnectez-vous pour garder cet appareil à jour.",
+    signIn: "Se connecter",
+    needsKeyBody: "Déverrouillez vos données synchronisées pour garder cet appareil à jour.",
+    unlock: "Déverrouiller",
+    failing: "La synchronisation ne fonctionne pas",
+    failingBody: (lastSynced: string | null) =>
+      `${lastSynced ? `Dernière synchronisation le ${lastSynced}.` : "Jamais synchronisé."} Les modifications restent sur ce téléphone.`,
+    details: "Détails",
+  },
+
   accounts: {
     totalAcross: (n: number) => `Total sur ${n} ${s(n, "compte", "comptes")}`,
     showTotalsIn: "Afficher les totaux en",
@@ -301,6 +313,27 @@ export const fr: Messages = {
     locked: "Pernce est verrouillé",
     lockedBody: "Déverrouillez avec Face ID pour voir vos soldes.",
     unlock: "Déverrouiller",
+  },
+
+  errorScreen: {
+    crashed: "Une erreur s’est produite",
+    crashedBody: "Pernce n’a pas pu afficher cet écran.",
+    reload: "Recharger",
+    tryAgain: "Réessayer",
+    notSaving: "Rechargez pour continuer",
+    notSavingBody:
+      "Pernce ne peut pas enregistrer de nouvelles modifications pour le moment. Votre dernière copie enregistrée est intacte, mais vos modifications les plus récentes peuvent manquer après le rechargement.",
+    damaged: "Vos données enregistrées sont endommagées",
+    damagedBody:
+      "Pernce ne peut pas ouvrir la copie enregistrée dans ce navigateur et ne l’a pas modifiée. Si vous utilisez la synchronisation, repartez de zéro et connectez-vous pour retrouver vos données synchronisées.",
+    damagedNote:
+      "Repartir de zéro conserve la copie endommagée dans ce navigateur. Les modifications jamais synchronisées ne se trouvent que dans cette copie.",
+    startFresh: "Repartir de zéro",
+    downloadCopy: "Télécharger la copie endommagée",
+    unchecked: "Impossible de vérifier vos données",
+    uncheckedBody:
+      "Vos données sont peut-être intactes et Pernce ne les a pas modifiées. Rechargez pour réessayer. Si cela ne suffit pas, téléchargez-en une copie pour la garder en lieu sûr.",
+    downloadSaved: "Télécharger une copie",
   },
 
   look: {

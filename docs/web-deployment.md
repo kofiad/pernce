@@ -135,6 +135,20 @@ applied:
 4. **Split by cost**: Argon2/scrypt-style work in a Durable Object or
    Workflows is not free either; not recommended.
 
+**Requests a day.** The app polls while it is in the foreground (`pollDelay`
+in `mobile/src/sync/state.ts`): every 5 s for 2 minutes after any activity,
+then every 15 s, then every 30 s after 10 quiet minutes, plus a push 1 s
+after an edit. That is up to 720 requests an hour per open device at the
+fast rate and 120 at the slowest. Against the free plan's 100,000 requests a
+day, that leaves roughly 140 device-hours a day at the fast rate, or about
+830 at the slowest, **across all users**. Fine for the personal instance;
+before sync goes public on the free plan, slow the poll for the public API
+(or move to Workers Paid). Each signed-in request also runs one
+`markTokenUsed` UPDATE the first time an instance sees an access token
+(cached per isolate after that; `web/src/sync/accounts.ts`). It writes one
+row after each refresh and none after that, but it is always a write
+statement, so it would go to the primary under D1 read replication.
+
 ## Rate limiting on Workers
 
 The sign-in, sign-up and email limiters are in-memory maps

@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/expo-sqlite/driver";
 import { migrate } from "drizzle-orm/expo-sqlite/migrator";
 import type { SQLiteDatabase } from "expo-sqlite";
 import * as schema from "../db/schema";
+import { freeStatements } from "../db/freeStatements";
 import { migrations } from "../db/migrations";
 import type { DB } from "./db";
 
@@ -14,33 +15,20 @@ function expoShim(sqlite: DatabaseSync) {
   return {
     prepareSync(source: string) {
       const stmt = sqlite.prepare(source);
+      // Like expo-sqlite, runs the statement once, and reading the rows of
+      // a write doesn't run it again.
+      const execute = (params: SQLInputValue[], arrays: boolean) => {
+        if (stmt.columns().length === 0) {
+          const { changes, lastInsertRowid } = stmt.run(...params);
+          return { changes: Number(changes), lastInsertRowId: Number(lastInsertRowid), getAllSync: () => [] };
+        }
+        stmt.setReturnArrays(arrays);
+        const rows = stmt.all(...params);
+        return { changes: 0, lastInsertRowId: 0, getAllSync: () => rows };
+      };
       return {
-        executeSync(params: SQLInputValue[] = []) {
-          let ran: { changes: number | bigint; lastInsertRowid: number | bigint } | null = null;
-          const run = () => (ran ??= stmt.run(...params));
-          return {
-            get changes() {
-              return Number(run().changes);
-            },
-            get lastInsertRowId() {
-              return Number(run().lastInsertRowid);
-            },
-            getAllSync: () => stmt.all(...params),
-            getFirstSync: () => stmt.get(...params) ?? null,
-          };
-        },
-        executeForRawResultSync(params: SQLInputValue[] = []) {
-          return {
-            getAllSync: () => {
-              stmt.setReturnArrays(true);
-              try {
-                return stmt.all(...params);
-              } finally {
-                stmt.setReturnArrays(false);
-              }
-            },
-          };
-        },
+        executeSync: (params: SQLInputValue[] = []) => execute(params, false),
+        executeForRawResultSync: (params: SQLInputValue[] = []) => execute(params, true),
         finalizeSync() {},
       };
     },
@@ -52,7 +40,7 @@ function expoShim(sqlite: DatabaseSync) {
  * data written before it. */
 export async function createTestDb(upTo?: number): Promise<DB> {
   const sqlite = new DatabaseSync(":memory:");
-  const db = drizzle(expoShim(sqlite) as unknown as SQLiteDatabase, { schema });
+  const db = drizzle(freeStatements(expoShim(sqlite) as unknown as SQLiteDatabase), { schema });
   if (upTo === undefined) await migrate(db, migrations);
   else await migrate(db, { ...migrations, journal: { ...migrations.journal, entries: migrations.journal.entries.slice(0, upTo) } });
   return db;

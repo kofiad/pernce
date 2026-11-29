@@ -705,6 +705,27 @@ ms('Onboarding & security', 'M03', 'Lock screen', 'mobile/src/components/LockGat
   </div>
   <div class="col" style="gap:12px">${btn('Unlock', 'p', 'face')}</div>`));
 
+// error-screen: the app can't go on (pernce_design.md, Cards, lists & status).
+const errorScreen = (title, body, detail, actions) => phone(`
+  <div class="col" style="flex:1;align-items:center;justify-content:center;text-align:center;gap:16px;padding-bottom:32px">
+    <div class="ib" style="width:72px;height:72px;color:var(--warning)">${I('alert', 'xl')}</div>
+    <h1 class="h-md" style="margin-top:16px">${title}</h1>
+    <p class="sm mute">${body}</p>${detail ? `<p class="cap stone">${detail}</p>` : ''}
+  </div>
+  <div class="col" style="gap:12px">${actions}</div>`);
+ms('Onboarding & security', 'M03a', 'Error — something went wrong', 'mobile/src/components/ErrorScreen.tsx',
+  'error-screen in place of the whole app when a screen fails or, on the web, its code doesn\'t load. The caption is the error itself. On phones the button is "Try again".',
+  () => errorScreen('Something went wrong', 'Pernce couldn’t show this screen.', 'Loading module /_expo/static/js/web/settings.js failed.', btn('Reload', 'p', 'refresh')));
+ms('Onboarding & security', 'M03b', 'Error — not saving (web)', 'mobile/src/components/ErrorScreen.tsx',
+  'Web only. The database in memory is damaged, so saving stopped and the last good copy was kept. It covers the app so nothing more is entered that can\'t be saved.',
+  () => errorScreen('Reload to keep going', 'Pernce can’t save new changes right now. Your last saved copy is safe, but your latest changes may be missing after you reload.', '', btn('Reload', 'p', 'refresh')));
+ms('Onboarding & security', 'M03c', 'Error — saved data damaged (web)', 'mobile/src/components/ErrorScreen.tsx',
+  'Web only. The saved copy fails its check, or there is none and no older copy (from before the rename, or OPFS) is usable, so nothing is opened or overwritten. Start fresh keeps the damaged copies under other keys in the browser, then reloads into onboarding.',
+  () => errorScreen('Your saved data is damaged', 'Pernce can’t open the copy saved in this browser, and hasn’t changed it. If you use sync, start fresh and sign in to get your synced data back.', 'Starting fresh keeps the damaged copy in this browser. Changes that were never synced are only in that copy.', `${btn('Start fresh')}${btn('Download damaged copy', 'o')}`));
+ms('Onboarding & security', 'M03d', 'Error — saved data not checked (web)', 'mobile/src/components/ErrorScreen.tsx',
+  'Web only. The check itself failed twice (not enough memory, for example), so the saved data may be fine. There is no Start fresh. The caption is the error itself.',
+  () => errorScreen('Couldn’t check your saved data', 'Your data may be fine, and Pernce hasn’t changed it. Reload to try again. If that doesn’t help, download a copy to keep it safe.', 'Error code 7: out of memory', `${btn('Reload', 'p', 'refresh')}${btn('Download a copy', 'o')}`));
+
 ms('Onboarding & security', 'M04', 'Delete local data — confirm', 'mobile/src/app/settings.tsx',
   'Destructive confirmations use the system alert pattern; the destructive action is red text, never a red surface.',
   () => phone(`${pageh('Settings', '', false)}<div class="group">${['Name','Base currency','Categories','Exchange rates'].map(t => `<div class="li"><span>${t}</span><span class="v">${I('cr', 'xs')}</span></div>`).join('')}</div>`, {overlay: `<div class="ph-alert"><div class="alertbox"><div class="ib" style="margin:0 auto 16px;color:var(--neg-t)">${I('trash')}</div><h2 class="h-sm" style="margin-bottom:8px">Delete all local data?</h2><p class="sm mute" style="margin-bottom:24px">Accounts, transactions and budgets on this phone are erased. Your synced copy, if any, is untouched.</p><div class="col" style="gap:10px">${btn('Delete everything', 'danger')}${btn('Cancel', 's')}</div></div></div>`}));

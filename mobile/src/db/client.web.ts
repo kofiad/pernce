@@ -5,10 +5,14 @@ import { deserializeDatabaseAsync, openDatabaseAsync, type SQLiteDatabase } from
 import { subscribeChanges } from "../data/changes";
 import type { DB } from "../data/db";
 import { setUuidGenerator } from "../data/ids";
+import { freeStatements } from "./freeStatements";
 import { migrations } from "./migrations";
+import { savingStopped, stopSaving } from "./saveHealth";
 import * as schema from "./schema";
-import { chooseSnapshot } from "./legacyPool";
-import { loadOldNameSnapshot, loadSnapshot, lockThisTab, readLegacyDatabase, removeLegacyDatabase, saveSnapshot } from "./webStore";
+import { createSaver } from "./saver";
+import { isUndamaged } from "./snapshotCheck";
+import { chooseDatabase } from "./startup";
+import * as store from "./webStore";
 
 // The web's database (client.ts is the phones'). expo-sqlite runs SQLite in
 // a worker, and each synchronous call spins the page's main thread until the
@@ -26,7 +30,6 @@ const SAVE_CHECK_MS = 2000;
 
 setUuidGenerator(randomUUID);
 
-let sqlite: SQLiteDatabase | null = null;
 let opened: DB | null = null;
 
 /** The database, once prepareDatabase() has resolved (the root layout waits
@@ -68,101 +71,27 @@ function inUseElsewhere(e: unknown) {
   );
 }
 
+const undamaged = (image: Uint8Array) => isUndamaged(image, deserializeDatabaseAsync);
+
 async function openDatabase() {
-  await lockThisTab();
-  const own = await loadSnapshot();
-  // Once, after the rename to Pernce: pick up the copy saved under the old
-  // IndexedDB name and save it under the new one (the old stays untouched).
-  const { bytes: first, fromOldName } = chooseSnapshot(own, own ? null : await loadOldNameSnapshot());
-  let bytes = first;
-  if (bytes && fromOldName) {
-    // Never save a damaged copy under the new name: fall through to the
-    // next source, as for the old OPFS database below.
-    if (await imageIntact(bytes)) await saveSnapshot(bytes);
-    else {
-      console.warn("The web database saved under the old name is damaged; ignoring it.");
-      bytes = null;
-    }
-  }
-  const fromLegacy = !bytes && (bytes = await readLegacyDatabase()) !== null;
-  if (bytes && fromLegacy) {
-    // Before the worker starts: it holds the old pool's files open.
-    await saveSnapshot(bytes);
-    await removeLegacyDatabase();
-  }
-  sqlite = await openSaved(bytes);
-  if (fromLegacy && !(await isIntact(sqlite))) {
-    console.warn("The old web database is damaged; it will be downloaded again.");
-    await sqlite.closeAsync();
-    sqlite = await openSaved(null);
-  }
-  opened = drizzle(sqlite, { schema });
+  await store.lockThisTab();
+  const bytes = await chooseDatabase({ ...store, isUndamaged: undamaged });
+  const sqlite: SQLiteDatabase = bytes ? await deserializeDatabaseAsync(bytes) : await openDatabaseAsync(":memory:");
+  opened = drizzle(freeStatements(sqlite), { schema });
   await migrate(opened, migrations);
-  await save(true);
-  startSaving();
-}
-
-function openSaved(bytes: Uint8Array | null) {
-  return bytes ? deserializeDatabaseAsync(bytes) : openDatabaseAsync(":memory:");
-}
-
-/** Whether a saved database image opens and passes SQLite's quick check. */
-async function imageIntact(bytes: Uint8Array) {
-  let database: SQLiteDatabase | null = null;
-  try {
-    database = await deserializeDatabaseAsync(bytes);
-    return await isIntact(database);
-  } catch {
-    return false;
-  } finally {
-    await database?.closeAsync().catch(() => {});
-  }
-}
-
-async function isIntact(database: SQLiteDatabase) {
-  try {
-    const row = await database.getFirstAsync<{ quick_check: string }>("PRAGMA quick_check");
-    return row?.quick_check === "ok";
-  } catch {
-    return false;
-  }
-}
-
-/** total_changes() when the database was last saved. */
-let savedChanges = -1;
-let saving: Promise<void> | null = null;
-let again = false;
-
-/** Saves the database if anything changed since the last save (or always,
- * with `force`). One save at a time; a request during one runs after it. */
-function save(force = false): Promise<void> {
-  if (saving) {
-    again = true;
-    return saving;
-  }
-  saving = (async () => {
-    if (!sqlite) return;
-    try {
-      // Read before serialising: a change in between is saved now and
-      // counted next time, so it's saved twice rather than missed.
-      const changes = (await sqlite.getFirstAsync<{ n: number }>("select total_changes() as n"))?.n ?? -1;
-      if (!force && changes === savedChanges) return;
-      await saveSnapshot(await sqlite.serializeAsync());
-      savedChanges = changes;
-    } catch (e) {
-      console.error("Couldn't save the database", e);
-    }
-  })().finally(() => {
-    saving = null;
-    if (again) {
-      again = false;
-      void save();
-    }
+  const save = createSaver({
+    changes: async () => (await sqlite.getFirstAsync<{ n: number }>("select total_changes() as n"))?.n ?? -1,
+    serialize: () => sqlite.serializeAsync(),
+    isUndamaged: undamaged,
+    store: store.saveSnapshot,
+    stopped: savingStopped,
+    stop: stopSaving,
   });
-  return saving;
+  await save(true);
+  startSaving(save);
 }
 
-function startSaving() {
+function startSaving(save: () => Promise<void>) {
   let timer: ReturnType<typeof setTimeout> | null = null;
   subscribeChanges(() => {
     if (timer) clearTimeout(timer);

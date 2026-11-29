@@ -53,6 +53,8 @@ export class FakeSyncServer {
   private refresh = new Map<string, string>();
   private used = new Map<string, string>();
   private received = new Set<string>();
+  /** a token a retry swapped out -> the token that retry was made with */
+  private superseded = new Map<string, string>();
   private access = new Map<string, { userId: string; expiresAt: number; refreshToken: string }>();
   now = Date.now();
   accessTtlMs = 15 * 60 * 1000;
@@ -141,7 +143,15 @@ export class FakeSyncServer {
         if (!userId) {
           const current = this.used.get(body.refreshToken);
           userId = current ? this.refresh.get(current) : undefined;
-          if (!current || !userId) throw new HttpError(401, "unauthorized");
+          if (!current || !userId) {
+            // A token a retry swapped out: the session was taken over from
+            // an older copy. End it wherever its chain has got to.
+            const origin = this.superseded.get(body.refreshToken);
+            let live = origin ? this.used.get(origin) : undefined;
+            while (live && !this.refresh.has(live)) live = this.used.get(live);
+            if (live) this.refresh.delete(live);
+            throw new HttpError(401, "unauthorized");
+          }
           if (this.received.has(current)) {
             // Replay of a rotated token after the device got its successor:
             // end that session.
@@ -150,6 +160,7 @@ export class FakeSyncServer {
           }
           // The reply never arrived: swap the old token again.
           replaced = current;
+          this.superseded.set(current, body.refreshToken);
         }
         this.refresh.delete(replaced);
         const next = this.session(this.users.get(userId)!);

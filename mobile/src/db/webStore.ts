@@ -2,12 +2,12 @@ import {
   asSnapshot,
   DATABASE_PATH,
   isHotJournal,
+  type LegacyCopy,
   OLD_IDB_NAME,
   OLD_SNAPSHOT_KEY,
   POOL_DIRECTORY,
   POOL_HEADER_SIZE,
   poolFilePath,
-  sqliteImage,
 } from "./legacyPool";
 
 /** Web only (client.web.ts): where the in-memory database is saved between
@@ -16,6 +16,10 @@ import {
 const IDB_NAME = "pernce";
 const IDB_STORE = "snapshots";
 const SNAPSHOT_KEY = "pernce.db";
+/** The old OPFS database, moved here until it has been checked. */
+const LEGACY_KEY = "legacy-opfs";
+/** Damaged copies set aside by "Start fresh": this, then when. */
+const SET_ASIDE_PREFIX = "damaged-";
 const TAB_LOCK = "pernce-db";
 
 function idb(): Promise<IDBDatabase> {
@@ -29,9 +33,50 @@ function idb(): Promise<IDBDatabase> {
 
 let opened: Promise<IDBDatabase> | null = null;
 
-async function store(mode: IDBTransactionMode) {
-  opened ??= idb();
-  return (await opened).transaction(IDB_STORE, mode).objectStore(IDB_STORE);
+/** The open connection. One that fails to open, or that the browser closes,
+ * is forgotten, so the next call opens a new one. */
+function connection(): Promise<IDBDatabase> {
+  if (!opened) {
+    const opening = idb();
+    opened = opening;
+    const forget = () => {
+      if (opened === opening) opened = null;
+    };
+    opening.then((database) => {
+      database.onclose = forget;
+    }, forget);
+  }
+  return opened;
+}
+
+/** Runs `work` in one transaction and resolves with its result once the
+ * transaction has committed: a request can succeed and the commit still
+ * fail (a full disk), which undoes it. If `work` throws (put() does when a
+ * value can't be copied), the transaction is aborted: otherwise whatever it
+ * had already asked for would still commit. After any failure the connection is
+ * dropped, because the browser may have lost it without saying so (Safari
+ * does), and every later call on it would fail too. */
+async function transact<T>(mode: IDBTransactionMode, work: (objects: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const opening = connection();
+  const database = await opening;
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const transaction = database.transaction(IDB_STORE, mode);
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onabort = () => reject(transaction.error ?? new Error("The browser didn’t save the change."));
+      let request: IDBRequest<T>;
+      try {
+        request = work(transaction.objectStore(IDB_STORE));
+      } catch (e) {
+        reject(e);
+        transaction.abort();
+      }
+    });
+  } catch (e) {
+    if (opened === opening) opened = null;
+    database.close();
+    throw e;
+  }
 }
 
 function done<T>(req: IDBRequest<T>): Promise<T> {
@@ -43,22 +88,26 @@ function done<T>(req: IDBRequest<T>): Promise<T> {
 
 /** The last saved copy of the database file, if any. */
 export async function loadSnapshot(): Promise<Uint8Array | null> {
-  const value: unknown = await done((await store("readonly")).get(SNAPSHOT_KEY));
-  return asSnapshot(value);
+  return asSnapshot(await transact<unknown>("readonly", (objects) => objects.get(SNAPSHOT_KEY)));
+}
+
+/** The database under the app's old name, or null if there isn't one.
+ * Opening it doesn't create it: the upgrade that would is aborted. */
+function openOldName(): Promise<IDBDatabase | null> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(OLD_IDB_NAME);
+    req.onupgradeneeded = () => req.transaction?.abort(); // it didn't exist
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => (req.error?.name === "AbortError" ? resolve(null) : reject(req.error));
+  });
 }
 
 /** The copy saved under the app's old name (before the rename to Pernce),
- * if any; null when that database doesn't exist or can't be read. It is
- * never written or deleted, so it stays as a safety copy. Opening it
- * doesn't create it: the upgrade that would is aborted. */
+ * if any; null when that database doesn't exist or can't be read. It stays
+ * as a safety copy until "Delete all data" (deleteOlderCopies). */
 export async function loadOldNameSnapshot(): Promise<Uint8Array | null> {
   try {
-    const database = await new Promise<IDBDatabase | null>((resolve, reject) => {
-      const req = indexedDB.open(OLD_IDB_NAME);
-      req.onupgradeneeded = () => req.transaction?.abort(); // it didn't exist
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => (req.error?.name === "AbortError" ? resolve(null) : reject(req.error));
-    });
+    const database = await openOldName();
     if (!database) return null;
     try {
       if (!database.objectStoreNames.contains(IDB_STORE)) return null;
@@ -73,10 +122,106 @@ export async function loadOldNameSnapshot(): Promise<Uint8Array | null> {
   }
 }
 
-/** Replaces the saved copy. An IndexedDB write is all or nothing, so a
- * crash keeps the previous copy rather than half of this one. */
+/** Replaces the saved copy; done once that has committed. An IndexedDB
+ * write is all or nothing, so a crash keeps the previous copy rather than
+ * half of this one. */
 export async function saveSnapshot(bytes: Uint8Array): Promise<void> {
-  await done((await store("readwrite")).put(bytes, SNAPSHOT_KEY));
+  await transact("readwrite", (objects) => objects.put(bytes, SNAPSHOT_KEY));
+}
+
+const setAsideKeys = () => IDBKeyRange.bound(SET_ASIDE_PREFIX, SET_ASIDE_PREFIX + "\uffff");
+
+export async function loadStagedLegacy(): Promise<LegacyCopy | null> {
+  return (await transact<LegacyCopy | undefined>("readonly", (objects) => objects.get(LEGACY_KEY))) ?? null;
+}
+
+/** Keeps the OPFS database as it was found, apart from the saved copy. */
+export async function stageLegacy(copy: LegacyCopy): Promise<void> {
+  await transact("readwrite", (objects) => objects.put(copy, LEGACY_KEY));
+}
+
+/** Makes a checked older copy the saved one. */
+export async function adoptSnapshot(bytes: Uint8Array): Promise<void> {
+  await transact("readwrite", (objects) => {
+    const saved = objects.put(bytes, SNAPSHOT_KEY);
+    objects.delete(LEGACY_KEY);
+    return saved;
+  });
+}
+
+/** The copies a start chooses from (startup.ts), as files: the saved copy,
+ * or without one the older copies. `suffix` is the rest of the file name. */
+export async function savedCopies(): Promise<{ suffix: string; bytes: Uint8Array }[]> {
+  const own = await loadSnapshot();
+  if (own) return [{ suffix: ".db", bytes: own }];
+  const old = await loadOldNameSnapshot();
+  const legacy = await loadStagedLegacy();
+  const files = old ? [{ suffix: ".db", bytes: old }] : [];
+  if (legacy) {
+    const name = old ? "-older.db" : ".db";
+    files.push({ suffix: name, bytes: legacy.database });
+    for (const j of legacy.journals) files.push({ suffix: name + j.suffix, bytes: j.bytes });
+  }
+  return files;
+}
+
+/** Moves the copies the app couldn't start from, as they are, out of the
+ * way, so the next start is empty. One transaction: a copy is never in
+ * neither place. The one under the old name is copied, not moved. */
+export async function setCopiesAside(now: Date = new Date()): Promise<void> {
+  const old = (await loadSnapshot()) ? null : await loadOldNameSnapshot();
+  const key = SET_ASIDE_PREFIX + now.toISOString();
+  await transact("readwrite", (objects) => {
+    if (old) objects.put(old, `${key}-old-name`);
+    const move = (from: string, to: string) => {
+      const read: IDBRequest<unknown> = objects.get(from);
+      read.onsuccess = () => {
+        if (read.result === undefined) return;
+        objects.put(read.result, to);
+        objects.delete(from);
+      };
+      return read;
+    };
+    move(LEGACY_KEY, `${key}-opfs`);
+    return move(SNAPSHOT_KEY, key);
+  });
+}
+
+/** Whether a damaged copy was set aside. Then a start with no saved copy
+ * is meant to be empty, and must not bring back the older data that the
+ * pre-rename and OPFS copies hold. */
+export async function hasSetAside(): Promise<boolean> {
+  return (await transact("readonly", (objects) => objects.count(setAsideKeys()))) > 0;
+}
+
+/** Empties the database under the app's old name. Emptied rather than
+ * deleted: deleting waits for any other page that has it open. */
+async function clearOldName(): Promise<void> {
+  const database = await openOldName();
+  if (!database) return;
+  try {
+    if (!database.objectStoreNames.contains(IDB_STORE)) return;
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(IDB_STORE, "readwrite");
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error ?? new Error("The browser didn’t save the change."));
+      transaction.objectStore(IDB_STORE).clear();
+    });
+  } finally {
+    database.close();
+  }
+}
+
+/** Deletes every IndexedDB copy but the saved one: the one under the old
+ * name, a staged OPFS copy, and those set aside. The old name goes first:
+ * if that fails, the copies set aside still keep a start with no saved copy
+ * from bringing it back (hasSetAside). */
+export async function deleteOlderCopies(): Promise<void> {
+  await clearOldName();
+  await transact("readwrite", (objects) => {
+    objects.delete(LEGACY_KEY);
+    return objects.delete(setAsideKeys());
+  });
 }
 
 /** Two tabs would each keep their own copy in memory and overwrite each
@@ -103,11 +248,11 @@ export async function lockThisTab(): Promise<void> {
   throw new Error("Pernce is open in another tab. Close that tab to use it here.");
 }
 
-/** The database file from the old OPFS pool, read straight from the pool
- * files (no SQLite, so it can't deadlock), or null if there isn't a usable
- * one. Call it before anything starts expo-sqlite's worker, which takes the
- * pool files' access handles. */
-export async function readLegacyDatabase(): Promise<Uint8Array | null> {
+/** The database from the old OPFS pool, as it is, read straight from the
+ * pool files (no SQLite, so it can't deadlock), or null if there isn't one.
+ * Call it before anything starts expo-sqlite's worker, which takes the pool
+ * files' access handles. */
+export async function readLegacyDatabase(): Promise<LegacyCopy | null> {
   const dir = await legacyDirectory();
   if (!dir) return null;
   const files = new Map<string, File>();
@@ -121,15 +266,14 @@ export async function readLegacyDatabase(): Promise<Uint8Array | null> {
     const file = files.get(path);
     return file ? new Uint8Array(await file.slice(POOL_HEADER_SIZE).arrayBuffer()) : null;
   };
-  for (const side of [`${DATABASE_PATH}-journal`, `${DATABASE_PATH}-wal`]) {
-    const bytes = await contents(side);
-    if (bytes && isHotJournal(bytes)) {
-      console.warn(`The old web database has unfinished changes (${side}); it will be downloaded again.`);
-      return null;
-    }
+  const database = await contents(DATABASE_PATH);
+  if (!database || database.length === 0) return null;
+  const journals: LegacyCopy["journals"] = [];
+  for (const suffix of ["-journal", "-wal"]) {
+    const bytes = await contents(DATABASE_PATH + suffix);
+    if (bytes && isHotJournal(bytes)) journals.push({ suffix, bytes });
   }
-  const main = await contents(DATABASE_PATH);
-  return main ? sqliteImage(main) : null;
+  return { database, journals };
 }
 
 /** Deletes the old pool once its database is saved elsewhere. expo-sqlite's

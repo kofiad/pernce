@@ -162,15 +162,22 @@ export async function runSyncChecks(db: DbClient): Promise<number> {
     const claims = await tokens.verifyAccessTokenClaims(SESSION_SECRET, accessToken);
     if (claims?.session) await accounts.markTokenUsed(claims.session, ctx);
   };
+  const hasSession = async (refreshToken: string) =>
+    (
+      await db
+        .select({ id: schema.syncSessions.id })
+        .from(schema.syncSessions)
+        .where(eq(schema.syncSessions.tokenHash, tokens.hashRefreshToken(refreshToken)))
+    ).length === 1;
   const r1 = await accounts.refresh(aliceLaptop.refreshToken, ctx);
   check("Refreshing returns a new refresh token", r1.refreshToken !== aliceLaptop.refreshToken && !!r1.accessToken);
   const lost = await accounts.refresh(r1.refreshToken, ctx);
   const r2 = await accounts.refresh(r1.refreshToken, ctx);
-  check(
-    "A reply that never arrived can be retried with the old token, and the lost token stops working",
-    r2.refreshToken !== lost.refreshToken && (await outcome(() => accounts.refresh(lost.refreshToken, ctx))) === "unauthorized",
-  );
+  check("A reply that never arrived can be retried with the old token", r2.refreshToken !== lost.refreshToken);
   await use(r2.accessToken);
+  // Presenting `lost` would end this session by itself (checked below on
+  // other sessions), and the replay checks would then prove nothing.
+  check("...and the session is alive before the replay", await hasSession(r2.refreshToken));
   check(
     "Once its successor has been used, replaying the old token is refused",
     (await outcome(() => accounts.refresh(r1.refreshToken, ctx))) === "unauthorized",
@@ -180,6 +187,56 @@ export async function runSyncChecks(db: DbClient): Promise<number> {
     (await outcome(() => accounts.refresh(r2.refreshToken, ctx))) === "unauthorized",
   );
   check("Other devices' sessions are untouched", (await outcome(() => accounts.refresh(aliceSession.refreshToken, ctx))) === "ok");
+  // The device got its new token but was killed before using it, and
+  // someone else retries from an older copy and keeps refreshing.
+  const tablet = await accounts.login({ email: alice.email, authKey: alice.authKey }, ctx);
+  const kept = await accounts.refresh(tablet.refreshToken, ctx);
+  const taken = await accounts.refresh(tablet.refreshToken, ctx);
+  await use(taken.accessToken);
+  const takenLater = await accounts.refresh(taken.refreshToken, ctx);
+  await use(takenLater.accessToken);
+  check(
+    "The token a retry swapped out ends the session when its device presents it",
+    (await outcome(() => accounts.refresh(kept.refreshToken, ctx))) === "unauthorized" &&
+      (await outcome(() => accounts.refresh(takenLater.refreshToken, ctx))) === "unauthorized",
+  );
+  // However often the old copy is retried, and wherever the session has got
+  // to since, every token swapped out on the way still ends it.
+  for (const presented of [0, 1, 2]) {
+    const device = await accounts.login({ email: alice.email, authKey: alice.authKey }, ctx);
+    const swapped: string[] = [];
+    let current = await accounts.refresh(device.refreshToken, ctx);
+    for (let i = 0; i < 2; i++) {
+      swapped.push(current.refreshToken);
+      current = await accounts.refresh(device.refreshToken, ctx);
+    }
+    await use(current.accessToken);
+    // A later retry, from a newer token, must not push the first ones out.
+    const from = current.refreshToken;
+    swapped.push((await accounts.refresh(from, ctx)).refreshToken);
+    current = await accounts.refresh(from, ctx);
+    await use(current.accessToken);
+    check(`Repeated retries: the session is alive before swapped-out token ${presented + 1} is presented`, await hasSession(current.refreshToken));
+    check(
+      "...and presenting it ends the session",
+      (await outcome(() => accounts.refresh(swapped[presented], ctx))) === "unauthorized" && !(await hasSession(current.refreshToken)),
+    );
+  }
+  check("Ended sessions leave no superseded tokens behind", (await db.select().from(schema.syncSupersededTokens)).length === 0);
+  // Two refreshes with the same token at once (tabs without a lock): the
+  // database decides the order; either the second is refused as a lost
+  // race or swapped as a retry, but the session survives on a winner.
+  const desk = await accounts.login({ email: alice.email, authKey: alice.authKey }, ctx);
+  const raced = await Promise.allSettled([accounts.refresh(desk.refreshToken, ctx), accounts.refresh(desk.refreshToken, ctx)]);
+  const won = raced.flatMap((r) => (r.status === "fulfilled" ? [tokens.hashRefreshToken(r.value.refreshToken)] : []));
+  const [deskRow] = await db
+    .select()
+    .from(schema.syncSessions)
+    .where(eq(schema.syncSessions.previousTokenHash, tokens.hashRefreshToken(desk.refreshToken)));
+  check(
+    "Concurrent refreshes with one token leave the session alive on a winner's token",
+    won.length >= 1 && !!deskRow && won.includes(deskRow.tokenHash),
+  );
   const phone = await accounts.login({ email: alice.email, authKey: alice.authKey }, ctx);
   await accounts.logout(phone.refreshToken, ctx);
   check("Signing out ends that session", (await outcome(() => accounts.refresh(phone.refreshToken, ctx))) === "unauthorized");
