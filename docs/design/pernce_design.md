@@ -662,8 +662,8 @@ Native phones always use the phone layout. The breakpoints below apply only to t
 ### Landing page (pernce.com/)
 - The public site (S01 desktop, S02 phone, on the artboard's Site page). It lives at `pernce.com/`; the store web app moves to `pernce.com/app`, and every "Open the app" goes there.
 - A marketing page, not an app page: content is 1200 wide and **centred** (app pages start at the left), with 120 between sections (72 under 768) and the 20 gutter on phones. Same tokens, both modes, no shadows.
-- One primary action everywhere: "Open the app" (`btn` primary). "View on GitHub" is the outline secondary. No pricing, testimonials or sign-up forms. Cloudflare Web Analytics runs on this page only, never in the app or on the privacy notice.
-- Under the privacy band, lined up with its padding, one `sm` line in `--mute` says the page has analytics and the app doesn't, and links to the privacy notice. The footer links to it too.
+- One primary action everywhere: "Open the app" (`btn` primary). "View on GitHub" is the outline secondary. No pricing, testimonials, sign-up forms or analytics.
+- The footer links to the privacy notice.
 - The privacy notice is its own page, `pernce.com/privacy` (S03 desktop, S04 phone): the same nav without the section links, the same footer, and a 720 wide text column at the start of the content. The title is `d-lg` (`h-lg` under 768). Each part is an `h-sm` title over 16px text in `--mute`, 40px apart (32 under 768). No scripts and no analytics. It must match what the site and the app really send; change it whenever that changes.
 - Store badges are outlined pills with a generic phone icon and "Coming soon". No Apple or Google marks until there are store listings.
 - The logo is the brand mark (`icons/pernce-favicon.svg`), as everywhere else.

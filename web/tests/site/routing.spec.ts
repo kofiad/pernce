@@ -75,12 +75,11 @@ test("/privacy is the privacy notice, not isolated; /privacy/ redirects to it", 
   expect(await (await get(request, "/sitemap.xml")).text()).toContain("https://pernce.com/privacy");
 });
 
-test("Cloudflare can't add its analytics script to the app's pages or the privacy notice, only to the landing page", async ({ request }) => {
+test("Cloudflare can't add its analytics script to the app's pages or the privacy notice (the landing page's CSP blocks it)", async ({ request }) => {
   for (const path of ["/app/", "/app/settings", "/app/accounts/0f8c-demo", "/app/index.html", "/privacy", "/privacy.html"]) {
     const res = await get(request, path);
     expect(res.headers()["cache-control"], path).toBe("public, max-age=0, must-revalidate, no-transform");
   }
-  expect((await get(request, "/")).headers()["cache-control"]).not.toContain("no-transform");
 });
 
 test("/app files are assets with COOP/COEP; the app's service worker is there", async ({ request }) => {

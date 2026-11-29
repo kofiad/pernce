@@ -21,8 +21,9 @@ export interface SiteEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
 
-/** no-transform keeps Cloudflare from adding its Web Analytics script. Only
- * the landing page has it, not the app or the privacy notice. */
+/** no-transform keeps Cloudflare from adding its Web Analytics script to the
+ * app and the privacy notice, even if it's turned back on. On the landing
+ * page, the CSP blocks it. */
 const NO_ANALYTICS: Record<string, string> = {
   "Cache-Control": "public, max-age=0, must-revalidate, no-transform",
 };

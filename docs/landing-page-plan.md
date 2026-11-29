@@ -26,9 +26,8 @@ used or installed the app at `/` (it went live 2026-11-22).
 - Old app links (`pernce.com/settings`, …) **301 to `/app/...`**, via a small
   Worker script in front of the static assets.
 - Store badges: outlined, generic phone icon, "Coming soon", no Apple/Google
-  marks. No Claude Code mention anywhere. No third-party requests
-  except Cloudflare Web Analytics, on the landing page only (changed
-  2026-11-29; it was no analytics).
+  marks. No Claude Code mention anywhere. No analytics, no third-party
+  requests.
 
 ## Non-goals
 
