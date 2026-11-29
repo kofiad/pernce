@@ -80,7 +80,7 @@ export function sqliteImage(contents: Uint8Array): Uint8Array | null {
 
 /** The IndexedDB database and key the web app saved its database under
  * before the rename to Pernce (webStore.ts reads it once; it is kept as a
- * safety copy). */
+ * safety copy until "Delete all data"). */
 export const OLD_IDB_NAME = "perance";
 export const OLD_SNAPSHOT_KEY = "perance.db";
 

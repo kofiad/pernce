@@ -54,7 +54,10 @@ release pages are not public.
   older version; the app offers to start fresh, keeping that copy, or to
   download it. If the check itself fails, the data isn't called damaged.
 - Web: a save counts only once the browser has committed it, and a lost
-  storage connection is reopened.
+  storage connection is reopened. A storage change that fails part way is
+  undone, so moving an old database can't delete its only copy.
+- Web: "Delete local data" also deletes the copy saved under the app's old
+  name.
 - Sync server: any token replaced by a retry ends the session if it's
   presented, however many retries followed (migration 0004). Production
   builds fail if a migration isn't applied.

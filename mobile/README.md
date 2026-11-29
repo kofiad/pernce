@@ -252,7 +252,8 @@ What differs on web:
   IndexedDB. If there are copies but none is usable, the app doesn't start
   empty: "Start fresh" keeps them under `damaged-<time>...` keys in the same
   store, and starts empty from then on, and "Download damaged copy" saves
-  them as files. "Delete all data" deletes the copies set aside.
+  them as files. "Delete all data" also deletes the copies set aside, a
+  staged OPFS copy and the copy saved before the rename.
 - **Statements are freed**: drizzle's expo-sqlite driver never finalizes the
   statement it prepares for each query, which on web eventually runs
   SQLite out of memory. Both clients give drizzle `freeStatements()`
