@@ -17,6 +17,15 @@ for (const { width, height } of sizes) {
     await page.evaluate(() => document.fonts.ready);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 
+    // S01: GitHub sits beside Open the app, at the end of the nav.
+    const cta = (await page.locator(".nav-cta").boundingBox())!;
+    const nav = (await page.locator(".lp-nav").boundingBox())!;
+    expect(Math.round(cta.x + cta.width)).toBe(Math.round(nav.x + nav.width));
+    if (width >= 1024) {
+      const github = (await page.locator(".lp-nav").getByRole("link", { name: "GitHub" }).boundingBox())!;
+      expect(Math.round(cta.x - (github.x + github.width))).toBe(32);
+    }
+
     const copy = (await page.locator(".hero-copy").boundingBox())!;
     const stage = (await page.locator(".stage").boundingBox())!;
     if (width >= 1024) {

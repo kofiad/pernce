@@ -50,13 +50,15 @@ const hash = createHash("sha256").update(inline[1]).digest("base64");
 // index.html never renders against an older stylesheet still in a cache;
 // /site/* can then be cached for a year (cloudflare/_headers). Fonts are
 // excluded: site.css loads them by plain URL, and their names are versioned.
-const versioned = page.replace(/(href|src)="(\/site\/(?:site\.(?:css|js)|img\/[^"?]+))"/g, (_m, attr, url) => {
-  const file = join(site, url.slice("/site/".length));
-  if (!existsSync(file)) throw new Error(`site/index.html references a missing file: ${url}`);
-  const v = createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 10);
-  return `${attr}="${url}?v=${v}"`;
-});
-writeFileSync(join(out, "index.html"), versioned.replaceAll("__STANDALONE_HASH__", hash).replaceAll("__VERSION__", version));
+const versioned = (html) =>
+  html.replace(/(href|src)="(\/site\/(?:site\.(?:css|js)|img\/[^"?]+))"/g, (_m, attr, url) => {
+    const file = join(site, url.slice("/site/".length));
+    if (!existsSync(file)) throw new Error(`A page in site/ references a missing file: ${url}`);
+    const v = createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 10);
+    return `${attr}="${url}?v=${v}"`;
+  });
+writeFileSync(join(out, "privacy.html"), versioned(readFileSync(join(site, "privacy.html"), "utf8")));
+writeFileSync(join(out, "index.html"), versioned(page).replaceAll("__STANDALONE_HASH__", hash).replaceAll("__VERSION__", version));
 mkdirSync(join(out, "site", "fonts"), { recursive: true });
 for (const f of ["site.css", "site.js"]) cpSync(join(site, f), join(out, "site", f));
 cpSync(join(site, "img"), join(out, "site", "img"), { recursive: true });

@@ -7,10 +7,21 @@
 # Same headers as web/vercel.json and src/middleware/appShell.ts. The landing
 # page at / and /site/* is not isolated (it doesn't need it). Pages the Worker
 # answers itself (/app/ and /app/<route>, cloudflare/site-worker.ts) get the
-# same pair from the Worker.
+# same headers from the Worker.
 /app/*
   Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Opener-Policy: same-origin
+
+# The app's page, which its service worker saves. no-transform keeps
+# Cloudflare from adding its Web Analytics script (docs/web-deployment.md).
+# Only for HTML: it can also turn off Cloudflare's compression. The rest is
+# the assets default, which setting the header replaces.
+/app/index.html
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+
+# The privacy notice, without analytics either.
+/privacy.html
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
 
 # Landing page files: index.html asks for them with ?v=<content hash>
 # (build-store-app.mjs) and the font files are versioned by name, so a URL
