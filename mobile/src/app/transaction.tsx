@@ -1,6 +1,7 @@
 import {
   currencyDecimals,
   fromMinor,
+  mergeMissing,
   minorToInput,
   parseAmountInput,
   resolveColor,
@@ -13,6 +14,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { AccountPicker, AmountField, CategoryRail, DateField } from "../components/inputs";
+import { MissingRates } from "../components/MissingRates";
 import {
   Actions,
   Badge,
@@ -128,16 +130,22 @@ export default function TransactionScreen() {
   // "Live sync preview": the budget and balance this expense moves.
   const budget = type === "expense" && categoryId ? budgets.find((b) => b.categoryId === categoryId) : undefined;
   const category = categories.find((x) => x.id === categoryId);
-  let projected = 0;
+  // Null when a missing rate leaves it unknown; the note says which.
+  let projected: number | null = null;
+  let previewMissing: string[] = [];
   if (budget) {
-    projected = budget.spent + toBaseCurrency(major, currency, budget.currency, rates);
+    const adding = toBaseCurrency(major, currency, budget.currency, rates);
+    let replacing: number | null = 0;
     // When editing, this transaction is already in the month's spend.
     if (existing && existing.type === "expense" && existing.categoryId === categoryId && existing.occurredAt.slice(0, 7) === date.slice(0, 7)) {
-      projected -= toBaseCurrency(fromMinor(existing.amount, existing.currency), existing.currency, budget.currency, rates);
+      replacing = toBaseCurrency(fromMinor(existing.amount, existing.currency), existing.currency, budget.currency, rates);
     }
+    previewMissing = mergeMissing(budget.missing, adding === null ? [currency] : []);
+    if (adding !== null && replacing !== null && budget.missing.length === 0) projected = budget.spent + adding - replacing;
   }
   const budgetLimit = budget ? budget.spent + budget.remaining : 0;
-  const projectedPct = budgetLimit > 0 ? (projected / budgetLimit) * 100 : 0;
+  const projectedPct = budgetLimit > 0 && projected !== null ? (projected / budgetLimit) * 100 : 0;
+  const inBase = currency === base || major <= 0 ? null : toBaseCurrency(major, currency, base, rates);
   const balanceNow = source ? source.balance + (existing?.type === "expense" && existing.accountId === source.id ? existing.amount : 0) : 0;
   const limitText = budget ? fmtShort(budgetLimit, budget.currency).replace(`${budget.currency} `, "") : "";
 
@@ -236,9 +244,9 @@ export default function TransactionScreen() {
             color={type === "income" ? c.positiveText : undefined}
             autoFocus={!existing}
           />
-          {currency !== base && major > 0 ? (
+          {inBase !== null ? (
             <Badge
-              label={t.transaction.atTodaysRate(`≈ ${fmtMajor(toBaseCurrency(major, currency, base, rates), base)} ${base}`)}
+              label={t.transaction.atTodaysRate(`≈ ${fmtMajor(inBase, base)} ${base}`)}
               style={{ marginTop: 6, alignSelf: "center" }}
             />
           ) : null}
@@ -392,7 +400,7 @@ export default function TransactionScreen() {
           <T variant="caption" color={c.mute} style={{ marginBottom: 10 }}>
             {t.transaction.preview}
           </T>
-          {budget ? (
+          {budget && projected !== null ? (
             <>
               <Between style={{ marginBottom: 8 }}>
                 <T variant="bodySm" numberOfLines={1} style={{ flexShrink: 1 }}>
@@ -405,6 +413,7 @@ export default function TransactionScreen() {
               <ProgressBar pct={projectedPct} color={projectedPct >= 100 ? c.negative : resolveColor(category?.color ?? "primary")} />
             </>
           ) : null}
+          <MissingRates currencies={previewMissing} />
           <Between style={{ marginTop: budget ? 12 : 0 }}>
             <T variant="bodySm" numberOfLines={1} style={{ flexShrink: 1 }}>
               {source.name}

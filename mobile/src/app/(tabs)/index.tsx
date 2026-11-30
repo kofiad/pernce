@@ -1,9 +1,10 @@
-import { resolveColor } from "@pernce/core";
+import { mergeMissing, resolveColor } from "@pernce/core";
 import { router, type Href } from "expo-router";
 import { Fragment } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Icon } from "../../components/Icon";
 import { ProfileAvatar } from "../../components/look";
+import { MissingRates } from "../../components/MissingRates";
 import { TransactionRow } from "../../components/TransactionRow";
 import {
   Avatar,
@@ -28,7 +29,7 @@ import { budgetLook } from "../../data/look";
 import { lastRatesFetch } from "../../data/rates";
 import { monthlySeriesFor, netWorth } from "../../data/reports";
 import { listTransactions } from "../../data/transactions";
-import { summarize } from "../../lib/budgetHealth";
+import { spentText, summarize } from "../../lib/budgetHealth";
 import { useData, useLookups, useProfile } from "../../lib/hooks";
 import { useT } from "../../lib/i18n";
 import { useLayout } from "../../lib/layout";
@@ -45,7 +46,7 @@ export default function Home() {
   const t = useT();
   const profile = useProfile();
   const nw = useData(netWorth);
-  const thisMonth = useData((d) => monthlySeriesFor(d, 1).at(-1));
+  const thisMonth = useData((d) => monthlySeriesFor(d, 1));
   const { wide, twoColumns } = useLayout();
   const recent = useData((d) => listTransactions(d, { limit: wide ? 6 : 4 }), [wide]);
   const budgets = useData((d) => budgetsForMonth(d, new Date()));
@@ -56,16 +57,22 @@ export default function Home() {
 
   const live = [...lookups.accounts.values()].filter((a) => !a.archived);
   const name = profile?.name?.trim() || "";
-  const net = thisMonth ? thisMonth.income - thisMonth.expense : 0;
-  const startOfMonth = nw.totalBase - net;
+  const [current] = thisMonth.series;
+  const net = current.income - current.expense;
+  const missing = mergeMissing(nw.missing, thisMonth.missing);
+  const startOfMonth = nw.totalBase === null ? 0 : nw.totalBase - net;
   const pct = startOfMonth > 0 ? (net / startOfMonth) * 100 : null;
+  const total = nw.totalBase === null ? t.rates.totalUnavailable : fmtMajor(nw.totalBase, nw.baseCurrency);
   const up = net >= 0;
   const health = summarize(budgets, t, { short: true });
   // Wide screens have room for every budget this month (W01), most urgent first.
   const spotlight = [...budgets].sort((a, b) => b.pct - a.pct).slice(0, wide ? 5 : 2);
   const openAccount = (id: string) => router.push({ pathname: "/accounts/[id]", params: { id } });
 
-  const change = (
+  // What has no rate could change it either way, so it gives way to the note.
+  const change = missing.length > 0 ? (
+    <MissingRates currencies={missing} />
+  ) : (
     <Inline gap={8}>
       <Inline gap={4}>
         <Icon name={up ? "arrow-up-right" : "arrow-down-right"} color={up ? c.positiveText : c.negativeText} variant="xs" />
@@ -81,14 +88,14 @@ export default function Home() {
   );
   const holdings =
     nw.byCurrency.length > 0 ? (
-      <HScroll style={{ marginBottom: nw.byCurrency.length > 1 && !ratesAt ? 12 : wide ? 40 : 24 }}>
+      <HScroll style={{ marginBottom: missing.length > 0 && !ratesAt ? 12 : wide ? 40 : 24 }}>
         {nw.byCurrency.map((b) => (
           <Chip key={b.currency} prefix={b.currency} label={fmtBare(b.amount, b.currency)} />
         ))}
       </HScroll>
     ) : null;
   const noRates =
-    nw.byCurrency.length > 1 && !ratesAt ? (
+    missing.length > 0 && !ratesAt ? (
       <T variant="caption" color={c.mute} style={{ marginBottom: wide ? 40 : 24 }}>
         {t.home.noRates}
       </T>
@@ -118,7 +125,11 @@ export default function Home() {
             {cat?.name ?? t.common.category}
           </T>
           <T variant={wide ? "bodySm" : "caption"} color={b.over ? c.negativeText : c.mute} num>
-            {b.over ? t.home.overBy(fmtShort(-b.remaining, b.currency)) : `${Math.round(b.pct)}%`}
+            {b.over
+              ? t.home.overBy(spentText(fmtShort(-b.remaining, b.currency), b, t))
+              : b.missing.length > 0
+                ? t.budgets.cantTell
+                : `${Math.round(b.pct)}%`}
           </T>
         </Between>
         <ProgressBar pct={b.pct} color={b.over ? c.negative : resolveColor(budgetLook(b, cat).color)} />
@@ -146,8 +157,8 @@ export default function Home() {
             <T variant="caption" color={c.mute}>
               {t.home.totalNetWorth}
             </T>
-            <T variant="displayLg" num numberOfLines={1} style={{ marginTop: 4, marginBottom: 8 }}>
-              {fmtMajor(nw.totalBase, nw.baseCurrency)}
+            <T variant={nw.totalBase === null ? "title" : "displayLg"} num numberOfLines={1} style={{ marginTop: 4, marginBottom: 8 }}>
+              {total}
             </T>
             {change}
           </View>
@@ -212,8 +223,8 @@ export default function Home() {
       <T variant="caption" color={c.mute}>
         {t.home.totalNetWorth}
       </T>
-      <T variant="display" num numberOfLines={1} style={{ marginTop: 4, marginBottom: 6 }}>
-        {fmtMajor(nw.totalBase, nw.baseCurrency)}
+      <T variant={nw.totalBase === null ? "title" : "display"} num numberOfLines={1} style={{ marginTop: 4, marginBottom: 6 }}>
+        {total}
       </T>
       <View style={{ marginBottom: 20 }}>{change}</View>
 

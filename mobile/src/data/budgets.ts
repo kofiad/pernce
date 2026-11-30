@@ -39,6 +39,9 @@ export type BudgetWithProgress = Budget & {
   /** Other currencies whose spend was converted in; non-empty means the
    * total is an FX estimate. */
   convertedFrom: string[];
+  /** Currencies whose spend has no rate and isn't counted: `spent` is then
+   * the least that was spent (core budgetProgress). */
+  missing: string[];
 };
 
 /** Budgets for the month `month` falls in, each with core budgetProgress

@@ -16,8 +16,10 @@ function describe(t: Transaction, lookups: RowLookups, tr: Messages, c: Palette)
   const { accounts, categories, rates, base } = lookups;
   const account = accounts.get(t.accountId);
   const category = t.categoryId ? categories.get(t.categoryId) : undefined;
-  const approx = (minor: number, currency: string) =>
-    currency === base ? null : `≈ ${fmtMajor(toBaseCurrency(fromMinor(minor, currency), currency, base, rates), base)}`;
+  const approx = (minor: number, currency: string) => {
+    const value = currency === base ? null : toBaseCurrency(fromMinor(minor, currency), currency, base, rates);
+    return value === null ? null : `≈ ${fmtMajor(value, base)}`;
+  };
 
   if (t.type === "transfer") {
     const to = t.transferAccountId ? accounts.get(t.transferAccountId) : undefined;

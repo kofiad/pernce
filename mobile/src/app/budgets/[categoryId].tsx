@@ -2,6 +2,7 @@ import { resolveColor } from "@pernce/core";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
+import { MissingRates } from "../../components/MissingRates";
 import { TransactionRow } from "../../components/TransactionRow";
 import {
   Avatar,
@@ -22,7 +23,7 @@ import {
 import { budgetExpenses, budgetFor, periodOf } from "../../data/budgets";
 import { budgetLook } from "../../data/look";
 import { monthYear } from "../../i18n";
-import { healthOf, statusLabel } from "../../lib/budgetHealth";
+import { healthOf, spentText, statusLabel } from "../../lib/budgetHealth";
 import { useData, useLookups } from "../../lib/hooks";
 import { useT } from "../../lib/i18n";
 import { useLayout } from "../../lib/layout";
@@ -80,7 +81,7 @@ export default function BudgetDetail() {
       <View style={s.hero}>
         {wide ? null : <Avatar color={look.color} icon={look.icon} size="lg" />}
         <T variant="display" num numberOfLines={1} style={wide ? null : { marginTop: 10 }}>
-          {fmtMajor(budget.spent, budget.currency)}
+          {spentText(fmtMajor(budget.spent, budget.currency), budget, t)}
         </T>
         <T variant="bodySm" color={c.stone} num align="center">
           {t.budgets.spentOf(fmtMajor(budget.spent + budget.remaining, budget.currency))}
@@ -89,10 +90,13 @@ export default function BudgetDetail() {
       <ProgressBar pct={budget.pct} color={budget.over ? c.negative : resolveColor(look.color)} />
       <Between style={{ marginTop: 10 }}>
         <Status state={healthOf(budget)} label={statusLabel(budget, t)} />
-        <T variant="caption" color={c.stone} num>
-          {Math.round(budget.pct)}%
-        </T>
+        {budget.missing.length === 0 ? (
+          <T variant="caption" color={c.stone} num>
+            {Math.round(budget.pct)}%
+          </T>
+        ) : null}
       </Between>
+      <MissingRates currencies={budget.missing} style={{ marginTop: 12 }} />
     </Card>
   ) : (
     <Card inset style={[s.hero, wide ? { padding: 32 } : { marginBottom: 8 }]}>

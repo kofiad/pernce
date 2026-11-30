@@ -55,6 +55,13 @@ release pages are not public.
 
 ### Fixed
 
+- **A currency with no exchange rate was counted as if it were US dollars**
+  (with no rate, 1,000,000 NGN counted as $1,000,000). It's now left out of
+  totals, with a note naming it and a link to set a rate. If nothing can be
+  converted the total is "unavailable", not zero. Percentages, budget
+  statuses and other figures it could change are hidden; a budget already
+  over still says so. For `@pernce/core`, `toBaseCurrency()` can now return
+  null, and the report functions return what they leave out (`missing`).
 - **Sync: changes from another device that couldn't be applied were skipped
   for good.** They're now kept and tried again. After this update each
   device downloads everything once more, to recover skipped changes the

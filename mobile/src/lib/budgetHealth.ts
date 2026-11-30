@@ -2,35 +2,47 @@ import type { BudgetWithProgress } from "../data/budgets";
 import type { Messages } from "../i18n";
 import { fmtShort } from "./money";
 
-export type Health = "ok" | "near" | "over";
+export type Health = "ok" | "near" | "over" | "unknown";
+
+type Progress = Pick<BudgetWithProgress, "over" | "pct" | "missing">;
 
 /** Over the limit, past 70% of it, or on track. The artboard draws 70%
- * itself as on track and 77% as near the limit. */
-export function healthOf(b: Pick<BudgetWithProgress, "over" | "pct">): Health {
-  return b.over ? "over" : b.pct > 70 ? "near" : "ok";
+ * itself as on track and 77% as near the limit. With spending that has no
+ * exchange rate, only "over" can be told: more spending can't undo it. */
+export function healthOf(b: Progress): Health {
+  return b.over ? "over" : b.missing.length > 0 ? "unknown" : b.pct > 70 ? "near" : "ok";
+}
+
+/** What was spent, or with a missing rate the least it can be: "$30+". */
+export function spentText(amount: string, b: Pick<BudgetWithProgress, "missing">, t: Messages) {
+  return b.missing.length > 0 ? t.budgets.atLeast(amount) : amount;
 }
 
 /** A budget's status line: "Over by $90", "Near limit · $45 left", "On
- * track · $90 left". */
-export function statusLabel(b: Pick<BudgetWithProgress, "over" | "pct" | "remaining" | "currency">, t: Messages) {
+ * track · $90 left", "Can't tell: no exchange rate". */
+export function statusLabel(b: Progress & Pick<BudgetWithProgress, "remaining" | "currency">, t: Messages) {
   const state = healthOf(b);
   const left = fmtShort(b.remaining, b.currency);
   return state === "over"
-    ? t.budgets.overBy(fmtShort(-b.remaining, b.currency))
-    : state === "near"
-      ? t.budgets.nearLimit(left)
-      : t.budgets.onTrack(left);
+    ? t.budgets.overBy(spentText(fmtShort(-b.remaining, b.currency), b, t))
+    : state === "unknown"
+      ? t.budgets.cantTell
+      : state === "near"
+        ? t.budgets.nearLimit(left)
+        : t.budgets.onTrack(left);
 }
 
 /** The worst state among the budgets and its summary ("1 near limit · 1
  * over", "1 over budget", "All on track"). */
-export function summarize(budgets: Pick<BudgetWithProgress, "over" | "pct">[], t: Messages, { short = false } = {}) {
+export function summarize(budgets: Progress[], t: Messages, { short = false } = {}) {
   const over = budgets.filter((b) => healthOf(b) === "over").length;
   const near = budgets.filter((b) => healthOf(b) === "near").length;
-  const state: Health = over > 0 ? "over" : near > 0 ? "near" : "ok";
+  const unknown = budgets.filter((b) => healthOf(b) === "unknown").length;
+  const state: Health = over > 0 ? "over" : near > 0 ? "near" : unknown > 0 ? "unknown" : "ok";
   const parts = [
     near > 0 ? t.budgets.nearCount(near) : null,
-    over > 0 ? (short || near > 0 ? t.budgets.overCount(over) : t.budgets.overBudgetCount(over)) : null,
+    over > 0 ? (short || near > 0 || unknown > 0 ? t.budgets.overCount(over) : t.budgets.overBudgetCount(over)) : null,
+    unknown > 0 ? t.budgets.cantTellCount(unknown) : null,
   ];
   return { state, label: parts.filter(Boolean).join(" · ") || t.budgets.allOnTrack };
 }

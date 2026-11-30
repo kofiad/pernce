@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { CurrencySheet } from "../../components/inputs";
+import { MissingRates } from "../../components/MissingRates";
 import { Avatar, Between, Button, Card, Chip, Columns, Empty, GroupLabel, IconButton, ListRow, PageHeader, Screen, T } from "../../components/ui";
 import { listAccounts, type AccountWithBalance } from "../../data/accounts";
 import { updateProfile } from "../../data/profile";
@@ -35,6 +36,10 @@ export default function Accounts() {
   const groups = GROUPS.map((key) => ({ key, label: t.accountGroups[key], rows: active.filter((a) => a.type === key) }))
     .filter((g) => g.rows.length > 0);
 
+  const approx = (a: AccountWithBalance) => {
+    const value = a.currency === base ? null : toBaseCurrency(fromMinor(a.balance, a.currency), a.currency, base, rates);
+    return value === null ? null : `≈ ${fmtMajor(value, base)}`;
+  };
   const row = (a: AccountWithBalance, last: boolean, dim = false) => (
     <ListRow
       key={a.id}
@@ -43,9 +48,7 @@ export default function Accounts() {
       sub={[t.accountTypes[a.type] ?? a.type, a.currency, dim ? t.common.archived : null].filter(Boolean).join(" · ")}
       right={fmtMinor(a.balance, a.currency)}
       rightColor={a.balance < 0 ? c.negativeText : undefined}
-      rightSub={
-        a.currency === base || dim ? null : `≈ ${fmtMajor(toBaseCurrency(fromMinor(a.balance, a.currency), a.currency, base, rates), base)}`
-      }
+      rightSub={dim ? null : approx(a)}
       onPress={() => router.push({ pathname: "/accounts/[id]", params: { id: a.id } })}
       last={last}
       dim={dim}
@@ -77,11 +80,12 @@ export default function Accounts() {
               {t.accounts.totalAcross(active.length)}
             </T>
             <T variant={wide ? "display" : "headingMd"} num numberOfLines={1}>
-              {fmtMajor(nw.totalBase, base)}
+              {nw.totalBase === null ? t.rates.totalUnavailable : fmtMajor(nw.totalBase, base)}
             </T>
           </View>
           <Chip label={base} active trailingIcon="chevron-down" onPress={() => setCurrencyOpen(true)} />
         </Between>
+        <MissingRates currencies={nw.missing} style={{ marginTop: 12 }} />
       </Card>
       <CurrencySheet
         visible={currencyOpen}

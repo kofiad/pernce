@@ -1,14 +1,15 @@
 import { and, eq, gte, lt, or, sql } from "drizzle-orm";
 import {
+  Flows,
   balanceDeltas,
   categorySpend,
   fromMinor,
+  mergeMissing,
   monthEnd,
   monthStart,
   monthlySeries,
   netWorthTrend,
   summarizeNetWorth,
-  toBaseCurrency,
   toLocalISODate,
   type MonthlyRow,
   type SpendRow,
@@ -74,12 +75,13 @@ export function categorySpendForRange(db: DB, from: string, to: string) {
 /** Spend split into essentials / discretionary / unclassified, in the base
  * currency. */
 export function spendingTypeSplit(db: DB, from: string, to: string) {
+  const { entries, missing } = categorySpendForRange(db, from, to);
   const split = { essential: 0, discretionary: 0, other: 0 };
-  for (const e of categorySpendForRange(db, from, to)) {
+  for (const e of entries) {
     const t = e.category?.spendingType;
     split[t === "essential" ? "essential" : t === "discretionary" ? "discretionary" : "other"] += e.amountBase;
   }
-  return split;
+  return { ...split, missing };
 }
 
 /** Income vs expense per month (transfer fees count as expense), oldest
@@ -114,8 +116,14 @@ export function monthlySeriesFor(db: DB, months = 6, now: Date = new Date()) {
   return monthlySeries(majorRows, months, baseCurrencyOf(db), getRatesMap(db), now);
 }
 
+/** No points if today's net worth, which it walks back from, is unknown. */
 export function netWorthTrendFor(db: DB, months = 6, now: Date = new Date()) {
-  return netWorthTrend(monthlySeriesFor(db, months, now), netWorth(db).totalBase);
+  const { series, missing } = monthlySeriesFor(db, months, now);
+  const today = netWorth(db);
+  return {
+    points: today.totalBase === null ? [] : netWorthTrend(series, today.totalBase),
+    missing: mergeMissing(missing, today.missing),
+  };
 }
 
 /** Income and spend per day in the base currency (transfer fees count as
@@ -136,14 +144,11 @@ function dailyFlows(db: DB, from: string) {
     .all();
   const base = baseCurrencyOf(db);
   const rates = getRatesMap(db);
-  const out = new Map<string, { income: number; expense: number }>();
+  const out = new Map<string, Flows>();
   for (const r of rows) {
-    const conv = (minor: number) => toBaseCurrency(fromMinor(minor, r.currency), r.currency, base, rates);
-    const bucket = out.get(r.day) ?? { income: 0, expense: 0 };
-    if (r.type === "income") bucket.income += conv(r.total);
-    if (r.type === "expense") bucket.expense += conv(r.total);
-    if (r.type === "transfer") bucket.expense += conv(r.fees);
-    out.set(r.day, bucket);
+    const flows = out.get(r.day) ?? new Flows(base, rates);
+    flows.add({ ...r, total: fromMinor(r.total, r.currency), fees: fromMinor(r.fees, r.currency) });
+    out.set(r.day, flows);
   }
   return out;
 }
@@ -151,7 +156,8 @@ function dailyFlows(db: DB, from: string) {
 /** "This month", day by day from the 1st through `now`'s day: running
  * totals of money in and out, and net worth at the end of each day (walked
  * back from the current total, like netWorthTrend, through every later
- * day's net, future-dated ones included). */
+ * day's net, future-dated ones included). `netWorth` is empty if the
+ * current total is unknown. */
 export function monthToDateFor(db: DB, now: Date = new Date()) {
   const days = Array.from({ length: now.getDate() }, (_, i) => toLocalISODate(new Date(now.getFullYear(), now.getMonth(), i + 1)));
   const flows = dailyFlows(db, days[0]);
@@ -159,26 +165,36 @@ export function monthToDateFor(db: DB, now: Date = new Date()) {
   let expense = 0;
   const points = days.map((d) => {
     const f = flows.get(d);
-    income += f?.income ?? 0;
-    expense += f?.expense ?? 0;
+    income += f?.income.partial ?? 0;
+    expense += f?.expense.partial ?? 0;
     return { day: d, income, expense };
   });
-  let later = 0;
-  for (const [d, f] of flows) if (d > days[days.length - 1]) later += f.income - f.expense;
-  let back = netWorth(db).totalBase - later;
+  const net = (f: Flows | undefined) => (f ? f.income.partial - f.expense.partial : 0);
+  const last = days[days.length - 1];
+  const today = netWorth(db);
   const netWorthByDay: number[] = [];
-  for (let i = days.length - 1; i >= 0; i--) {
-    netWorthByDay[i] = back;
-    const f = flows.get(days[i]);
-    back -= (f?.income ?? 0) - (f?.expense ?? 0);
+  if (today.totalBase !== null) {
+    let back = today.totalBase;
+    for (const [d, f] of flows) if (d > last) back -= net(f);
+    for (let i = days.length - 1; i >= 0; i--) {
+      netWorthByDay[i] = back;
+      back -= net(flows.get(days[i]));
+    }
   }
-  return points.map((p, i) => ({ ...p, netWorth: netWorthByDay[i] }));
+  return {
+    points,
+    netWorth: netWorthByDay,
+    /** What the points leave out. */
+    missing: mergeMissing(...[...flows].filter(([d]) => d <= last).map(([, f]) => f.missing)),
+    /** What the net worth leaves out, which every flow walked through is part of. */
+    netWorthMissing: mergeMissing(today.missing, ...[...flows.values()].map((f) => f.missing)),
+  };
 }
 
-/** Income and spend (transfer fees count as spend) in the base currency
- * for [from, to); either bound may be open. */
 /** Money in and out over [from, to) in the base currency; transfer fees
- * count as out. Given a category, only its income or expenses. */
+ * count as out. Either bound may be open. Given a category, only its income
+ * or expenses. Each is null if none of it can be converted; `missing` is
+ * what either leaves out. */
 export function incomeExpenseForRange(db: DB, from?: string, to?: string, categoryId?: string) {
   const rows = db
     .select({
@@ -198,16 +214,9 @@ export function incomeExpenseForRange(db: DB, from?: string, to?: string, catego
     )
     .groupBy(transactions.type, transactions.currency)
     .all();
-  const base = baseCurrencyOf(db);
-  const rates = getRatesMap(db);
-  const out = { income: 0, expense: 0 };
-  for (const r of rows) {
-    const conv = (minor: number) => toBaseCurrency(fromMinor(minor, r.currency), r.currency, base, rates);
-    if (r.type === "income") out.income += conv(r.total);
-    if (r.type === "expense") out.expense += conv(r.total);
-    if (r.type === "transfer") out.expense += conv(r.fees);
-  }
-  return out;
+  const flows = new Flows(baseCurrencyOf(db), getRatesMap(db));
+  for (const r of rows) flows.add({ ...r, total: fromMinor(r.total, r.currency), fees: fromMinor(r.fees, r.currency) });
+  return { income: flows.income.total().value, expense: flows.expense.total().value, missing: flows.missing };
 }
 
 /** One account's balance (minor units) at the start of each of the last

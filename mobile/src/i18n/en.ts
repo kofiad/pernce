@@ -226,6 +226,10 @@ export const en = {
     overCount: (n: number) => `${n} over`,
     overBudgetCount: (n: number) => `${n} over budget`,
     allOnTrack: "All on track",
+    cantTell: "Can’t tell: no exchange rate",
+    cantTellCount: (n: number) => `${n} can’t tell`,
+    /** Some spending has no rate, so this is the least it can be. */
+    atLeast: (amount: string) => `${amount}+`,
     monthlyLimit: "Monthly limit",
     chooseCategory: "Choose a category.",
     thisMonthSoFar: "This month so far",
@@ -392,6 +396,9 @@ export const en = {
     yours: "Your currencies",
     allUsd: "Every account is in USD, so there's nothing to convert.",
     noRate: "No rate yet",
+    notIncluded: (codes: string[]) => `Not included: ${codes.join(", ")} (no exchange rate)`,
+    setRates: "Set rates",
+    totalUnavailable: "Total unavailable",
     manualOverride: "Manual override",
   },
 

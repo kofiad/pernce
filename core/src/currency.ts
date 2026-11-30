@@ -212,33 +212,27 @@ export const ACCOUNT_COLORS = [
 /** Convert a native-currency amount into the base currency using a
  * { currency -> rateToUsd } map, with USD as the pivot.
  *
- * A currency with no rate in the map falls back to treating it as 1:1 with
- * USD, rather than throwing - one missing rate shouldn't take down every
- * total on the page. That fallback produces a plausible-looking but wrong
- * number, though, so it's logged loudly: a currency reaching here with no
- * rate means either a new currency was added to CURRENCIES without seeding
- * exchange_rates for it, or the FX cron hasn't run yet since a deploy. */
+ * Null when either side has no usable rate: there is no number to show, and
+ * callers must say so rather than stand one in (a guess such as 1:1 looks
+ * right and can be wrong a thousand times over). Two cases need no rate: an
+ * amount already in the base currency, and zero, which is zero in any. */
 export function toBaseCurrency(
   amount: number,
   fromCurrency: string,
   baseCurrency: string,
   ratesToUsd: Record<string, number>,
-) {
-  if (fromCurrency === baseCurrency) return amount;
-  if (!(fromCurrency in ratesToUsd)) {
-    console.warn(
-      `[toBaseCurrency] No exchange rate for "${fromCurrency}" - treating it as 1:1 with USD. Totals involving this currency will be wrong until a rate is added.`,
-    );
-  }
-  if (!(baseCurrency in ratesToUsd)) {
-    console.warn(
-      `[toBaseCurrency] No exchange rate for base currency "${baseCurrency}" - treating it as 1:1 with USD. Totals will be wrong until a rate is added.`,
-    );
-  }
-  const fromRate = ratesToUsd[fromCurrency] ?? 1;
-  const baseRate = ratesToUsd[baseCurrency] ?? 1;
-  const usdAmount = amount * fromRate;
-  return usdAmount / baseRate;
+): number | null {
+  if (fromCurrency === baseCurrency || amount === 0) return amount;
+  const fromRate = usableRate(ratesToUsd, fromCurrency);
+  const baseRate = usableRate(ratesToUsd, baseCurrency);
+  if (fromRate === null || baseRate === null) return null;
+  return (amount * fromRate) / baseRate;
+}
+
+function usableRate(ratesToUsd: Record<string, number>, currency: string): number | null {
+  if (currency === "USD") return 1;
+  const rate: number | undefined = ratesToUsd[currency];
+  return rate !== undefined && Number.isFinite(rate) && rate > 0 ? rate : null;
 }
 
 export function initials(name: string) {

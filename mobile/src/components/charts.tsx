@@ -24,6 +24,9 @@ export type Slice = {
   label: string;
   color: string;
   pct: number;
+  /** Draws the slice but doesn't show its share: something with no exchange
+   * rate isn't in the whole, so the share isn't known. */
+  hideShare?: boolean;
   amount?: string;
   /** Opens what the slice stands for (a category's spending, M07b). */
   onOpen?: () => void;
@@ -143,7 +146,8 @@ export function Donut({
             </T>
           ) : null}
           <T variant="caption" color={c.mute} num numberOfLines={1}>
-            {fmtPct(sel.pct)}%{sel.onOpen ? " · " : ""}
+            {sel.hideShare ? "" : `${fmtPct(sel.pct)}%`}
+            {sel.onOpen && !sel.hideShare ? " · " : ""}
             {sel.onOpen ? <T variant="caption" color={c.link} style={{ fontFamily: FONT["600"] }}>{t.analytics.view}</T> : null}
           </T>
         </View>
@@ -170,8 +174,7 @@ export function Legend({ parts, picked = null, onPick }: { parts: Slice[]; picke
               </T>
             </Inline>
             <T variant="bodySm" color={on ? c.text : c.mute} num style={on ? { fontFamily: FONT["600"] } : null}>
-              {p.amount && !onPick ? `${p.amount} · ` : ""}
-              {fmtPct(p.pct)}%
+              {p.hideShare ? p.amount : `${p.amount && !onPick ? `${p.amount} · ` : ""}${fmtPct(p.pct)}%`}
             </T>
           </Between>
         );
@@ -181,7 +184,7 @@ export function Legend({ parts, picked = null, onPick }: { parts: Slice[]; picke
             key={p.key}
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
-            accessibilityLabel={`${p.label}, ${p.amount ? `${p.amount}, ` : ""}${fmtPct(p.pct)}%`}
+            accessibilityLabel={[p.label, p.amount, p.hideShare ? null : `${fmtPct(p.pct)}%`].filter(Boolean).join(", ")}
             onPress={() => pickOrOpen(parts, i, picked, onPick)}
             onHoverIn={() => onPick(i)}
           >
@@ -545,11 +548,14 @@ export function TrendLine({ values, height = 100 }: { values: number[]; height?:
 export function ExposureBar({ parts }: { parts: Slice[] }) {
   return (
     <View>
-      <View style={s.exposure}>
-        {parts.map((p) => (
-          <View key={p.key} style={{ width: `${p.pct}%`, backgroundColor: p.color }} />
-        ))}
-      </View>
+      {/* The bar is nothing but shares. */}
+      {parts.some((p) => p.hideShare) ? null : (
+        <View style={s.exposure}>
+          {parts.map((p) => (
+            <View key={p.key} style={{ width: `${p.pct}%`, backgroundColor: p.color }} />
+          ))}
+        </View>
+      )}
       <Legend parts={parts} />
     </View>
   );

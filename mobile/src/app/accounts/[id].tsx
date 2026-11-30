@@ -69,9 +69,10 @@ export default function AccountDetail() {
   };
   const add = () => router.push({ pathname: "/transaction", params: { accountId: account.id } });
   const transfer = () => router.push({ pathname: "/transaction", params: { accountId: account.id, type: "transfer" } });
+  const balanceInBase = toBaseCurrency(fromMinor(account.balance, account.currency), account.currency, base, rates);
   const converted =
-    account.currency !== base
-      ? `≈ ${fmtMajor(toBaseCurrency(fromMinor(account.balance, account.currency), account.currency, base, rates), base)} · 1 ${account.currency} = ${currencyPrefix(base)}${fmtRate(rateToBase)}`
+    account.currency !== base && balanceInBase !== null && rateToBase !== null
+      ? `≈ ${fmtMajor(balanceInBase, base)} · 1 ${account.currency} = ${currencyPrefix(base)}${fmtRate(rateToBase)}`
       : null;
   const activity =
     shown.length === 0 ? (

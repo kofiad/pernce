@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 import { AmountField, CategoryGrid, CurrencyPicker } from "../components/inputs";
+import { MissingRates } from "../components/MissingRates";
 import { CATEGORY_COLOURS, CATEGORY_ICON_SUGGESTIONS, ColorRow, IconRow } from "../components/look";
 import { Actions, Between, Button, Card, Chip, FieldLabel, FieldMessage, ProgressBar, Screen, T } from "../components/ui";
 import { deleteBudget, lastBudgetLook, listBudgets, periodOf, setBudget } from "../data/budgets";
@@ -11,6 +12,7 @@ import { listCategories } from "../data/categories";
 import { monthRange, spendRows } from "../data/reports";
 import { db } from "../db/client";
 import { monthYear, translateError } from "../i18n";
+import { spentText } from "../lib/budgetHealth";
 import { useData, useLookups } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 import { fmtShort } from "../lib/money";
@@ -125,10 +127,11 @@ export default function BudgetForm() {
               {category.name}
             </T>
             <T variant="bodySm" num>
-              {fmtShort(progress.spent, currency)} / {fmtShort(limit, currency)}
+              {spentText(fmtShort(progress.spent, currency), progress, t)} / {fmtShort(limit, currency)}
             </T>
           </Between>
           <ProgressBar pct={limit > 0 ? progress.pct : 0} color={progress.over ? c.negative : resolveColor(look.color)} />
+          <MissingRates currencies={progress.missing} style={{ marginTop: 12 }} />
         </Card>
       ) : null}
 
