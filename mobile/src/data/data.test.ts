@@ -17,7 +17,7 @@ import { changeVersion } from "./changes";
 import { allPages, PAGE_ROWS, type DB } from "./db";
 import { getMeta, stamp } from "./meta";
 import { getProfile, setupProfile, updateProfile } from "./profile";
-import { clearRateOverride, getRatesMap, listRates, refreshMarketRates, setRateOverride, storeMarketRates } from "./rates";
+import { clearRateOverride, getRates, listRates, refreshMarketRates, setRateOverride, storeMarketRates } from "./rates";
 import {
   accountBalanceTrend,
   categorySpendForRange,
@@ -25,6 +25,7 @@ import {
   monthToDateFor,
   monthlySeriesFor,
   netWorth,
+  netWorthChange,
   netWorthTrendFor,
   spendingTypeSplit,
 } from "./reports";
@@ -234,8 +235,8 @@ test("reports: net worth, category spend, essentials split, 6-month series", asy
   assert.deepEqual(spendingTypeSplit(db, "2026-09-01", "2026-10-01"), { essential: 100, discretionary: 40, other: 0, missing: [] });
 
   // Activity's totals, all categories or one (M07b).
-  assert.deepEqual(incomeExpenseForRange(db, "2026-09-01", "2026-10-01"), { income: 1000, expense: 140, missing: [] });
-  assert.deepEqual(incomeExpenseForRange(db, "2026-09-01", "2026-10-01", cat("Dining Out")), { income: 0, expense: 40, missing: [] });
+  assert.deepEqual(incomeExpenseForRange(db, "2026-09-01", "2026-10-01"), { income: 1000, expense: 140, missing: [], estimated: true });
+  assert.deepEqual(incomeExpenseForRange(db, "2026-09-01", "2026-10-01", cat("Dining Out")), { income: 0, expense: 40, missing: [], estimated: true });
   assert.equal(listTransactions(db, { categoryId: cat("Dining Out"), from: "2026-09-01", to: "2026-10-01" }).length, 1);
 
   const { series } = monthlySeriesFor(db, 6, new Date(2026, 8, 20));
@@ -250,7 +251,7 @@ test("reports: net worth, category spend, essentials split, 6-month series", asy
   );
 });
 
-test("month to date: running in/out per day, net worth walked back through later days", async () => {
+test("month to date: running in/out per day, and each day's net worth from its own balances", async () => {
   const { db, usd, ghs, cat } = await setup();
   createTransaction(db, { type: "income", accountId: usd, categoryId: cat("Salary & Wages"), amount: 1000_00, occurredAt: "2026-09-02" });
   createTransaction(db, { type: "expense", accountId: ghs, categoryId: cat("Dining Out"), amount: 100_00, occurredAt: "2026-09-02" });
@@ -269,10 +270,11 @@ test("month to date: running in/out per day, net worth walked back through later
       ["2026-09-04", 1000, 10],
     ],
   );
-  // Now: USD 100 - 10 + 1000 - 52 - 20 = 1018; GHS 600 - 100 = 500 -> 40; XOF 5000 -> 8; undo Sep 10's 20 = 1086.
-  // Only flows are walked back, so the transfer's FX gap (50 USD out, 48 USD in) isn't: an approximation, as in netWorthTrend.
-  const nw = days.netWorth.map((n) => Math.round(n * 100) / 100);
-  assert.deepEqual(nw, [96, 1088, 1086, 1086]);
+  // USD 90, then +1000, then -52. GHS 0, then -100 (-8 USD), then +600 (40 USD in all). XOF 5000 is 8 USD throughout.
+  // The transfer's loss (50 USD sent, 48 USD received) shows on the 3rd, and Sep 10's 20 isn't in any of them.
+  assert.deepEqual(days.netWorth.values.map((n) => Math.round(n * 100) / 100), [98, 1090, 1086, 1086]);
+  assert.equal(days.hasFuture, true);
+  assert.equal(Math.round((netWorth(db).totalBase ?? NaN) * 100) / 100, 1066, "the total does include it");
 });
 
 test("with no rate for a currency, every report leaves it out and says so", async () => {
@@ -288,21 +290,22 @@ test("with no rate for a currency, every report leaves it out and says so", asyn
   // USD 100 - 10, XOF 5000 -> 8. Not a million.
   assert.ok(Math.abs((netWorth(db).totalBase ?? NaN) - 98) < 1e-9);
   assert.deepEqual(netWorth(db).missing, ["NGN"]);
-  assert.deepEqual(incomeExpenseForRange(db, "2026-09-01", "2026-10-01"), { income: 0, expense: 10, missing: ["NGN"] });
+  assert.deepEqual(incomeExpenseForRange(db, "2026-09-01", "2026-10-01"), { income: 0, expense: 10, missing: ["NGN"], estimated: false });
   assert.deepEqual(categorySpendForRange(db, "2026-09-01", "2026-10-01").missing, ["NGN"]);
   assert.deepEqual(spendingTypeSplit(db, "2026-09-01", "2026-10-01").missing, ["NGN"]);
   assert.deepEqual(monthlySeriesFor(db, 1, now).missing, ["NGN"]);
   assert.deepEqual(netWorthTrendFor(db, 3, now).missing, ["NGN"]);
   const mtd = monthToDateFor(db, now);
-  assert.deepEqual([mtd.missing, mtd.netWorthMissing], [["NGN"], ["NGN"]]);
+  assert.deepEqual([mtd.missing, mtd.netWorth.missing], [["NGN"], ["NGN"]]);
   const [b] = budgetsForMonth(db, now);
   assert.deepEqual([b.spent, b.over, b.missing], [10, false, ["NGN"]]);
 
   // A base currency with no rate: unknown, never zero.
   updateProfile(db, { baseCurrency: "KES" });
   assert.equal(netWorth(db).totalBase, null);
-  assert.deepEqual(netWorthTrendFor(db, 3, now).points, []);
-  assert.deepEqual(monthToDateFor(db, now).netWorth, []);
+  assert.deepEqual(netWorthTrendFor(db, 3, now).values, []);
+  assert.deepEqual(monthToDateFor(db, now).netWorth.values, []);
+  assert.equal(netWorthChange(db, now).change, null);
   assert.equal(incomeExpenseForRange(db, "2026-09-01", "2026-10-01").expense, null);
 
   // A manual rate is enough.
@@ -330,20 +333,20 @@ test("account balance trend walks back from today's balance, month by month", as
 
 test("rates: overrides win over fetched rates; USD is 1; offline keeps stored rates", async () => {
   const { db } = await setup();
-  assert.equal(getRatesMap(db).GHS, 0.08);
+  assert.equal(getRates(db).on("GHS", null)?.rateToUsd, 0.08);
   setRateOverride(db, "GHS", 0.07);
   setRateOverride(db, "GHS", 0.075);
-  assert.equal(getRatesMap(db).GHS, 0.075);
+  assert.equal(getRates(db).on("GHS", null)?.rateToUsd, 0.075);
   assert.equal(listRates(db).find((r) => r.currency === "GHS")!.market!.rateToUsd, 0.08);
   clearRateOverride(db, "GHS");
-  assert.equal(getRatesMap(db).GHS, 0.08);
+  assert.equal(getRates(db).on("GHS", null)?.rateToUsd, 0.08);
   assert.throws(() => setRateOverride(db, "USD", 2), /always 1/);
 
   const offline = (async () => {
     throw new Error("offline");
   }) as unknown as typeof fetch;
   await assert.rejects(refreshMarketRates(db, offline), /saved rates/);
-  assert.equal(getRatesMap(db).GHS, 0.08);
+  assert.equal(getRates(db).on("GHS", null)?.rateToUsd, 0.08);
 
   const urls: string[] = [];
   const mirrorOnly = (async (url: string) => {
@@ -354,7 +357,7 @@ test("rates: overrides win over fetched rates; USD is 1; offline keeps stored ra
   const updated = await refreshMarketRates(db, mirrorOnly);
   assert.equal(urls.length, 2);
   assert.ok(updated.includes("GHS"));
-  assert.equal(getRatesMap(db).GHS, 0.1);
+  assert.equal(getRates(db).on("GHS", null)?.rateToUsd, 0.1);
 });
 
 test("categories: add, rename, recolor, reorder, archive; names unique per kind", async () => {
@@ -411,7 +414,7 @@ test("mobile JSON backup round-trips exactly into a fresh install", async () => 
   assert.equal(balance(fresh, usd), balance(db, usd));
   assert.equal(balance(fresh, ghs), balance(db, ghs));
   assert.equal(getProfile(fresh)!.baseCurrency, "GHS");
-  assert.equal(getRatesMap(fresh).XOF, 0.00165);
+  assert.equal(getRates(fresh).on("XOF", null)?.rateToUsd, 0.00165);
   // Backup categories matched the fresh install's seeded ones by name.
   assert.equal(listCategories(fresh, { includeArchived: true }).length, DEFAULT_CATEGORIES.length);
   assert.equal(budgetsForMonth(fresh, new Date(2026, 8, 1))[0].spent, 12.34);
@@ -515,7 +518,7 @@ test("web backup import: balances become opening balances, XOF rounded and repor
   assert.equal(getTransaction(db, "t1")!.categoryId, cats.find((c) => c.name === "Groceries")!.id);
   assert.equal(budgetsForMonth(db, new Date(2026, 8, 1))[0].spent, 24.5);
   assert.equal(getProfile(db)!.baseCurrency, "GHS");
-  assert.equal(getRatesMap(db).XOF, 0.0016);
+  assert.equal(getRates(db).on("XOF", null)?.rateToUsd, 0.0016);
 
   // Re-import: same result, nothing duplicated.
   importBackup(db, JSON.parse(JSON.stringify(snapshot)));

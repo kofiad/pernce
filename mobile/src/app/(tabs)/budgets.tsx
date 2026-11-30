@@ -17,7 +17,7 @@ import {
   T,
 } from "../../components/ui";
 import { InsightsHeader } from "../../components/InsightsHeader";
-import { MissingRates } from "../../components/MissingRates";
+import { RateNotes } from "../../components/MissingRates";
 import { budgetsForMonth, copyPreviousMonthBudgets, periodOf, type BudgetWithProgress } from "../../data/budgets";
 import { budgetLook } from "../../data/look";
 import { db } from "../../db/client";
@@ -125,7 +125,11 @@ export default function Budgets() {
             </T>
           </Card>
 
-          <MissingRates currencies={mergeMissing(...budgets.map((b) => b.missing))} style={{ marginBottom: wide ? 24 : 16 }} />
+          <RateNotes
+            missing={mergeMissing(...budgets.map((b) => b.missing))}
+            estimated={budgets.some((b) => b.estimated)}
+            style={{ marginBottom: wide ? 24 : 16 }}
+          />
 
           <BudgetCards columns={wide ? (twoColumns ? 3 : 2) : 0}>
             {budgets.map((b) => {

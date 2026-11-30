@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { Pressable, StyleSheet, type StyleProp, type ViewStyle } from "react-native";
+import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { useT } from "../lib/i18n";
 import { FONT, useTheme } from "../lib/theme";
 import { Icon } from "./Icon";
@@ -31,7 +31,42 @@ export function MissingRates({ currencies, style }: { currencies: readonly strin
   );
 }
 
+/** A caption about the rates a figure or chart uses (M05i, M10c). */
+export function RateCaption({ children }: { children: string }) {
+  const { c } = useTheme();
+  return (
+    <View style={s.row}>
+      <Icon name="info" color={c.mute} variant="xs" />
+      <T variant="caption" color={c.mute} style={s.text}>
+        {children}
+      </T>
+    </View>
+  );
+}
+
+/** For totals with past amounts in them: what they leave out, then whether
+ * any of it was converted at an estimated rate. */
+export function RateNotes({
+  missing,
+  estimated,
+  style,
+}: {
+  missing: readonly string[];
+  estimated: boolean;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const t = useT();
+  if (missing.length === 0 && !estimated) return null;
+  return (
+    <View style={[s.notes, style]}>
+      <MissingRates currencies={missing} />
+      {estimated ? <RateCaption>{t.rates.estimated}</RateCaption> : null}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
+  notes: { gap: 8 },
   row: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
   text: { flex: 1 },
 });

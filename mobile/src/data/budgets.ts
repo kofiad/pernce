@@ -8,7 +8,7 @@ import { newId } from "./ids";
 import { checkColorOrNull, checkIconOrNull } from "./look";
 import { newRowStamps, stamp } from "./meta";
 import { isSupportedCurrency } from "./profile";
-import { getRatesMap } from "./rates";
+import { getRates } from "./rates";
 import { monthRange, spendRows } from "./reports";
 import { listTransactions } from "./transactions";
 
@@ -42,16 +42,18 @@ export type BudgetWithProgress = Budget & {
   /** Currencies whose spend has no rate and isn't counted: `spent` is then
    * the least that was spent (core budgetProgress). */
   missing: string[];
+  /** Some of it was converted at an estimated rate. */
+  estimated: boolean;
 };
 
 /** Budgets for the month `month` falls in, each with core budgetProgress
  * over that month's expense spend. */
-export function budgetsForMonth(db: DB, month: Date): BudgetWithProgress[] {
+export function budgetsForMonth(db: DB, month: Date, now: Date = new Date()): BudgetWithProgress[] {
   const rows = listBudgets(db, periodOf(month));
   if (rows.length === 0) return [];
   const { from, to } = monthRange(month);
   const spend = spendRows(db, from, to);
-  const rates = getRatesMap(db);
+  const rates = getRates(db, now);
   return rows.map((b) => ({
     ...b,
     ...budgetProgress({ categoryId: b.categoryId, amount: fromMinor(b.amount, b.currency), currency: b.currency }, spend, rates),

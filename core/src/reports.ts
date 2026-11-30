@@ -1,13 +1,12 @@
-import { toBaseCurrency } from "./currency";
+import { convertAmount, type RateSource } from "./currency";
 import type { TransactionType } from "./transactions";
 
 /** Pure aggregations behind the dashboard, budgets and analytics. Each
  * app does its own grouped query (SQLite on both)
  * and hands the rows here, so the arithmetic - FX conversion, what counts
  * as spend - is the same everywhere. Amounts in rows are plain numbers in
- * major units. */
-
-export type RatesToUsd = Record<string, number>;
+ * major units. Rows that happened on a day carry its date, and are
+ * converted at that day's rates before they're added up. */
 
 export function monthStart(d: Date) {
   return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -25,31 +24,35 @@ export function monthKey(d: Date) {
 
 /** A sum in one currency. Amounts with no exchange rate are left out, and
  * `missing` names their currencies (sorted, once each), so the UI can say
- * so. `value` is null when there was something to add up but none of it
+ * so. `estimated`: at least one was converted at an estimated rate. `value` is null when there was something to add up but none of it
  * could be converted: the total isn't zero, it's unknown. */
-export type Total = { value: number | null; missing: string[] };
+export type Total = { value: number | null; missing: string[]; estimated: boolean };
 
 /** Builds a Total. Zero amounts need no rate, so they're never missing. */
 export class Sum {
   private known = 0;
   private converted = false;
   private readonly left = new Set<string>();
+  /** Whether anything was converted at an estimated rate. */
+  estimated = false;
 
   constructor(
     private readonly currency: string,
-    private readonly rates: RatesToUsd,
+    private readonly rates: RateSource,
   ) {}
 
-  /** Returns the converted amount, or null if it was left out. */
-  add(amount: number, currency: string): number | null {
-    const value = toBaseCurrency(amount, currency, this.currency, this.rates);
-    if (value === null) {
+  /** Adds an amount at `date`'s rates (null: now's). Returns what it came
+   * to, or null if it was left out. */
+  add(amount: number, currency: string, date: string | null): number | null {
+    const result = convertAmount(amount, currency, this.currency, date, this.rates);
+    if (result === null) {
       this.left.add(currency);
       return null;
     }
-    this.known += value;
+    this.known += result.value;
     if (amount !== 0) this.converted = true;
-    return value;
+    if (result.estimated) this.estimated = true;
+    return result.value;
   }
 
   /** What could be converted: 0 if nothing could. Only for where the
@@ -63,7 +66,11 @@ export class Sum {
   }
 
   total(): Total {
-    return { value: this.left.size > 0 && !this.converted ? null : this.known, missing: this.missing };
+    return {
+      value: this.left.size > 0 && !this.converted ? null : this.known,
+      missing: this.missing,
+      estimated: this.estimated,
+    };
   }
 }
 
@@ -72,42 +79,45 @@ export function mergeMissing(...lists: readonly string[][]): string[] {
   return [...new Set(lists.flat())].sort();
 }
 
-/** `totalBase` and `missing` are a Total. A currency with no rate keeps its
- * own amount, with a null `amountBase`. */
+/** What these balances are worth at `date`'s rates (null: now's).
+ * `totalBase`, `missing` and `estimated` are a Total. A currency with no
+ * rate keeps its own amount, with a null `amountBase`. */
 export function summarizeNetWorth(
   accounts: { currency: string; balance: number }[],
   baseCurrency: string,
-  rates: RatesToUsd,
+  rates: RateSource,
+  date: string | null,
 ) {
   const byCurrency = new Map<string, number>();
   const sum = new Sum(baseCurrency, rates);
 
   for (const a of accounts) {
     byCurrency.set(a.currency, (byCurrency.get(a.currency) ?? 0) + a.balance);
-    sum.add(a.balance, a.currency);
+    sum.add(a.balance, a.currency, date);
   }
 
-  const { value, missing } = sum.total();
+  const { value, missing, estimated } = sum.total();
   return {
     baseCurrency,
     totalBase: value,
     missing,
+    estimated,
     byCurrency: Array.from(byCurrency.entries()).map(([currency, amount]) => ({
       currency,
       amount,
-      amountBase: toBaseCurrency(amount, currency, baseCurrency, rates),
+      amountBase: convertAmount(amount, currency, baseCurrency, date, rates)?.value ?? null,
     })),
   };
 }
 
-/** Expense totals grouped by category and currency. */
-export type SpendRow = { categoryId: string | null; currency: string; total: number };
+/** Expense totals grouped by day ("YYYY-MM-DD"), category and currency. */
+export type SpendRow = { date: string; categoryId: string | null; currency: string; total: number };
 
 /** How much of a budget has been spent. A budget counts every expense in
  * its category, whatever currency the transaction was logged in: spend in
- * other currencies is converted into the budget's currency at the current
- * cached rate. `convertedFrom` lists the other currencies that contributed,
- * so the UI can flag that the total is an FX estimate.
+ * other currencies is converted into the budget's currency at the rates of
+ * the day it was spent. `convertedFrom` lists the other currencies that
+ * contributed; `estimated` says whether any of those rates was estimated.
  *
  * `missing` lists those with no rate. Their spend isn't in `spent`, which
  * is then only the least that was spent (and `remaining` the most that can
@@ -115,21 +125,22 @@ export type SpendRow = { categoryId: string | null; currency: string; total: num
 export function budgetProgress(
   budget: { categoryId: string; amount: number; currency: string },
   spendRows: SpendRow[],
-  rates: RatesToUsd,
+  rates: RateSource,
 ) {
   const sum = new Sum(budget.currency, rates);
-  const convertedFrom: string[] = [];
+  const convertedFrom = new Set<string>();
   for (const r of spendRows) {
     if (r.categoryId !== budget.categoryId) continue;
-    const value = sum.add(r.total, r.currency);
-    if (value !== null && r.currency !== budget.currency) convertedFrom.push(r.currency);
+    const value = sum.add(r.total, r.currency, r.date);
+    if (value !== null && r.currency !== budget.currency) convertedFrom.add(r.currency);
   }
   const spent = sum.partial;
   const amount = budget.amount;
   return {
     spent,
-    convertedFrom,
+    convertedFrom: [...convertedFrom],
     missing: sum.missing,
+    estimated: sum.estimated,
     remaining: amount - spent,
     pct: amount > 0 ? Math.min(999, (spent / amount) * 100) : 0,
     over: spent > amount,
@@ -144,12 +155,12 @@ export function categorySpend<C extends { id: string }>(
   spendRows: SpendRow[],
   categories: C[],
   baseCurrency: string,
-  rates: RatesToUsd,
+  rates: RateSource,
 ) {
   const sum = new Sum(baseCurrency, rates);
   const byCategory = new Map<string, { category: C | undefined; amountBase: number }>();
   for (const r of spendRows) {
-    const value = sum.add(r.total, r.currency);
+    const value = sum.add(r.total, r.currency, r.date);
     if (value === null) continue;
     const key = r.categoryId ?? "uncategorized";
     const existing = byCategory.get(key) ?? {
@@ -163,86 +174,74 @@ export function categorySpend<C extends { id: string }>(
   const total = sum.partial;
   return {
     missing: sum.missing,
+    estimated: sum.estimated,
     entries: Array.from(byCategory.values())
       .sort((a, b) => b.amountBase - a.amountBase)
       .map((e) => ({ ...e, pct: total > 0 ? (e.amountBase / total) * 100 : 0 })),
   };
 }
 
-/** Grouped money in, out and between accounts. `fees` is the sum of
- * transfer fees (0 for income/expense). */
-export type FlowRow = { type: TransactionType; currency: string; total: number; fees: number };
+/** Money in, out and between accounts, grouped by day ("YYYY-MM-DD"), type
+ * and currency. `fees` is the sum of transfer fees (0 for income/expense). */
+export type FlowRow = { date: string; type: TransactionType; currency: string; total: number; fees: number };
 
 /** Money in and out. A transfer's amount only moves money between your own
- * accounts, but its fee genuinely leaves, so it counts as money out (and
- * netWorthTrend, which walks back through the net, reflects it). */
+ * accounts, but its fee genuinely leaves, so it counts as money out. */
 export class Flows {
   readonly income: Sum;
   readonly expense: Sum;
 
-  constructor(currency: string, rates: RatesToUsd) {
+  constructor(currency: string, rates: RateSource) {
     this.income = new Sum(currency, rates);
     this.expense = new Sum(currency, rates);
   }
 
   add(r: FlowRow) {
-    if (r.type === "income") this.income.add(r.total, r.currency);
-    if (r.type === "expense") this.expense.add(r.total, r.currency);
-    if (r.type === "transfer") this.expense.add(r.fees, r.currency);
+    if (r.type === "income") this.income.add(r.total, r.currency, r.date);
+    if (r.type === "expense") this.expense.add(r.total, r.currency, r.date);
+    if (r.type === "transfer") this.expense.add(r.fees, r.currency, r.date);
   }
 
   get missing(): string[] {
     return mergeMissing(this.income.missing, this.expense.missing);
   }
-}
 
-/** Transaction totals grouped by month ("YYYY-MM"), type and currency. */
-export type MonthlyRow = FlowRow & { month: string };
+  get estimated(): boolean {
+    return this.income.estimated || this.expense.estimated;
+  }
+}
 
 /** Income vs expense per month in the base currency, for the `months`
  * months ending with the one `now` falls in, oldest first. Months with no
  * activity are included as zeros. Amounts with no rate are left out of
- * their month; `missing` covers the months returned. */
+ * their month; `missing` and `estimated` cover the months returned. */
 export function monthlySeries(
-  rows: MonthlyRow[],
+  rows: FlowRow[],
   months: number,
   baseCurrency: string,
-  rates: RatesToUsd,
+  rates: RateSource,
   now: Date = new Date(),
 ) {
   const byMonth = new Map<string, Flows>();
   for (const r of rows) {
-    const flows = byMonth.get(r.month) ?? new Flows(baseCurrency, rates);
+    const month = r.date.slice(0, 7);
+    const flows = byMonth.get(month) ?? new Flows(baseCurrency, rates);
     flows.add(r);
-    byMonth.set(r.month, flows);
+    byMonth.set(month, flows);
   }
 
   const series: { month: Date; income: number; expense: number }[] = [];
   const missing: string[][] = [];
+  let estimated = false;
   for (let i = months - 1; i >= 0; i--) {
     const month = new Date(now.getFullYear(), now.getMonth() - i, 1);
     const flows = byMonth.get(monthKey(month));
     series.push({ month, income: flows?.income.partial ?? 0, expense: flows?.expense.partial ?? 0 });
-    if (flows) missing.push(flows.missing);
+    if (flows) {
+      missing.push(flows.missing);
+      estimated ||= flows.estimated;
+    }
   }
 
-  return { series, missing: mergeMissing(...missing) };
-}
-
-/** Approximate net worth at the end of each month in `series`,
- * reconstructed by walking the current total backwards through each
- * month's net (income - expense). There's no stored historical snapshot,
- * so this is an approximation - it ignores balance adjustments made
- * outside of logged transactions (e.g. a manually edited starting balance). */
-export function netWorthTrend(
-  series: { month: Date; income: number; expense: number }[],
-  currentTotal: number,
-) {
-  const points: { month: Date; value: number }[] = [];
-  let runningBack = currentTotal;
-  for (let i = series.length - 1; i >= 0; i--) {
-    points[i] = { month: series[i].month, value: runningBack };
-    runningBack -= series[i].income - series[i].expense;
-  }
-  return points;
+  return { series, missing: mergeMissing(...missing), estimated };
 }

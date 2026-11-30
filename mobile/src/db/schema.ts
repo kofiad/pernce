@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 /** Local SQLite schema. Mirrors web/src/db/schema.ts, adapted for an
  * offline, sync-ready device database (docs/mobile-scope.md §3, §5):
@@ -132,6 +132,23 @@ export const fxRates = sqliteTable("fx_rates", {
   source: text("source").notNull(),
   fetchedAt: text("fetched_at").notNull(),
 });
+
+/** Past market rates, for the rate dates in core fx.ts and the currencies in
+ * use (src/data/rateHistory.ts): 1 unit of `currency` on `date` =
+ * `rate_to_usd` USD. No row: not downloaded yet. Null: there is none for
+ * that date. Public numbers that can be downloaded again, so never synced
+ * or backed up. */
+export const fxHistory = sqliteTable(
+  "fx_history",
+  {
+    /** "YYYY-MM-DD" */
+    date: text("date").notNull(),
+    currency: text("currency").notNull(),
+    rateToUsd: text("rate_to_usd"),
+    source: text("source"),
+  },
+  (t) => [primaryKey({ columns: [t.currency, t.date] })],
+);
 
 /** The user's hand-set rates; these win over fx_rates. User data, so they
  * sync like everything else (the `rate_override` collection in §5.1). */

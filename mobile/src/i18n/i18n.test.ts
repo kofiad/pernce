@@ -57,6 +57,7 @@ test("dates follow the language", () => {
   const now = new Date(2026, 8, 14, 12);
   assert.equal(dateLabel("2026-09-14", en, now), "Today, Sep 14");
   assert.equal(dateLabel("2026-09-13", fr, now), "Hier, 13 sept.");
+  for (const typed of ["", "2026-1", "2026-13-45", "9999-99-99", "2026-02-31"]) assert.equal(dateLabel(typed, en, now), typed);
   assert.equal(dayHeading("2025-12-31", fr, now), "31 déc. 2025");
   assert.equal(monthYear(new Date(2026, 8, 1), fr), "Septembre 2026");
   assert.equal(monthYear(new Date(2026, 8, 1), en), "September 2026");

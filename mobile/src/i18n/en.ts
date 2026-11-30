@@ -101,6 +101,7 @@ export const en = {
   home: {
     totalNetWorth: "Total net worth",
     thisMonth: "this month",
+    thisMonthEstimated: "this month · estimated",
     noRates: "No exchange rates yet. Connect once to fetch them, or set them in Settings.",
     noAccountsBody: "A bank account, mobile money wallet, cash or investments, in any currency.",
     overBy: (amount: string) => `Over by ${amount}`,
@@ -197,6 +198,7 @@ export const en = {
     paceBody: (runway: string) => `At this pace your current balance would still last ${runway}.`,
     paceShort: (runway: string) => `Balance lasts ${runway}`,
     noSpendingYet: "No spending in this period yet.",
+    noFuture: "Doesn’t include transactions dated after today.",
     runwayFivePlus: "5+ years",
     years: (n: number) => `${n} ${s(n, "year", "years")}`,
     months: (n: number) => `${n} ${s(n, "month", "months")}`,
@@ -399,6 +401,10 @@ export const en = {
     notIncluded: (codes: string[]) => `Not included: ${codes.join(", ")} (no exchange rate)`,
     setRates: "Set rates",
     totalUnavailable: "Total unavailable",
+    estimated: "Some past amounts use estimated rates.",
+    weekly: "Past values use weekly market rates.",
+    manualFromToday: (codes: string[]) =>
+      `${codes.join(", ")}: your manual ${s(codes.length, "rate applies", "rates apply")} from today, so the line can jump. Past values use market rates.`,
     manualOverride: "Manual override",
   },
 
@@ -436,6 +442,8 @@ export const en = {
     deleteTitle: "Delete this transaction?",
     updateNow: "Balances and budgets update straight away.",
     atTodaysRate: (amount: string) => `${amount} at today’s rate`,
+    atRateThen: (amount: string) => `${amount} at the rate then`,
+    atEstimatedRate: (amount: string) => `${amount} at an estimated rate`,
     swapAccounts: "Swap accounts",
     whereMoneyWent: "Choose where the money went",
     amountSent: "Amount sent",

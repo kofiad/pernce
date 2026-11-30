@@ -3,7 +3,7 @@ import { listAccounts } from "../data/accounts";
 import { listCategories } from "../data/categories";
 import { changeVersion, subscribeChanges } from "../data/changes";
 import { baseCurrencyOf, getProfile } from "../data/profile";
-import { getRatesMap } from "../data/rates";
+import { getRates } from "../data/rates";
 import type { DB } from "../data/db";
 import { db } from "../db/client";
 
@@ -25,7 +25,7 @@ export function useLookups() {
   return useData((d) => {
     const accounts = new Map(listAccounts(d, { includeArchived: true }).map((a) => [a.id, a]));
     const categories = new Map(listCategories(d, { includeArchived: true }).map((c) => [c.id, c]));
-    return { accounts, categories, rates: getRatesMap(d), base: baseCurrencyOf(d) };
+    return { accounts, categories, rates: getRates(d), base: baseCurrencyOf(d) };
   });
 }
 

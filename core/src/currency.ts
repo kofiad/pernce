@@ -209,30 +209,55 @@ export const ACCOUNT_COLORS = [
   "accent-steel",
 ] as const;
 
-/** Convert a native-currency amount into the base currency using a
- * { currency -> rateToUsd } map, with USD as the pivot.
+/** 1 unit in USD. `estimated`: there's no rate from that date, so another
+ * stands in. */
+export type Rate = { rateToUsd: number; estimated: boolean };
+
+/** Where rates come from. `date` is "YYYY-MM-DD", or null for now. Null if
+ * there's no rate at all. Never asked about USD, which is always 1. */
+export interface RateSource {
+  on(currency: string, date: string | null): Rate | null;
+}
+
+/** The same rates whatever the date: { currency -> 1 unit in USD }. */
+export function fixedRates(ratesToUsd: Record<string, number>): RateSource {
+  return {
+    on(currency) {
+      const rateToUsd: number | undefined = ratesToUsd[currency];
+      return rateToUsd === undefined ? null : { rateToUsd, estimated: false };
+    },
+  };
+}
+
+export type Converted = { value: number; estimated: boolean };
+
+/** Converts an amount at `date`'s rates (null: now's), with USD as the
+ * pivot. Both sides use the same date, and an estimate on either makes the
+ * result one. The date is always required, so that nothing in the past is
+ * converted at today's rates by leaving it out.
  *
  * Null when either side has no usable rate: there is no number to show, and
  * callers must say so rather than stand one in (a guess such as 1:1 looks
  * right and can be wrong a thousand times over). Two cases need no rate: an
- * amount already in the base currency, and zero, which is zero in any. */
-export function toBaseCurrency(
+ * amount already in the target currency, and zero, which is zero in any. */
+export function convertAmount(
   amount: number,
-  fromCurrency: string,
-  baseCurrency: string,
-  ratesToUsd: Record<string, number>,
-): number | null {
-  if (fromCurrency === baseCurrency || amount === 0) return amount;
-  const fromRate = usableRate(ratesToUsd, fromCurrency);
-  const baseRate = usableRate(ratesToUsd, baseCurrency);
-  if (fromRate === null || baseRate === null) return null;
-  return (amount * fromRate) / baseRate;
+  from: string,
+  to: string,
+  date: string | null,
+  rates: RateSource,
+): Converted | null {
+  if (from === to || amount === 0) return { value: amount, estimated: false };
+  const a = usableRate(from, date, rates);
+  const b = usableRate(to, date, rates);
+  if (!a || !b) return null;
+  return { value: (amount * a.rateToUsd) / b.rateToUsd, estimated: a.estimated || b.estimated };
 }
 
-function usableRate(ratesToUsd: Record<string, number>, currency: string): number | null {
-  if (currency === "USD") return 1;
-  const rate: number | undefined = ratesToUsd[currency];
-  return rate !== undefined && Number.isFinite(rate) && rate > 0 ? rate : null;
+function usableRate(currency: string, date: string | null, rates: RateSource): Rate | null {
+  if (currency === "USD") return { rateToUsd: 1, estimated: false };
+  const rate = rates.on(currency, date);
+  return rate && Number.isFinite(rate.rateToUsd) && rate.rateToUsd > 0 ? rate : null;
 }
 
 export function initials(name: string) {

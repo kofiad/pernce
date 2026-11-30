@@ -13,6 +13,7 @@ test("covers the app, analytics, exchange rates and hosting", async ({ page }) =
     "pernce.com doesn’t use analytics, and neither does the app",
     "jsDelivr",
     "currency-api.pages.dev",
+    "the set of dates is the same for everyone, never chosen from your transactions",
     "Cloudflare Web Analytics was on for pernce.com until 29 November 2026",
     "Cloudflare hosts pernce.com",
   ]) {

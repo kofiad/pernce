@@ -2,7 +2,7 @@ import { and, asc, eq, or, sql } from "drizzle-orm";
 import { ACCOUNT_TYPES, balanceDeltas } from "@pernce/core";
 import { accounts, transactions, type Account } from "../db/schema";
 import { notifyChange } from "./changes";
-import type { DB } from "./db";
+import { totalChanges, type DB } from "./db";
 import { newId } from "./ids";
 import { checkColor, checkIconOrNull } from "./look";
 import { newRowStamps, stamp } from "./meta";
@@ -24,12 +24,9 @@ export function ledgerTotals(db: DB, accountId?: string): Map<string, number> {
   if (accountId) return computeLedgerTotals(db, accountId);
   // The all-accounts scan reads the whole ledger and a screen asks for it
   // several times per refresh (accounts, net worth, charts), so it's kept
-  // until anything is written. total_changes() counts every row this
-  // connection has changed, inside a transaction too, so a stale total can't
-  // be served. Slow on web, where each query crosses to the SQLite worker.
-  // Drivers return a raw row as an object or as an array of values.
-  const row = db.get<{ n: number } | [number]>(sql`select total_changes() as n`);
-  const changes = Array.isArray(row) ? row[0] : row?.n;
+  // until anything is written. Slow on web, where each query crosses to the
+  // SQLite worker.
+  const changes = totalChanges(db);
   const hit = ledgerCache.get(db);
   if (hit && hit.changes === changes) return hit.totals;
   const totals = computeLedgerTotals(db);

@@ -1,4 +1,4 @@
-import { fromMinor, toBaseCurrency } from "@pernce/core";
+import { convertAmount, fromMinor } from "@pernce/core";
 import { router } from "expo-router";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
@@ -7,7 +7,7 @@ import { MissingRates } from "../../components/MissingRates";
 import { Avatar, Between, Button, Card, Chip, Columns, Empty, GroupLabel, IconButton, ListRow, PageHeader, Screen, T } from "../../components/ui";
 import { listAccounts, type AccountWithBalance } from "../../data/accounts";
 import { updateProfile } from "../../data/profile";
-import { getRatesMap } from "../../data/rates";
+import { getRates } from "../../data/rates";
 import { netWorth } from "../../data/reports";
 import { db } from "../../db/client";
 import { useData } from "../../lib/hooks";
@@ -25,8 +25,8 @@ export default function Accounts() {
   const { c } = useTheme();
   const t = useT();
   const all = useData((d) => listAccounts(d, { includeArchived: true }));
-  const nw = useData(netWorth);
-  const rates = useData(getRatesMap);
+  const nw = useData((d) => netWorth(d));
+  const rates = useData((d) => getRates(d));
   const [currencyOpen, setCurrencyOpen] = useState(false);
   const { wide } = useLayout();
   const active = all.filter((a) => !a.archived);
@@ -37,8 +37,8 @@ export default function Accounts() {
     .filter((g) => g.rows.length > 0);
 
   const approx = (a: AccountWithBalance) => {
-    const value = a.currency === base ? null : toBaseCurrency(fromMinor(a.balance, a.currency), a.currency, base, rates);
-    return value === null ? null : `≈ ${fmtMajor(value, base)}`;
+    const converted = a.currency === base ? null : convertAmount(fromMinor(a.balance, a.currency), a.currency, base, null, rates);
+    return converted && `≈ ${fmtMajor(converted.value, base)}`;
   };
   const row = (a: AccountWithBalance, last: boolean, dim = false) => (
     <ListRow

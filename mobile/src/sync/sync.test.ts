@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import { and, eq, sql } from "drizzle-orm";
-import { DEFAULT_CATEGORIES } from "@pernce/core";
+import { CURRENCIES, DEFAULT_CATEGORIES } from "@pernce/core";
 import * as schema from "../db/schema";
 import { createAccount, getAccountWithBalance, listAccounts, updateAccount } from "../data/accounts";
 import { deleteAllLocalData } from "../data/backup";
@@ -9,7 +9,7 @@ import { budgetsForMonth, setBudget } from "../data/budgets";
 import { listCategories, updateCategory } from "../data/categories";
 import { PAGE_ROWS, type DB } from "../data/db";
 import { getProfile, setupProfile } from "../data/profile";
-import { setRateOverride, getRatesMap } from "../data/rates";
+import { getRates, setRateOverride } from "../data/rates";
 import { createTestDb } from "../data/test-utils";
 import { createTransaction, deleteTransaction, getTransaction, listTransactions, updateTransaction } from "../data/transactions";
 import {
@@ -87,7 +87,7 @@ function snapshot(db: DB) {
     categories: listCategories(db, { includeArchived: true }).map((c) => ({ id: c.id, name: c.name, color: c.color })),
     transactions: listTransactions(db).map(({ updatedAt: _u, ...t }) => t),
     budgets: budgetsForMonth(db, new Date(2026, 9, 1)).map((b) => ({ id: b.id, categoryId: b.categoryId, amount: b.amount })),
-    rates: getRatesMap(db),
+    rates: CURRENCIES.map((c) => [c.code, getRates(db).on(c.code, null)]),
   };
 }
 

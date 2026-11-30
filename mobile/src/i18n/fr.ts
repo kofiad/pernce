@@ -101,6 +101,7 @@ export const fr: Messages = {
   home: {
     totalNetWorth: "Patrimoine net total",
     thisMonth: "ce mois-ci",
+    thisMonthEstimated: "ce mois-ci · estimé",
     noRates: "Pas encore de taux de change. Connectez-vous une fois pour les récupérer, ou saisissez-les dans Réglages.",
     noAccountsBody: "Un compte bancaire, un portefeuille mobile money, des espèces ou des placements, dans n’importe quelle devise.",
     overBy: (amount: string) => `Dépassé de ${amount}`,
@@ -196,6 +197,7 @@ export const fr: Messages = {
     paceBody: (runway: string) => `À ce rythme, votre solde actuel durerait encore ${runway}.`,
     paceShort: (runway: string) => `Solde suffisant pour ${runway}`,
     noSpendingYet: "Aucune dépense sur cette période pour l’instant.",
+    noFuture: "N’inclut pas les transactions datées après aujourd’hui.",
     runwayFivePlus: "plus de 5 ans",
     years: (n: number) => `${n} ${s(n, "an", "ans")}`,
     months: (n: number) => `${n} mois`,
@@ -399,6 +401,10 @@ export const fr: Messages = {
     notIncluded: (codes: string[]) => `Non inclus : ${codes.join(", ")} (pas de taux de change)`,
     setRates: "Définir les taux",
     totalUnavailable: "Total indisponible",
+    estimated: "Certains montants passés utilisent des taux estimés.",
+    weekly: "Les valeurs passées utilisent des taux du marché hebdomadaires.",
+    manualFromToday: (codes: string[]) =>
+      `${codes.join(", ")} : ${s(codes.length, "votre taux manuel s’applique", "vos taux manuels s’appliquent")} à partir d’aujourd’hui, la courbe peut donc faire un saut. Les valeurs passées utilisent les taux du marché.`,
     manualOverride: "Taux manuel",
   },
 
@@ -436,6 +442,8 @@ export const fr: Messages = {
     deleteTitle: `Supprimer cette transaction${NB}?`,
     updateNow: "Les soldes et les budgets se mettent à jour immédiatement.",
     atTodaysRate: (amount: string) => `${amount} au taux du jour`,
+    atRateThen: (amount: string) => `${amount} au taux de l’époque`,
+    atEstimatedRate: (amount: string) => `${amount} à un taux estimé`,
     swapAccounts: "Inverser les comptes",
     whereMoneyWent: "Choisissez où l’argent est allé",
     amountSent: "Montant envoyé",

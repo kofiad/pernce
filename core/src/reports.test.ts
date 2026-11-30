@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { toBaseCurrency } from "./currency";
-import { Flows, budgetProgress, categorySpend, mergeMissing, monthlySeries, netWorthTrend, summarizeNetWorth } from "./reports";
+import { convertAmount, fixedRates, type RateSource } from "./currency";
+import { Flows, budgetProgress, categorySpend, mergeMissing, monthlySeries, summarizeNetWorth } from "./reports";
 
-const rates = { USD: 1, GHS: 0.08, XOF: 0.0016 };
+const rates = fixedRates({ GHS: 0.08, XOF: 0.0016 });
+const none = fixedRates({});
+const date = "2026-09-01";
 
 test("reports: net worth, budgets, category spend", () => {
   const nw = summarizeNetWorth(
@@ -13,13 +15,15 @@ test("reports: net worth, budgets, category spend", () => {
     ],
     "USD",
     rates,
+    null,
   );
   assert.equal(nw.totalBase, 180);
 
   const spend = [
-    { categoryId: "food", currency: "USD", total: 30 },
-    { categoryId: "food", currency: "GHS", total: 250 },
-    { categoryId: "rent", currency: "USD", total: 500 },
+    { date, categoryId: "food", currency: "USD", total: 30 },
+    { date, categoryId: "food", currency: "GHS", total: 250 },
+    { date: "2026-09-02", categoryId: "food", currency: "GHS", total: 0 },
+    { date, categoryId: "rent", currency: "USD", total: 500 },
   ];
   const b = budgetProgress({ categoryId: "food", amount: 40, currency: "USD" }, spend, rates);
   assert.equal(b.spent, 50);
@@ -37,9 +41,9 @@ test("reports: monthly series counts transfer fees as spend and fills empty mont
   const now = new Date(2026, 8, 15);
   const { series, missing } = monthlySeries(
     [
-      { month: "2026-09", type: "income", currency: "USD", total: 100, fees: 0 },
-      { month: "2026-09", type: "transfer", currency: "USD", total: 50, fees: 2 },
-      { month: "2026-07", type: "expense", currency: "GHS", total: 125, fees: 0 },
+      { date: "2026-09-02", type: "income", currency: "USD", total: 100, fees: 0 },
+      { date: "2026-09-30", type: "transfer", currency: "USD", total: 50, fees: 2 },
+      { date: "2026-07-01", type: "expense", currency: "GHS", total: 125, fees: 0 },
     ],
     3,
     "USD",
@@ -54,22 +58,20 @@ test("reports: monthly series counts transfer fees as spend and fills empty mont
       [8, 100, 2],
     ],
   );
-  assert.deepEqual(
-    netWorthTrend(series, 500).map((p) => p.value),
-    [402, 402, 500],
-  );
   assert.deepEqual(missing, []);
 });
 
 test("missing rates: nothing is ever valued 1:1 with USD", () => {
-  assert.equal(toBaseCurrency(1_000_000, "NGN", "USD", { USD: 1 }), null);
-  assert.equal(toBaseCurrency(5, "USD", "NGN", { USD: 1 }), null, "base");
-  assert.equal(toBaseCurrency(5, "NGN", "GHS", {}), null, "both");
-  for (const bad of [0, -1, NaN, Infinity]) assert.equal(toBaseCurrency(5, "NGN", "USD", { NGN: bad }), null, String(bad));
+  assert.equal(convertAmount(1_000_000, "NGN", "USD", null, none), null);
+  assert.equal(convertAmount(5, "USD", "NGN", null, none), null, "base");
+  assert.equal(convertAmount(5, "NGN", "GHS", null, none), null, "both");
+  for (const bad of [0, -1, NaN, Infinity]) {
+    assert.equal(convertAmount(5, "NGN", "USD", null, fixedRates({ NGN: bad })), null, String(bad));
+  }
   // These need no rate.
-  assert.equal(toBaseCurrency(5, "NGN", "NGN", {}), 5);
-  assert.equal(toBaseCurrency(0, "NGN", "GHS", {}), 0);
-  assert.equal(toBaseCurrency(100, "GHS", "USD", { GHS: 0.08 }), 8, "USD is always 1");
+  assert.deepEqual(convertAmount(5, "NGN", "NGN", null, none), { value: 5, estimated: false });
+  assert.deepEqual(convertAmount(0, "NGN", "GHS", null, none), { value: 0, estimated: false });
+  assert.deepEqual(convertAmount(100, "GHS", "USD", null, rates), { value: 8, estimated: false }, "USD is always 1");
 });
 
 test("missing rates: net worth leaves them out, names them once, and is null when nothing converts", () => {
@@ -83,27 +85,28 @@ test("missing rates: net worth leaves them out, names them once, and is null whe
     ],
     "USD",
     rates,
+    null,
   );
   assert.equal(mixed.totalBase, 100);
   assert.deepEqual(mixed.missing, ["KES", "NGN"]);
   assert.deepEqual(mixed.byCurrency.find((b) => b.currency === "NGN"), { currency: "NGN", amount: 1_000_005, amountBase: null });
 
-  const none = summarizeNetWorth([{ currency: "USD", balance: 100 }, { currency: "GHS", balance: 1 }], "NGN", rates);
-  assert.equal(none.totalBase, null);
-  assert.deepEqual(none.missing, ["GHS", "USD"]);
-  const own = summarizeNetWorth([{ currency: "USD", balance: 100 }, { currency: "NGN", balance: 7 }], "NGN", rates);
+  const unknown = summarizeNetWorth([{ currency: "USD", balance: 100 }, { currency: "GHS", balance: 1 }], "NGN", rates, null);
+  assert.equal(unknown.totalBase, null);
+  assert.deepEqual(unknown.missing, ["GHS", "USD"]);
+  const own = summarizeNetWorth([{ currency: "USD", balance: 100 }, { currency: "NGN", balance: 7 }], "NGN", rates, null);
   assert.equal(own.totalBase, 7, "the base currency's own amounts need no rate");
   // An empty account in the base currency doesn't make an unknown total zero.
-  assert.equal(summarizeNetWorth([{ currency: "USD", balance: 0 }, { currency: "NGN", balance: 7 }], "USD", rates).totalBase, null);
-  assert.equal(summarizeNetWorth([], "NGN", {}).totalBase, 0, "no accounts is zero");
-  assert.equal(summarizeNetWorth([{ currency: "USD", balance: 5 }, { currency: "USD", balance: -5 }, { currency: "NGN", balance: 1 }], "USD", rates).totalBase, 0);
+  assert.equal(summarizeNetWorth([{ currency: "USD", balance: 0 }, { currency: "NGN", balance: 7 }], "USD", rates, null).totalBase, null);
+  assert.equal(summarizeNetWorth([], "NGN", none, null).totalBase, 0, "no accounts is zero");
+  assert.equal(summarizeNetWorth([{ currency: "USD", balance: 5 }, { currency: "USD", balance: -5 }, { currency: "NGN", balance: 1 }], "USD", rates, null).totalBase, 0);
 });
 
 test("missing rates: a budget's spending is a minimum, and only 'over' can be told", () => {
   const spend = [
-    { categoryId: "food", currency: "USD", total: 30 },
-    { categoryId: "food", currency: "NGN", total: 9000 },
-    { categoryId: "rent", currency: "KES", total: 1 },
+    { date, categoryId: "food", currency: "USD", total: 30 },
+    { date, categoryId: "food", currency: "NGN", total: 9000 },
+    { date, categoryId: "rent", currency: "KES", total: 1 },
   ];
   const under = budgetProgress({ categoryId: "food", amount: 500, currency: "USD" }, spend, rates);
   assert.deepEqual([under.spent, under.over, under.missing, under.convertedFrom], [30, false, ["NGN"], []]);
@@ -114,9 +117,9 @@ test("missing rates: a budget's spending is a minimum, and only 'over' can be to
 test("missing rates: category, monthly and in/out totals say what they leave out", () => {
   const cs = categorySpend(
     [
-      { categoryId: "food", currency: "USD", total: 30 },
-      { categoryId: "food", currency: "NGN", total: 9000 },
-      { categoryId: "rent", currency: "NGN", total: 1 },
+      { date, categoryId: "food", currency: "USD", total: 30 },
+      { date, categoryId: "food", currency: "NGN", total: 9000 },
+      { date, categoryId: "rent", currency: "NGN", total: 1 },
     ],
     [{ id: "food" }, { id: "rent" }],
     "USD",
@@ -124,7 +127,7 @@ test("missing rates: category, monthly and in/out totals say what they leave out
   );
   assert.deepEqual([cs.entries.map((e) => [e.category?.id, e.amountBase]), cs.missing], [[["food", 30]], ["NGN"]]);
 
-  const month = (m: string, currency: string, type: "income" | "transfer", fees = 0) => ({ month: m, type, currency, total: 10, fees });
+  const month = (m: string, currency: string, type: "income" | "transfer", fees = 0) => ({ date: `${m}-15`, type, currency, total: 10, fees });
   const ms = monthlySeries(
     [month("2026-09", "USD", "income"), month("2026-09", "NGN", "transfer", 4), month("2026-08", "VND", "transfer"), month("2025-01", "KES", "income")],
     2,
@@ -136,7 +139,37 @@ test("missing rates: category, monthly and in/out totals say what they leave out
   assert.deepEqual(ms.missing, ["NGN"], "not a transfer without a fee, nor a month outside the range");
 
   const flows = new Flows("USD", rates);
-  flows.add({ type: "income", currency: "NGN", total: 10, fees: 0 });
-  assert.deepEqual([flows.income.total(), flows.expense.total()], [{ value: null, missing: ["NGN"] }, { value: 0, missing: [] }]);
+  flows.add({ date, type: "income", currency: "NGN", total: 10, fees: 0 });
+  assert.deepEqual([flows.income.total(), flows.expense.total()], [
+    { value: null, missing: ["NGN"], estimated: false },
+    { value: 0, missing: [], estimated: false },
+  ]);
   assert.deepEqual(mergeMissing(["NGN", "KES"], [], ["KES"]), ["KES", "NGN"]);
+});
+
+/** GHS was worth 0.1 USD until September, then 0.05. From August the rate is an estimate. */
+const falling: RateSource = {
+  on: (currency, d) =>
+    currency === "GHS" ? { rateToUsd: d !== null && d < "2026-09-01" ? 0.1 : 0.05, estimated: d !== null && d.startsWith("2026-08") } : null,
+};
+
+test("each amount is converted at its own day's rates before it's added up", () => {
+  const spend = (d: string) => ({ date: d, categoryId: "food", currency: "GHS", total: 100 });
+  const rows = [spend("2026-07-31"), spend("2026-09-01")];
+  assert.equal(budgetProgress({ categoryId: "food", amount: 100, currency: "USD" }, rows, falling).spent, 15);
+  assert.deepEqual(budgetProgress({ categoryId: "food", amount: 100, currency: "USD" }, rows, falling).convertedFrom, ["GHS"], "named once");
+  assert.equal(categorySpend(rows, [{ id: "food" }], "USD", falling).entries[0].amountBase, 15);
+
+  const flow = (d: string) => ({ date: d, type: "expense" as const, currency: "GHS", total: 100, fees: 0 });
+  const ms = monthlySeries([flow("2026-07-31"), flow("2026-09-01")], 3, "USD", falling, new Date(2026, 8, 15));
+  assert.deepEqual([ms.series.map((m) => m.expense), ms.estimated], [[10, 0, 5], false]);
+  assert.equal(monthlySeries([flow("2026-08-02")], 3, "USD", falling, new Date(2026, 8, 15)).estimated, true);
+  assert.equal(monthlySeries([flow("2026-08-02")], 1, "USD", falling, new Date(2026, 8, 15)).estimated, false, "outside the range");
+
+  const worth = (d: string | null) => summarizeNetWorth([{ currency: "GHS", balance: 10_000 }], "USD", falling, d);
+  assert.deepEqual([worth("2026-07-31").totalBase, worth(null).totalBase], [1000, 500]);
+  assert.deepEqual([worth("2026-08-31").estimated, worth(null).estimated], [true, false]);
+  // An estimate on either side makes the result one; not if nothing was converted.
+  assert.equal(convertAmount(5, "USD", "GHS", "2026-08-02", falling)?.estimated, true);
+  assert.equal(convertAmount(0, "USD", "GHS", "2026-08-02", falling)?.estimated, false);
 });
