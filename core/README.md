@@ -14,7 +14,7 @@ type declarations) to GitHub Packages as `@kofiad/pernce-core`:
 @kofiad:registry=https://npm.pkg.github.com
 //npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
 
-pnpm add @pernce/core@npm:@kofiad/pernce-core@2026.10.0
+pnpm add @pernce/core@npm:@kofiad/pernce-core@2026.11.2
 ```
 
 Installing under the `@pernce/core` alias keeps imports identical to the
