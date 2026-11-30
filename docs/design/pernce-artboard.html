@@ -1455,6 +1455,7 @@ const devPh = (html, scale, style, mode = 't-dark') => `<div class="device" styl
 /* heroStage(): M05 dark in front, M09 light peeking behind it, both whole (nothing cropped mid-word) */
 const heroStage = () => `<div class="stage" style="height:680px">${devPh(M.find(m => m.id === 'M09').render(), .6, 'left:56px;top:120px', 't-light')}${devPh(phone(homeBody(), {tab: 'Home'}), .7, 'right:64px;top:36px')}</div>`;
 const storeBadge = os => `<span class="store">${I('phone')}<span><span>Coming soon</span><b>${os}</b></span></span>`;
+const apkNote = (st = '') => `<p class="cap mute" style="${st}">On Android, you can also <span class="link" style="font-size:inherit;text-decoration:underline">download the APK</span>. Android will ask you to allow the install.</p>`;
 const stores = (gap = 12) => `<div class="rs" style="gap:${gap}px;flex-wrap:wrap">${storeBadge('iPhone')}${storeBadge('Android')}</div>`;
 
 const LP = {
@@ -1522,7 +1523,7 @@ const lpPrivacy = ph => `<div class="lp${ph ? ' ph' : ''}">${lpNav(ph).replace(/
 const lpFoot = ph => `<div class="lp-in lp-foot">${lpLogo(24).replace('class="logo"', 'class="logo" style="font-size:16px"')}<span class="cap stone">© 2026 Pernce</span>${ph ? '' : '<span style="margin-left:auto"></span>'}<div class="rs" style="gap:24px;flex-wrap:wrap">${['Open the app', 'Privacy notice', 'GitHub', 'Changelog'].map(t => `<span class="sm mute">${t}</span>`).join('')}</div></div>`;
 
 ss('Landing page', 'S01', 'Landing — desktop', 'web/public-store/ (pernce.com/) · app at pernce.com/app',
-  'pernce.com/ on a 1440 window; content runs 1200 wide, centred (a marketing page, unlike the app\'s left-aligned pages). One primary action everywhere: Open the app (→ /app, offline, no sign-up). GitHub is the secondary. Store badges are outlined, generic phone icon, "Coming soon", no Apple or Google marks until there are listings. The hero shot is two whole phones on an inset stage: M05 (dark) in front, M09 Budgets (light) peeking out behind it; both keep their theme in either page mode, so the page always shows both. Sections: hero → features (S01a) → privacy on an inset band → open source → closing call to action → footer. No pricing, no testimonials, no analytics. The footer links to the privacy notice (S03).',
+  'pernce.com/ on a 1440 window; content runs 1200 wide, centred (a marketing page, unlike the app\'s left-aligned pages). One primary action everywhere: Open the app (→ /app, offline, no sign-up). GitHub is the secondary. Store badges are outlined, generic phone icon, "Coming soon", no Apple or Google marks until there are listings. Under them, a caption links to the APK (the latest GitHub release). The hero shot is two whole phones on an inset stage: M05 (dark) in front, M09 Budgets (light) peeking out behind it; both keep their theme in either page mode, so the page always shows both. Sections: hero → features (S01a) → privacy on an inset band → open source → closing call to action → footer. No pricing, no testimonials, no analytics. The footer links to the privacy notice (S03).',
   () => `<div class="lp">${lpNav()}
   <div class="lp-in lp-hero">
     <div>
@@ -1531,6 +1532,7 @@ ss('Landing page', 'S01', 'Landing — desktop', 'web/public-store/ (pernce.com/
       <p class="b-lg mute" style="max-width:500px;margin-bottom:40px">${LP.sub}</p>
       <div class="rs" style="gap:12px;margin-bottom:24px">${btn('Open the app', 'p', '', 'auto')}${btn('View on GitHub', 'o', 'code', 'auto')}</div>
       ${stores()}
+      ${apkNote('margin-top:16px')}
       <p class="cap stone" style="margin-top:20px">Runs in your browser today. No sign-up.</p>
     </div>
     ${heroStage()}
@@ -1544,7 +1546,7 @@ ss('Landing page', 'S01', 'Landing — desktop', 'web/public-store/ (pernce.com/
     <div><h2 class="d-lg" style="margin-bottom:16px">Open source, top to bottom.</h2><p class="b-lg mute" style="margin-bottom:32px;max-width:520px">The apps, the server and the money logic are all on GitHub under Apache 2.0. Read how your numbers are worked out, run it yourself, or open an issue.</p><div class="rs" style="gap:12px">${btn('View on GitHub', 'o', 'code', 'auto')}${btn('Read the changelog', 'txt', '', 'auto')}</div></div>
     ${repoCard()}
   </div></div>
-  <div class="lp-in lp-sec" style="text-align:center"><div class="col" style="align-items:center;gap:24px"><h2 class="d-lg">Every currency. One ledger.</h2><p class="b-lg mute">Free. Runs in your browser, no sign-up.</p>${btn('Open the app', 'p', '', 'auto')}${stores()}</div></div>
+  <div class="lp-in lp-sec" style="text-align:center"><div class="col" style="align-items:center;gap:24px"><h2 class="d-lg">Every currency. One ledger.</h2><p class="b-lg mute">Free. Runs in your browser, no sign-up.</p>${btn('Open the app', 'p', '', 'auto')}${stores()}${apkNote()}</div></div>
   ${lpFoot()}</div>`);
 
 ss('Landing page', 'S01a', 'Landing — features, Budgets tab', 'web/public-store/ (pernce.com/) · app at pernce.com/app',
@@ -1560,6 +1562,7 @@ ss('Landing page', 'S02', 'Landing — phone', 'web/public-store/ (pernce.com/) 
     <p class="b mute" style="margin-bottom:28px">${LP.sub}</p>
     <div class="col" style="gap:12px;margin-bottom:20px">${btn('Open the app')}${btn('View on GitHub', 'o', 'code')}</div>
     ${stores(8).replace(/class="store"/g, 'class="store" style="flex:1;padding:0 12px"')}
+    ${apkNote('margin-top:16px')}
     <div class="stage" style="height:460px">${devPh(phone(homeBody(), {tab: 'Home'}), .7, 'left:50%;top:40px;transform:translateX(-50%)')}</div>
   </div>
   ${featSec('Accounts', 0, true)}
@@ -1568,7 +1571,7 @@ ss('Landing page', 'S02', 'Landing — phone', 'web/public-store/ (pernce.com/) 
     <div class="col" style="gap:24px">${LP.priv.map(p => pt(p, true)).join('')}</div>
   </div></div>
   <div class="lp-in lp-sec"><h2 class="h-lg" style="margin-bottom:12px">Open source, top to bottom.</h2><p class="b mute" style="margin-bottom:24px">The apps, the server and the money logic are all on GitHub under Apache 2.0.</p>${repoCard().replace('card repo p32', 'card repo')}<div style="margin-top:16px">${btn('View on GitHub', 'o', 'code')}</div></div>
-  <div class="lp-in lp-sec" style="text-align:center"><div class="col" style="align-items:center;gap:20px"><h2 class="h-lg">Every currency.<br>One ledger.</h2><p class="b mute">Free. Runs in your browser, no sign-up.</p>${btn('Open the app')}</div></div>
+  <div class="lp-in lp-sec" style="text-align:center"><div class="col" style="align-items:center;gap:20px"><h2 class="h-lg">Every currency.<br>One ledger.</h2><p class="b mute">Free. Runs in your browser, no sign-up.</p>${btn('Open the app')}${apkNote()}</div></div>
   ${lpFoot(true)}</div>`);
 
 ss('Landing page', 'S03', 'Privacy notice — desktop', 'web/public-store/privacy.html (pernce.com/privacy)',

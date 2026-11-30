@@ -33,6 +33,8 @@ release pages are not public.
 
 ### Changed
 
+- pernce.com links to the Android APK (the latest GitHub release), and says
+  that Android will ask to allow the install. Its app screenshots are new.
 - `docs/roadmap.md` says what's frozen: paid sync, sync v2, the public API
   Worker and store releases. Fixes continue, and so does sync in the
   personal build. The other docs are brought up to date.

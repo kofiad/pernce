@@ -23,7 +23,8 @@ pernce.com) are made by a script in the repo:
 `pnpm --filter @pernce/web build:store-app`, then
 `pnpm --filter @pernce/web site:screenshots` (`web/scripts/site-screenshots.mjs`).
 It serves the store build at `/app` with `wrangler dev`, imports the demo
-backup through Your data, fixes "today" to 2026-11-20, captures at 390x844
+backup through Your data, serves the backup's own exchange rates for every
+date, fixes "today" to 2026-11-20, captures at 390x844
 and scale 2, and quantises to 8-bit PNG (about 40 KB each).
 
 ## Regenerating

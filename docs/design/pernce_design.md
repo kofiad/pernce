@@ -676,7 +676,8 @@ Native phones always use the phone layout. The breakpoints below apply only to t
 - One primary action everywhere: "Open the app" (`btn` primary). "View on GitHub" is the outline secondary. No pricing, testimonials, sign-up forms or analytics.
 - The footer links to the privacy notice.
 - The privacy notice is its own page, `pernce.com/privacy` (S03 desktop, S04 phone): the same nav without the section links, the same footer, and a 720 wide text column at the start of the content. The title is `d-lg` (`h-lg` under 768). Each part is an `h-sm` title over 16px text in `--mute`, 40px apart (32 under 768). No scripts and no analytics. It must match what the site and the app really send; change it whenever that changes.
-- Store badges are outlined pills with a generic phone icon and "Coming soon". No Apple or Google marks until there are store listings.
+- Store badges are outlined pills with a generic phone icon and "Coming soon". No Apple or Google marks until there are store listings. They're never links.
+- The APK isn't a store listing, so it isn't a badge: a caption in `--mute`, under the badges in the hero (above "Runs in your browser today") and under the closing call to action, reads "On Android, you can also download the APK. Android will ask you to allow the install." Its link (`--link`, underlined, with a 44px target) goes to the latest GitHub release, so it never names a version.
 - The logo is the brand mark (`icons/pernce-favicon.svg`), as everywhere else.
 - The landing page has its own frames: S01 (desktop), S01a (features in another state) and S02 (phone). The privacy notice has S03 (desktop) and S04 (phone).
 - The hero shot is two whole phones in device bezels on an `--inset` stage: M05 in dark in front, with M09 in light peeking out behind it. Each phone keeps its theme in either page mode, so the page always shows both. Don't crop text mid-word at the stage edges.

@@ -42,6 +42,17 @@ test("store badges are not links", async ({ page }) => {
   await expect(badges.first()).toContainText("Coming soon");
 });
 
+test("the APK links to the latest release, with what Android will ask", async ({ page }) => {
+  await page.goto("/");
+  const links = page.getByRole("link", { name: "download the APK" });
+  await expect(links).toHaveCount(2);
+  for (const link of await links.all()) {
+    // Whatever the latest version is, so the page never points at an old one.
+    await expect(link).toHaveAttribute("href", "https://github.com/kofiad/pernce/releases/latest");
+    await expect(link.locator("..")).toHaveText("On Android, you can also download the APK. Android will ask you to allow the install.");
+  }
+});
+
 test("no mention of Claude Code, no analytics", async ({ page }) => {
   await page.goto("/");
   const html = (await page.content()).toLowerCase();

@@ -126,6 +126,10 @@ progress.prog::-moz-progress-bar{background:var(--c);border-radius:var(--r-full)
 .store b{display:block;font-size:14px;font-weight:600;color:var(--mute);line-height:1.2}
 .store>span>span{display:block;font-size:11px;line-height:1.2;text-transform:uppercase;letter-spacing:.4px}
 .hero-note{margin-top:20px}
+/* a 44px target that takes up no more room than the text */
+.apk .link{display:inline-block;padding:13px 0;margin:-13px 0;font-size:inherit;line-height:18px;text-decoration:underline}
+.hero-copy .apk{margin-top:16px}
+.closing p.apk{font-size:13px}
 /* the product shot: two whole phones in bezels on an inset stage */
 .stage{position:relative;background:var(--inset);border-radius:var(--r-xl);height:680px;overflow:hidden}
 .device{position:absolute;background:#161b1a;border-radius:48px;padding:9px;line-height:0}
