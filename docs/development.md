@@ -94,19 +94,25 @@ It also overrides the Expo CLI's `zod` to `^4.6.6`: the CLI asks for
 the few schemas it builds (dev-tools plugins) work unchanged on zod 4.
 Drop the override once `@expo/cli` depends on a fixed zod.
 
-`pnpm audit` in `mobile/` still reports `node-forge` (via the Expo CLI's
-`@expo/code-signing-certificates`). That's accepted: it runs only in the
-build tooling, never in the app, and has no fixed release yet
-(`node-forge@1.4.0` is the latest). Revisit when it does.
+Three more overrides there keep the `mobile/` audit (which CI runs) clean.
+All three packages are build and lint tooling, never in the app:
 
-The root `pnpm audit` (the one CI runs) is clean through one setting in the
+- `node-forge` `^1.4.4` (via `@expo/code-signing-certificates`).
+- `glob@13` to `^14.0.2` and `minimatch@10` to `^11.0.1` (via the Expo CLI,
+  its config plugins and `@expo/fingerprint`). These are major upgrades, so
+  after changing them or Expo, check `expo export` for both platforms and
+  `expo prebuild` for both variants. The selectors leave ESLint's
+  `minimatch` 3 alone.
+
+Drop each once Expo depends on a fixed version.
+
+The root `pnpm audit` (CI runs it too) is clean through one setting in the
 root `pnpm-workspace.yaml`: `picomatch` (GHSA-fc5q-39xc-vjpf, high,
 `<=4.0.7`, via `tinyglobby` in `tsup`, ESLint, wrangler and the TypeScript
 tooling) is accepted under `auditConfig.ignoreGhsas`: it runs only in build,
 lint and test tooling on our own source, never in the server or the app
-bundle, and no patched release exists yet. Revisit when one does
-(`mobile/` isn't audited in CI; its `pnpm audit` has the same picomatch plus
-the `node-forge` entries above). No other overrides or ignores are needed:
+bundle, and no patched release exists yet. Revisit when one does. No other
+overrides or ignores are needed there:
 the audit is otherwise clean.
 
 `pnpm dlx expo-doctor` (in `mobile/`) skips the React Native Directory check

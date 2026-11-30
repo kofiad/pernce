@@ -64,7 +64,7 @@ pnpm expo run:ios|android # dev build (Expo Go won't work: native quick-actions 
 
 CI (`.github/workflows/ci.yml`) runs: `pnpm audit`, `pnpm test`, lint, web
 typecheck, web `build`, web tests, `db:verify`, `db:verify:d1`, `build:worker`,
-`core:build`, then mobile typecheck/lint/test and the personal web export, and a
+`core:build`, then mobile audit/typecheck/lint/test and the personal web export, and a
 `site` job (build:store-app, the app Worker dry run, `test:site`).
 
 ## Architecture

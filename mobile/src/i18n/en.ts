@@ -281,6 +281,9 @@ export const en = {
     importJson: "Import JSON backup",
     importCsv: "Import CSV",
     privacy: "Files are created on this phone and shared only where you send them.",
+    lastExport: (date: string) => `Last export started ${date}`,
+    browserStorage:
+      "Browsers can delete site data, so export a backup regularly and keep the file somewhere else. On iPhone or iPad, also add Pernce to your Home Screen. That doesn’t replace a backup.",
   },
 
   onboarding: {
@@ -292,7 +295,8 @@ export const en = {
     notNow: "Not now",
     headline: "Every account.\nEvery currency.",
     intro: "Pernce keeps your money on this phone. No account, no network needed.",
-    introWeb: "Pernce keeps your money in this browser. No account, no network needed.",
+    introWeb:
+      "Pernce keeps your money in this browser. No account, no network needed. Browsers can delete site data, so export a backup regularly.",
     nameOptional: "Your name (optional)",
     namePlaceholder: "Ama",
     baseCurrency: "Base currency",
@@ -325,6 +329,8 @@ export const en = {
     notSaving: "Changes aren’t being saved",
     notSavingBody:
       "This browser isn’t saving Pernce’s data. Its storage may be full. Keep this tab open, or you’ll lose your latest changes. Pernce keeps trying.",
+    backupDue: "Back up your data",
+    backupDueBody: "Your data is only on this device. Export a backup and keep the file somewhere else.",
   },
 
   errorScreen: {

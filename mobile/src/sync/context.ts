@@ -18,7 +18,7 @@ export type SyncContext = {
   secrets: SecretStore;
   /** Shown in the server's session list. */
   deviceName?: string;
-  /** Tests only: stands in for the set of currencies this build accepts
-   * (default: core's CURRENCIES), to simulate an app update. */
-  currencySignature?: string;
+  /** Tests only: stands in for what this build can read (engine.ts,
+   * COMPATIBILITY_SIGNATURE), to simulate an app update. */
+  compatibilitySignature?: string;
 };

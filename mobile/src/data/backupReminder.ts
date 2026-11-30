@@ -1,0 +1,66 @@
+import { count, eq, min } from "drizzle-orm";
+import { transactions } from "../db/schema";
+import { getSyncStatus } from "../sync/state";
+import type { DB } from "./db";
+import { getMeta, setMeta } from "./meta";
+
+/** When to suggest a backup (pernce_design.md, notification-panel): the data
+ * is only on this device, there is enough of it to miss, and it has changed
+ * since it was last exported. Kept in the device-local `meta` table. */
+
+const K = { exportedAt: "backup_exported_at", exportedHlc: "backup_exported_hlc", snoozedAt: "backup_snoozed_at" } as const;
+
+const DAY_MS = 86_400_000;
+export const BACKUP_REMINDER_DAYS = 30;
+export const BACKUP_SNOOZE_DAYS = 7;
+export const BACKUP_MIN_TRANSACTIONS = 10;
+
+/** Marks the data as it is now. Take it before the file is made: a change
+ * made while the share sheet is open isn't in the file. */
+export function dataVersion(db: DB): string | null {
+  return getMeta(db, "hlc_last");
+}
+
+/** An export was started. Whether the file was kept can't be known. */
+export function recordExportStarted(db: DB, version: string | null, now: Date = new Date()) {
+  db.transaction((tx) => {
+    setMeta(tx, K.exportedAt, now.toISOString());
+    setMeta(tx, K.exportedHlc, version);
+    setMeta(tx, K.snoozedAt, null);
+  });
+}
+
+/** ISO time, or null if none was ever started here. */
+export function lastExportStarted(db: DB): string | null {
+  return getMeta(db, K.exportedAt);
+}
+
+export function snoozeBackupReminder(db: DB, now: Date = new Date()) {
+  setMeta(db, K.snoozedAt, now.toISOString());
+}
+
+/** Whole or part days since `iso`. Null if it's missing, unreadable or in
+ * the future (the clock was changed), which then counts for nothing. */
+function daysSince(iso: string | null, now: Date): number | null {
+  const days = iso === null ? NaN : (now.getTime() - new Date(iso).getTime()) / DAY_MS;
+  return days >= 0 ? days : null;
+}
+
+export function backupDue(db: DB, now: Date = new Date()): boolean {
+  if (getSyncStatus(db).state === "on") return false;
+  const snoozed = daysSince(getMeta(db, K.snoozedAt), now);
+  if (snoozed !== null && snoozed < BACKUP_SNOOZE_DAYS) return false;
+
+  const exportedAt = lastExportStarted(db);
+  if (exportedAt !== null && getMeta(db, K.exportedHlc) === dataVersion(db)) return false;
+
+  const live = db
+    .select({ n: count(), first: min(transactions.createdAt) })
+    .from(transactions)
+    .where(eq(transactions.deleted, false))
+    .get();
+  if (!live || live.n < BACKUP_MIN_TRANSACTIONS) return false;
+  // An export dated in the future says nothing, so it's as if it never was.
+  const since = daysSince(exportedAt, now) ?? daysSince(live.first, now);
+  return since !== null && since >= BACKUP_REMINDER_DAYS;
+}

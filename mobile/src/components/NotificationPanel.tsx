@@ -1,12 +1,15 @@
 import { usePathname } from "expo-router";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Platform, StyleSheet, View } from "react-native";
+import { snoozeBackupReminder } from "../data/backupReminder";
+import { notifyChange } from "../data/changes";
+import { db } from "../db/client";
 import { translateError } from "../i18n";
 import { showAlert } from "../lib/alert";
 import { shareBackup } from "../lib/backupFile";
 import { useT } from "../lib/i18n";
 import { RAIL_WIDTH, SIDE_WIDTH, useLayout } from "../lib/layout";
-import { setNotificationPanel, useNotificationPanel, useNotifications } from "../lib/notifications";
+import { setNotificationPanel, useNotificationPanel, useNotifications, useNotSaving, type AppNotification } from "../lib/notifications";
 import { radius, useTheme } from "../lib/theme";
 import { ChoiceSheet, SheetSurface } from "./inputs";
 import { BELL_ID } from "./NotificationBell";
@@ -51,7 +54,9 @@ function useAutoOpen(problem: boolean) {
   }, [problem, onForm]);
 }
 
-function NotSaving() {
+/** One inset card (M05d, M05f): both kinds offer a backup. */
+function Notification({ kind }: AppNotification) {
+  const reminder = kind === "backup_due";
   const { c } = useTheme();
   const t = useT();
   const [exporting, setExporting] = useState(false);
@@ -69,16 +74,29 @@ function NotSaving() {
     <Card inset style={s.item}>
       <View style={s.itemRow}>
         <View style={[s.itemPlate, { backgroundColor: c.card }]}>
-          <IconButton icon="alert" size="sm" variant="ghost" iconColor={c.warning} label="" />
+          <IconButton icon={reminder ? "file" : "alert"} size="sm" variant="ghost" iconColor={c.warning} label="" />
         </View>
         <View style={{ flex: 1, gap: 4 }}>
-          <T variant="label">{t.notifications.notSaving}</T>
+          <T variant="label">{reminder ? t.notifications.backupDue : t.notifications.notSaving}</T>
           <T variant="caption" color={c.mute}>
-            {t.notifications.notSavingBody}
+            {reminder ? t.notifications.backupDueBody : t.notifications.notSavingBody}
           </T>
         </View>
       </View>
-      <Button label={t.data.exportBackup} icon="upload" small loading={exporting} onPress={exportNow} />
+      <View style={s.actions}>
+        <Button label={t.data.exportBackup} icon="upload" small loading={exporting} onPress={exportNow} />
+        {reminder ? (
+          <Button
+            label={t.onboarding.notNow}
+            variant="text"
+            small
+            onPress={() => {
+              snoozeBackupReminder(db);
+              notifyChange();
+            }}
+          />
+        ) : null}
+      </View>
     </Card>
   );
 }
@@ -87,7 +105,7 @@ function Contents() {
   const { c } = useTheme();
   const t = useT();
   const items = useNotifications();
-  if (items.length > 0) return items.map((n) => <NotSaving key={n.kind} />);
+  if (items.length > 0) return items.map((n) => <Notification key={n.kind} kind={n.kind} />);
   return (
     <View style={s.empty}>
       <IconButton icon="bell" label="" />
@@ -112,7 +130,7 @@ export function NotificationPanel() {
   const t = useT();
   const { nav, wide } = useLayout();
   const state = useNotificationPanel();
-  const problem = useNotifications().length > 0;
+  const problem = useNotSaving();
   useAutoOpen(problem);
 
   const popover = useRef<ComponentRef<typeof View>>(null);
@@ -190,6 +208,7 @@ const s = StyleSheet.create({
   popover: { position: "absolute", bottom: 24, width: 360, zIndex: 10, borderWidth: 1, borderRadius: radius.lg, padding: 20 },
   item: { padding: 16, gap: 16 },
   itemRow: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
   itemPlate: { borderRadius: radius.full },
   empty: { alignItems: "center", gap: 8, paddingTop: 24, paddingHorizontal: 16, paddingBottom: 16 },
   // Read out when it changes, never seen.

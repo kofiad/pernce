@@ -145,6 +145,27 @@ export const rateOverrides = sqliteTable(
   (t) => [uniqueIndex("rate_overrides_currency_idx").on(t.currency).where(sql`deleted = 0`)],
 );
 
+/** Pulled records this device couldn't apply (they didn't decrypt, or broke
+ * a rule here), kept to try again: the pull cursor is already past them
+ * (src/sync/quarantine.ts). Device-local; never synced or backed up. */
+export const syncQuarantine = sqliteTable("sync_quarantine", {
+  /** The record's id. Only its newest rejected write is kept. */
+  id: text("id").primaryKey(),
+  collection: text("collection").notNull(),
+  hlc: text("hlc").notNull(),
+  keyVersion: integer("key_version").notNull(),
+  /** Still encrypted, as pulled. */
+  ciphertext: text("ciphertext"),
+  reason: text("reason").notNull(),
+});
+
+/** Rows too large to push, which the push mark is already past
+ * (src/sync/outbox.ts). Device-local; never synced or backed up. */
+export const syncOversized = sqliteTable("sync_oversized", {
+  id: text("id").primaryKey(),
+  collection: text("collection").notNull(),
+});
+
 /** Device-local key/value settings that never sync: this device's HLC node
  * id and last timestamp, app lock preference, onboarding state. */
 export const meta = sqliteTable("meta", {

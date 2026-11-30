@@ -17,6 +17,8 @@ import {
   meta,
   profile,
   rateOverrides,
+  syncOversized,
+  syncQuarantine,
   transactions,
   type Account,
   type Category,
@@ -650,7 +652,18 @@ export function importTransactionsCsv(db: DB, text: string): ImportReport {
  * settings, so the app starts over at onboarding. */
 export function deleteAllLocalData(db: DB) {
   db.transaction((tx) => {
-    for (const table of [transactions, budgets, accounts, categories, rateOverrides, fxRates, profile, meta]) {
+    for (const table of [
+      transactions,
+      budgets,
+      accounts,
+      categories,
+      rateOverrides,
+      fxRates,
+      profile,
+      syncQuarantine,
+      syncOversized,
+      meta,
+    ]) {
       tx.delete(table).run();
     }
   });

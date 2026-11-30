@@ -1,5 +1,7 @@
 import type { DB } from "../data/db";
 import { getMeta, setMeta } from "../data/meta";
+import { syncOversized } from "../db/schema";
+import { clearQuarantine, countQuarantined } from "./quarantine";
 
 /** Sync bookkeeping in the device-local `meta` table, so screens can read
  * it synchronously with useData. Secrets (tokens, keys) are never stored
@@ -15,10 +17,13 @@ const K = {
   pushAll: "sync_push_all",
   lastSyncAt: "sync_last_at",
   lastError: "sync_last_error",
-  rejected: "sync_rejected",
+  /** Before the quarantine: a running count. Only ever cleared now. */
+  oldRejected: "sync_rejected",
   failingSince: "sync_failing_since",
   failures: "sync_failures",
-  currencies: "sync_currencies",
+  /** The compatibility signature; named for what it first held. */
+  compatibility: "sync_currencies",
+  oversizedScan: "sync_oversized_scan",
 } as const;
 
 /**
@@ -39,7 +44,7 @@ export type SyncStatus = {
   server: string | null;
   lastSyncAt: string | null;
   lastError: string | null;
-  /** Pulled changes that failed validation and were skipped. */
+  /** Pulled changes that can't be applied here yet (quarantine.ts). */
   rejected: number;
   /** When the current run of failed syncs began, and how many failed in a
    * row; null and 0 after a sync that worked. */
@@ -56,7 +61,7 @@ export function getSyncStatus(db: DB): SyncStatus {
     server: getMeta(db, K.server),
     lastSyncAt: getMeta(db, K.lastSyncAt),
     lastError: getMeta(db, K.lastError),
-    rejected: Number(getMeta(db, K.rejected) ?? 0),
+    rejected: countQuarantined(db),
     failingSince: getMeta(db, K.failingSince),
     failures: Number(getMeta(db, K.failures) ?? 0),
   };
@@ -70,28 +75,41 @@ export function getSyncUser(db: DB): SyncUser | null {
   return getSyncStatus(db).user;
 }
 
+/** Pulls everything again from the start. The quarantine goes with the
+ * cursor: whatever is still on the server comes back. */
+function restartPull(db: DB) {
+  setMeta(db, K.cursor, null);
+  setMeta(db, K.oldRejected, null);
+  clearQuarantine(db);
+}
+
 /** Signing in as `user`. A different account than last time starts from
  * an empty cursor. Either way every local row is offered to the server
  * once, so data made while offline (or under another account) is
  * uploaded; the server ignores what it already has. */
 export function beginSession(db: DB, user: SyncUser, keyVersion: number) {
-  const previous = getSyncUser(db);
-  if (previous?.id !== user.id) {
-    setMeta(db, K.cursor, null);
-    setMeta(db, K.rejected, null);
-  }
-  setMeta(db, K.user, JSON.stringify(user));
-  setMeta(db, K.keyVersion, String(keyVersion));
-  setMeta(db, K.pushAll, "1");
-  setMeta(db, K.lastError, null);
-  setMeta(db, K.failingSince, null);
-  setMeta(db, K.failures, null);
+  db.transaction((tx) => {
+    if (getSyncUser(tx)?.id !== user.id) {
+      restartPull(tx);
+      tx.delete(syncOversized).run();
+    }
+    setMeta(tx, K.user, JSON.stringify(user));
+    setMeta(tx, K.keyVersion, String(keyVersion));
+    setMeta(tx, K.pushAll, "1");
+    setMeta(tx, K.lastError, null);
+    setMeta(tx, K.failingSince, null);
+    setMeta(tx, K.failures, null);
+  });
 }
 
 /** Signed out on purpose: forget everything about the account. Local data
  * stays. */
 export function clearSyncState(db: DB) {
-  for (const key of Object.values(K)) setMeta(db, key, null);
+  db.transaction((tx) => {
+    for (const key of Object.values(K)) setMeta(tx, key, null);
+    clearQuarantine(tx);
+    tx.delete(syncOversized).run();
+  });
 }
 
 /** The sync server's origin, chosen on the sign-in screen. */
@@ -109,22 +127,37 @@ export function getKeyVersion(db: DB): number {
 
 /** A new data key: everything is pulled again and re-pushed under it. */
 export function setKeyVersion(db: DB, keyVersion: number, { resync }: { resync: boolean }) {
-  setMeta(db, K.keyVersion, String(keyVersion));
-  if (resync) {
-    setMeta(db, K.cursor, null);
-    setMeta(db, K.pushAll, "1");
-  }
+  db.transaction((tx) => {
+    setMeta(tx, K.keyVersion, String(keyVersion));
+    if (resync) {
+      restartPull(tx);
+      setMeta(tx, K.pushAll, "1");
+    }
+  });
 }
 
-/** Records in a currency this build didn't know were skipped, and the
- * cursor moved past them. When the supported set changes (an app update),
- * pull everything again so they are applied; what is already held is
- * ignored. `signature` identifies the set. */
-export function repullIfCurrenciesChanged(db: DB, signature: string) {
-  if (getMeta(db, K.currencies) === signature) return;
-  setMeta(db, K.currencies, signature);
-  setMeta(db, K.cursor, null);
-  setMeta(db, K.rejected, null);
+/** What this build can read depends on its currencies and its sync rules.
+ * When either changes (an app update), pull everything again, so records an
+ * older build rejected are applied; what is already held is ignored.
+ * `signature` identifies both. One transaction: if the new signature were
+ * saved without the cursor's reset, a crash would skip the pull for good. */
+export function repullIfCompatibilityChanged(db: DB, signature: string) {
+  if (getMeta(db, K.compatibility) === signature) return;
+  db.transaction((tx) => {
+    restartPull(tx);
+    setMeta(tx, K.compatibility, signature);
+  });
+}
+
+/** Builds before `sync_oversized` forgot the rows that were too large to
+ * push. Offers every row to the server once more, which finds them; the
+ * server ignores what it already has. */
+export function rescanForOversized(db: DB) {
+  if (getMeta(db, K.oversizedScan) !== null) return;
+  db.transaction((tx) => {
+    setMeta(tx, K.pushAll, "1");
+    setMeta(tx, K.oversizedScan, "1");
+  });
 }
 
 export function getCursor(db: DB): number {
@@ -145,7 +178,7 @@ export function setPushMark(db: DB, hlc: string | null) {
   setMeta(db, K.pushAll, null);
 }
 
-export function recordSyncResult(db: DB, result: { error: string | null; rejected?: number; at?: string }) {
+export function recordSyncResult(db: DB, result: { error: string | null; at?: string }) {
   const at = result.at ?? new Date().toISOString();
   if (result.error === null) {
     setMeta(db, K.lastSyncAt, at);
@@ -157,7 +190,6 @@ export function recordSyncResult(db: DB, result: { error: string | null; rejecte
     setMeta(db, K.failures, String(failures + 1));
   }
   setMeta(db, K.lastError, result.error);
-  if (result.rejected) setMeta(db, K.rejected, String(getSyncStatus(db).rejected + result.rejected));
 }
 
 /** Syncs failing for longer than this get a banner on Home. */

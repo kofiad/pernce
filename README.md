@@ -27,6 +27,10 @@ runs entirely in your browser, your data stays in that browser, and you can
 export a backup at any time. It also installs as an app from the browser
 (on iPhone: Share, then Add to Home Screen).
 
+**Keep backups.** Browsers can delete a site's data, so export one regularly
+(Settings → Your data) and keep the file somewhere else. On iPhone and iPad,
+use the Home Screen app, but don't count on it instead of a backup.
+
 **Android:** download the signed APK (`pernce-<version>-android.apk`) from
 the [latest release](https://github.com/kofiad/pernce/releases/latest) and
 open it on your phone. Android asks you to allow installs from your browser

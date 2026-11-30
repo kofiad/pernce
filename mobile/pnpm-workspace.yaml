@@ -11,3 +11,6 @@ overrides:
   expo-quick-actions>@expo/image-utils: ^0.12.5
   xcode>uuid: ^11.1.1
   "@expo/cli>zod": ^4.6.6
+  node-forge: ^1.4.4
+  glob@13: ^14.0.2
+  minimatch@10: ^11.0.1

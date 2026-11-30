@@ -40,9 +40,9 @@ const ORDER = new Map(COLLECTIONS.map((d, i) => [d.collection, i]));
 
 /** Last-write-wins merge of a page of pulled records, then settles
  * collisions. One SQLite transaction, so a crash can't leave half a page
- * applied; `afterApply` runs inside it (the engine stores the pull cursor
- * there). Returns the records that failed validation and were skipped. */
-export function applyIncoming(db: DB, records: IncomingRecord[], afterApply?: (tx: DB) => void): Rejected[] {
+ * applied; `afterApply` runs inside it, with the records that were rejected
+ * (the engine stores those and the pull cursor there). Returns the records that failed validation and were skipped. */
+export function applyIncoming(db: DB, records: IncomingRecord[], afterApply?: (tx: DB, rejected: Rejected[]) => void): Rejected[] {
   const sorted = [...records].sort((a, b) => (ORDER.get(a.collection) ?? 99) - (ORDER.get(b.collection) ?? 99));
   return db.transaction((tx) => {
     const rejected: Rejected[] = [];
@@ -53,7 +53,7 @@ export function applyIncoming(db: DB, records: IncomingRecord[], afterApply?: (t
       if (reason) rejected.push({ id: r.id, collection: r.collection, reason });
     }
     settleCollisions(tx);
-    afterApply?.(tx);
+    afterApply?.(tx, rejected);
     return rejected;
   });
 }

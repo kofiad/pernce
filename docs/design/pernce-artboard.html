@@ -685,7 +685,7 @@ const ms = (sec, id, name, src, notes, render) => M.push({sec, id, name, src, no
 
 /* ---- Onboarding & security ---- */
 ms('Onboarding & security', 'M01', 'Onboarding — welcome', 'mobile/src/app/onboarding.tsx',
-  'First run. Offline is the default path; sync is opt-in. Base currency drives every converted total.',
+  'First run. Offline is the default path; sync is opt-in. Base currency drives every converted total. On the web the intro adds: "Browsers can delete site data, so export a backup regularly."',
   () => phone(`
   <div style="margin-top:24px">${mark(48)}</div>
   <h1 class="d-lg" style="margin:32px 0 12px;line-height:1.05">Every account.<br>Every currency.</h1>
@@ -746,6 +746,7 @@ ms('Onboarding & security', 'M04', 'Delete local data — confirm', 'mobile/src/
 const syncBanner = (title, body, action) => `<div class="card rs" style="padding:16px;gap:12px;margin-bottom:24px" role="button"><span class="ib sm" style="color:var(--warning)">${I('alert', 's')}</span><div class="grow"><div class="smb">${title}</div><div class="cap mute">${body}</div></div>${btn(action, 'p', '', 'sm" style="width:auto')}</div>`;
 // notification-panel
 const notSaved = `<div class="card inset" style="padding:16px"><div class="rs" style="gap:12px;align-items:flex-start"><span class="ib sm" style="background:var(--card);color:var(--warning)">${I('alert', 's')}</span><div class="grow"><div class="smb">Changes aren’t being saved</div><div class="cap mute" style="margin-top:4px">This browser isn’t saving Pernce’s data. Its storage may be full. Keep this tab open, or you’ll lose your latest changes. Pernce keeps trying.</div></div></div><div style="margin-top:16px">${btn('Export backup', 'p', 'upl', 'sm')}</div></div>`;
+const backupDue = `<div class="card inset" style="padding:16px"><div class="rs" style="gap:12px;align-items:flex-start"><span class="ib sm" style="background:var(--card);color:var(--warning)">${I('file', 's')}</span><div class="grow"><div class="smb">Back up your data</div><div class="cap mute" style="margin-top:4px">Your data is only on this device. Export a backup and keep the file somewhere else.</div></div></div><div class="rs" style="margin-top:16px;gap:8px">${btn('Export backup', 'p', 'upl', 'sm')}${btn('Not now', 'txt', '', 'sm')}</div></div>`;
 const noNotes = `<div class="col" style="align-items:center;text-align:center;gap:8px;padding:24px 16px 16px"><span class="ib">${I('bell')}</span><div class="smb" style="margin-top:8px">No notifications</div><div class="cap mute">Anything that needs your attention shows here.</div></div>`;
 const notePanel = body => `<div class="ph-sheet"><div class="sheetp"><div class="grab"></div><div class="row" style="padding:12px 0 16px"><span class="h-md">Notifications</span><span class="ib sm" aria-label="Close">${I('x', 's')}</span></div>${body}</div></div>`;
 const homeBody = (banner = '', bellHtml = bell(false)) => `
@@ -782,6 +783,9 @@ ms('Tabs', 'M05d', 'Notifications — not saving (web)', 'mobile/src/components/
 ms('Tabs', 'M05e', 'Notifications — empty', 'mobile/src/components/NotificationPanel.tsx',
   'The panel with nothing to show. The bell has no dot.',
   () => phone(homeBody('', bell(false)), {tab: 'Home', overlay: notePanel(noNotes)}));
+ms('Tabs', 'M05f', 'Notifications — backup reminder', 'mobile/src/components/NotificationPanel.tsx',
+  'A reminder, on phones and the web, when sync isn\'t on: at least 10 transactions, changes since the last export, and 30 days since it (or since the first transaction). Unlike a problem, it never opens the panel by itself, and "Not now" hides it for 7 days. "Export backup" is M25\'s.',
+  () => phone(homeBody('', bell(true)), {tab: 'Home', overlay: notePanel(backupDue)}));
 
 ms('Tabs', 'M06', 'Accounts', 'mobile/src/app/(tabs)/accounts.tsx',
   'Grouped by account type. Non-base balances show their converted value underneath. Every tab header ends in a gear that opens Settings (M06, M07, M08, M09, M10); Home\'s avatar does the same job.',
@@ -1080,11 +1084,11 @@ ms('Settings & data', 'M24', 'Exchange rates', 'mobile/src/app/rates.tsx',
   <div style="margin-top:24px">${btn('Refresh now', 'o', 'refresh')}</div>`));
 
 ms('Settings & data', 'M25', 'Your data', 'mobile/src/app/data.tsx',
-  'Export and import in both directions; JSON is a full round-trippable backup, CSV is transactions only.',
+  'Export and import in both directions; JSON is a full round-trippable backup, CSV is transactions only. Under the backup, when its last export was started (nothing before the first). On the web a second note says the browser can delete the data.',
   () => phone(`
   ${navh('Your data')}
   ${lbl('Export', 'margin-top:8px')}
-  <div class="card" style="margin-bottom:12px"><div class="rs" style="margin-bottom:12px">${I('file')}<div><div class="bb">Full backup (JSON)</div><div class="cap mute">Accounts, transactions, budgets, categories and rates.</div></div></div>${btn('Export backup', 'p', 'upl')}</div>
+  <div class="card" style="margin-bottom:12px"><div class="rs" style="margin-bottom:12px">${I('file')}<div><div class="bb">Full backup (JSON)</div><div class="cap mute">Accounts, transactions, budgets, categories and rates.</div></div></div>${btn('Export backup', 'p', 'upl')}<div class="cap stone" style="margin-top:12px">Last export started Sep 2</div></div>
   <div class="card"><div class="rs" style="margin-bottom:12px">${I('list')}<div><div class="bb">Transactions (CSV)</div><div class="cap mute">For spreadsheets. 1,284 rows.</div></div></div>${btn('Export CSV', 'o', 'upl')}</div>
   ${lbl('Import')}
   <div class="group">${setRow('down', 'Import JSON backup')}${setRow('down', 'Import CSV')}</div>

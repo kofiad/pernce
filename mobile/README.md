@@ -135,7 +135,9 @@ Native imports, so it's safe to import anywhere:
 - `api.ts`: the HTTP client; refreshes tokens
 - `engine.ts`: one sync run (pull, merge, push)
 - `merge.ts`: last writer wins, and collision settling
-- `outbox.ts`: which local rows still need pushing
+- `outbox.ts`: which local rows still need pushing, and the ones too
+  large to push
+- `quarantine.ts`: pulled records that can't be applied yet, and their retries
 - `account.ts`: sign-up, sign-in, reset, recovery
 - `state.ts`: sync bookkeeping in `meta`
 
