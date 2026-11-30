@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Platform, View } from "react-native";
 import { Icon } from "../components/Icon";
@@ -9,6 +10,7 @@ import {
   type ImportReport,
 } from "../data/backup";
 import { lastExportStarted } from "../data/backupReminder";
+import { roundedAmounts } from "../data/precision";
 import { countTransactions } from "../data/transactions";
 import { db } from "../db/client";
 import { shortDate, translateError } from "../i18n";
@@ -75,6 +77,7 @@ export default function DataScreen() {
   const t = useT();
   const rows = useData(countTransactions);
   const exportedAt = useData(lastExportStarted);
+  const rounded = useData((d) => roundedAmounts(d).count);
   const [busy, setBusy] = useState<string | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
 
@@ -156,6 +159,11 @@ export default function DataScreen() {
         <Row icon="download" title={t.data.importJson} right={spinner("import-json")} onPress={importJson} />
         <Row icon="download" title={t.data.importCsv} right={spinner("import-csv")} onPress={importCsv} />
       </Group>
+      {rounded > 0 ? (
+        <Group style={{ marginTop: 12 }}>
+          <Row icon="info" title={t.rounding.title} value={String(rounded)} onPress={() => router.push("/rounded")} />
+        </Group>
+      ) : null}
       {report ? <Report report={report} /> : null}
       <Note icon="shield" style={{ marginTop: 16 }}>
         {t.data.privacy}

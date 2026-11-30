@@ -29,6 +29,7 @@ import {
   netWorthTrendFor,
   spendingTypeSplit,
 } from "./reports";
+import { roundedAmounts, roundingReviewPending } from "./precision";
 import { hexToHsv, hsvToHex, parseHex, whiteContrast } from "./look";
 import { createTestDb, migrateTestDb } from "./test-utils";
 import { countTransactions, createTransaction, deleteTransaction, getTransaction, listTransactions, updateTransaction } from "./transactions";
@@ -465,6 +466,71 @@ test("XOF/XAF saved as whole francs become centimes: the database and old backup
   const report = importBackup(fresh, v1);
   assert.deepEqual(report.adjusted, []);
   check(fresh);
+});
+
+test("backups: version 3 is exact; 1 and 2 are converted, and what's rounded is listed", async () => {
+  const db = await createTestDb();
+  setupProfile(db, { baseCurrency: "USD" });
+  const jpy = createAccount(db, { name: "Yen", type: "cash", currency: "JPY", color: "primary", openingBalance: 1500 });
+  const kwd = createAccount(db, { name: "Dinar", type: "cash", currency: "KWD", color: "primary", openingBalance: 1_234 });
+  createTransaction(db, { type: "transfer", accountId: jpy, transferAccountId: kwd, amount: 500, transferAmount: 1_005, fee: 3, occurredAt: "2026-09-01" });
+  const v3 = JSON.parse(JSON.stringify(exportBackup(db)));
+  assert.equal(v3.version, 3);
+  const fresh = async () => {
+    const f = await createTestDb();
+    setupProfile(f, { baseCurrency: "USD" });
+    return f;
+  };
+  const copy = await fresh();
+  assert.deepEqual(importBackup(copy, v3).adjusted, []);
+  assert.deepEqual([balance(copy, jpy), balance(copy, kwd)], [997, 2_239]);
+
+  const old = {
+    format: "pernce-mobile-backup",
+    accounts: [
+      { id: "jpy", name: "Yen", type: "cash", currency: "JPY", openingBalance: -10_50 },
+      { id: "kwd", name: "Dinar", type: "cash", currency: "KWD", openingBalance: 1_23 },
+      { id: "xof", name: "Wave", type: "cash", currency: "XOF", openingBalance: 5000 },
+    ],
+    categories: [{ id: "food", name: "Old food", kind: "expense", color: "stone", icon: "more" }],
+    transactions: [
+      { id: "t1", type: "expense", accountId: "jpy", amount: 20, currency: "JPY", occurredAt: "2026-09-01" },
+      { id: "t2", type: "transfer", accountId: "kwd", transferAccountId: "jpy", amount: 1_00, transferAmount: 500_49, fee: 5, currency: "KWD", occurredAt: "2026-09-02" },
+      { id: "t3", type: "expense", accountId: "jpy", amount: 300_00, currency: "JPY", occurredAt: "2026-09-03" },
+    ],
+    budgets: [{ id: "b", categoryId: "food", period: "2026-09-01", amount: 30, currency: "JPY" }],
+  };
+  for (const [version, wave] of [[2, 5000], [1, 5000_00]] as const) {
+    const f = await fresh();
+    const report = importBackup(f, { ...old, version });
+    assert.deepEqual(report.skipped, []);
+    assert.deepEqual(report.adjusted, [
+      'Account "Yen" opening balance: -10.50 JPY rounded to -11 JPY',
+      "Transaction 2026-09-01 amount: 0.20 JPY rounded to 1 JPY",
+      "Transaction 2026-09-02 amount received: 500.49 JPY rounded to 500 JPY",
+      "Budget 2026-09-01 (Old food): 0.30 JPY rounded to 1 JPY",
+    ]);
+    assert.deepEqual([balance(f, "jpy"), balance(f, "kwd"), balance(f, "xof")], [-11 - 1 + 500 - 300, 1_230 - 1_000 - 50, wave]);
+    assert.deepEqual([roundedAmounts(f).count, roundingReviewPending(f)], [0, false], "the import's own report says so");
+  }
+  const f = await fresh();
+  assert.throws(() => importBackup(f, { ...old, version: 4 }), /Unsupported backup version 4/);
+  const huge = { ...old, version: 2, accounts: [{ id: "kwd", name: "Dinar", type: "cash", currency: "KWD", openingBalance: 900719925474100 }] };
+  assert.throws(() => importBackup(f, huge), /too large/);
+  assert.equal(listAccounts(f).length, 0, "nothing was imported");
+});
+
+test("CSV and web backups hold plain amounts: rounding is reported, and zero is skipped", async () => {
+  const db = await createTestDb();
+  setupProfile(db, { baseCurrency: "USD" });
+  const jpy = createAccount(db, { name: "Yen", type: "cash", currency: "JPY", color: "primary", openingBalance: 0 });
+  const csv = "date,type,account,amount\n2026-09-01,expense,Yen,100.55\n2026-09-02,expense,Yen,0.2\n2026-09-03,expense,Yen,300\n";
+  const report = importTransactionsCsv(db, csv);
+  assert.equal(report.counts.transactions, 2);
+  assert.ok(report.adjusted.includes("Row 2 amount: 100.55 JPY rounded to 101 JPY"));
+  assert.equal(report.skipped.length, 1);
+  assert.equal(balance(db, jpy), -401);
+  assert.match(exportTransactionsCsv(db), /,300,JPY,/);
 });
 
 test("web backup import: balances become opening balances, XOF rounded and reported", async () => {

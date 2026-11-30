@@ -8,8 +8,11 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { CrashScreen, DamagedDatabaseScreen, NotSavingScreen, UncheckedDatabaseScreen } from "../components/ErrorScreen";
 import { LockGate } from "../components/LockGate";
 import { NotificationPanel } from "../components/NotificationPanel";
+import { RoundingReview } from "../components/RoundedAmounts";
 import { SideNav } from "../components/SideNav";
 import { T } from "../components/ui";
+import { notifyChange } from "../data/changes";
+import { markRoundingReviewed, roundingReviewPending } from "../data/precision";
 import { getAppearance } from "../data/preferences";
 import { db, prepareDatabase } from "../db/client";
 import { savingStopped, subscribeSaveHealth } from "../db/saveHealth";
@@ -81,6 +84,10 @@ function App() {
   useEffect(() => applyAppearance(appearance), [appearance]);
   const navTheme = c.scheme === "light" ? DefaultTheme : DarkTheme;
   const { nav, wide } = useLayout();
+  // Only as the app opens: what sync rounds later goes to the bell, rather
+  // than replacing what the owner is doing.
+  const [review, setReview] = useState(() => roundingReviewPending(db));
+  const reviewing = review && hasProfile;
   useFocusRing(c.brand);
   useRateHistory();
   // Wide screens draw sheets as dialogs over the page they came from
@@ -100,32 +107,43 @@ function App() {
         {SyncRuntime ? <SyncRuntime /> : null}
         {/* From 768px (the web only) the rail or the sidebar replaces the tab dock. */}
         <View style={{ flex: 1, flexDirection: "row", backgroundColor: c.canvas }}>
-          {hasProfile && nav !== "dock" ? <SideNav nav={nav} /> : null}
+          {hasProfile && !reviewing && nav !== "dock" ? <SideNav nav={nav} /> : null}
           <View style={{ flex: 1, minWidth: 0 }}>
             <LockGate>
-              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.canvas } }}>
-                <Stack.Protected guard={!hasProfile}>
-                  <Stack.Screen name="onboarding" />
-                </Stack.Protected>
-                <Stack.Protected guard={hasProfile}>
-                  <Stack.Screen name="(tabs)" />
-                  <Stack.Screen name="accounts/[id]" />
-                  <Stack.Screen name="budgets/[categoryId]" />
-                  <Stack.Screen name="account-form" options={modal} />
-                  <Stack.Screen name="transaction" options={modal} />
-                  <Stack.Screen name="categories" />
-                  <Stack.Screen name="category-form" options={modal} />
-                  <Stack.Screen name="budget-form" options={modal} />
-                  <Stack.Screen name="settings" />
-                  <Stack.Screen name="rates" />
-                  <Stack.Screen name="data" />
-                  <Stack.Screen name="sync" />
-                  <Stack.Screen name="sync-auth" options={modal} />
-                </Stack.Protected>
-              </Stack>
+              {reviewing ? (
+                <RoundingReview
+                  onContinue={() => {
+                    markRoundingReviewed(db);
+                    setReview(false);
+                    notifyChange();
+                  }}
+                />
+              ) : (
+                <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.canvas } }}>
+                  <Stack.Protected guard={!hasProfile}>
+                    <Stack.Screen name="onboarding" />
+                  </Stack.Protected>
+                  <Stack.Protected guard={hasProfile}>
+                    <Stack.Screen name="(tabs)" />
+                    <Stack.Screen name="accounts/[id]" />
+                    <Stack.Screen name="budgets/[categoryId]" />
+                    <Stack.Screen name="account-form" options={modal} />
+                    <Stack.Screen name="transaction" options={modal} />
+                    <Stack.Screen name="categories" />
+                    <Stack.Screen name="category-form" options={modal} />
+                    <Stack.Screen name="budget-form" options={modal} />
+                    <Stack.Screen name="settings" />
+                    <Stack.Screen name="rates" />
+                    <Stack.Screen name="data" />
+                    <Stack.Screen name="rounded" />
+                    <Stack.Screen name="sync" />
+                    <Stack.Screen name="sync-auth" options={modal} />
+                  </Stack.Protected>
+                </Stack>
+              )}
             </LockGate>
           </View>
-          {hasProfile ? <NotificationPanel /> : null}
+          {hasProfile && !reviewing ? <NotificationPanel /> : null}
         </View>
         <StatusBar style="auto" />
       </ThemeProvider>

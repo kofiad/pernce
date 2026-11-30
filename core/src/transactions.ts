@@ -1,4 +1,4 @@
-import { roundMoney } from "./money";
+import { roundToCurrency } from "./money";
 
 export type TransactionType = "income" | "expense" | "transfer";
 
@@ -36,8 +36,7 @@ export type AccountRef = { id: string; currency: string };
 
 export type ResolveOptions = {
   /** Rounds a transfer's derived amount received (amount x rate) in the
-   * destination currency. Defaults to cents; both apps pass
-   * roundToCurrency so it follows the destination's precision. */
+   * destination currency. Defaults to that currency's precision. */
   round?: (n: number, currency: string) => number;
 };
 
@@ -71,7 +70,7 @@ export function resolveTransactionInput(
   input: TransactionInput,
   source: AccountRef | null | undefined,
   dest: AccountRef | null | undefined,
-  { round = roundMoney }: ResolveOptions = {},
+  { round = roundToCurrency }: ResolveOptions = {},
 ): ResolvedTransaction {
   if (!source) throw new Error("Account not found");
   if (source.currency !== input.currency) {
