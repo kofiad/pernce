@@ -120,6 +120,9 @@ release pages are not public.
   limited to 2,000 characters; longer ones you already have are kept.
 - Mobile tooling: fixed versions of `node-forge`, `glob` and `minimatch`
   (none is in the app), and CI now audits the mobile dependencies too.
+- Tooling: `cross-spawn` 7.1.2 for GHSA-ghv9-86vm-4v8m (command injection
+  on Windows), used only by build tools (ESLint, the Expo CLI). It isn't
+  bundled into the app, and the server doesn't use it.
 - **Web: the app could corrupt its database after being reopened.** Saved
   data was loaded with the wrong sizes (an expo-sqlite bug), so once the
   database grew, SQLite failed with "Out of bounds memory access", which
