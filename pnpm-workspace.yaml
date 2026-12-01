@@ -8,6 +8,7 @@ allowBuilds:
 # docs/development.md, "Keeping builds warning-free".
 overrides:
   esbuild: ^0.28.2
+  cross-spawn@7: ^7.1.2
 # Advisories accepted on purpose (docs/development.md, "Keeping builds warning-free").
 auditConfig:
   ignoreGhsas:
