@@ -1,4 +1,4 @@
-import { count, eq, min } from "drizzle-orm";
+import { eq, min } from "drizzle-orm";
 import { transactions } from "../db/schema";
 import { getSyncStatus } from "../sync/state";
 import type { DB } from "./db";
@@ -53,14 +53,17 @@ export function backupDue(db: DB, now: Date = new Date()): boolean {
 
   const exportedAt = lastExportStarted(db);
   if (exportedAt !== null && getMeta(db, K.exportedHlc) === dataVersion(db)) return false;
-
-  const live = db
-    .select({ n: count(), first: min(transactions.createdAt) })
-    .from(transactions)
-    .where(eq(transactions.deleted, false))
-    .get();
-  if (!live || live.n < BACKUP_MIN_TRANSACTIONS) return false;
   // An export dated in the future says nothing, so it's as if it never was.
-  const since = daysSince(exportedAt, now) ?? daysSince(live.first, now);
+  const sinceExport = daysSince(exportedAt, now);
+  // Checked after every write, so the transactions are read only when the
+  // answer depends on them.
+  if (sinceExport !== null && sinceExport < BACKUP_REMINDER_DAYS) return false;
+
+  const live = eq(transactions.deleted, false);
+  const enough = db.select({ id: transactions.id }).from(transactions).where(live).limit(BACKUP_MIN_TRANSACTIONS).all();
+  if (enough.length < BACKUP_MIN_TRANSACTIONS) return false;
+  if (sinceExport !== null) return true;
+  const first = db.select({ at: min(transactions.createdAt) }).from(transactions).where(live).get()?.at ?? null;
+  const since = daysSince(first, now);
   return since !== null && since >= BACKUP_REMINDER_DAYS;
 }

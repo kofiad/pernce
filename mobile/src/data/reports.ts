@@ -17,7 +17,7 @@ import {
 import { transactions } from "../db/schema";
 import { getAccountWithBalance, listAccounts } from "./accounts";
 import { listCategories } from "./categories";
-import { allGroups, type DB } from "./db";
+import { allByDay, inDayRange, type DB } from "./db";
 import { baseCurrencyOf } from "./profile";
 import { getRates } from "./rates";
 
@@ -28,11 +28,11 @@ import { getRates } from "./rates";
  *
  * Amounts that happened on a day are grouped by that day, so each is
  * converted at its own day's rates (rates.ts); `now` says which day is
- * today. Such reads grow with the history, so they go through allGroups. */
+ * today. Such reads grow with the history, so they go through allByDay. */
 
 /** Expense totals by day, category and currency for [from, to). */
 export function spendRows(db: DB, from: string, to: string): SpendRow[] {
-  return allGroups((limit, offset) =>
+  return allByDay((range, limit) =>
     db
       .select({
         date: transactions.occurredAt,
@@ -47,12 +47,12 @@ export function spendRows(db: DB, from: string, to: string): SpendRow[] {
           eq(transactions.type, "expense"),
           gte(transactions.occurredAt, from),
           lt(transactions.occurredAt, to),
+          inDayRange(transactions.occurredAt, range),
         ),
       )
       .groupBy(transactions.occurredAt, transactions.categoryId, transactions.currency)
       .orderBy(asc(transactions.occurredAt), asc(transactions.categoryId), asc(transactions.currency))
-      .limit(limit)
-      .offset(offset)
+      .limit(limit ?? -1)
       .all(),
   ).map((r) => ({ ...r, total: fromMinor(r.total, r.currency) }));
 }
@@ -60,7 +60,7 @@ export function spendRows(db: DB, from: string, to: string): SpendRow[] {
 /** Money in, out and between accounts by day, type and currency for
  * [from, to); either bound may be open. */
 function flowRows(db: DB, { from, to, categoryId }: { from?: string; to?: string; categoryId?: string }): FlowRow[] {
-  return allGroups((limit, offset) =>
+  return allByDay((range, limit) =>
     db
       .select({
         date: transactions.occurredAt,
@@ -76,12 +76,12 @@ function flowRows(db: DB, { from, to, categoryId }: { from?: string; to?: string
           from ? gte(transactions.occurredAt, from) : undefined,
           to ? lt(transactions.occurredAt, to) : undefined,
           categoryId ? eq(transactions.categoryId, categoryId) : undefined,
+          inDayRange(transactions.occurredAt, range),
         ),
       )
       .groupBy(transactions.occurredAt, transactions.type, transactions.currency)
       .orderBy(asc(transactions.occurredAt), asc(transactions.type), asc(transactions.currency))
-      .limit(limit)
-      .offset(offset)
+      .limit(limit ?? -1)
       .all(),
   ).map((r) => ({ ...r, total: fromMinor(r.total, r.currency), fees: fromMinor(r.fees, r.currency) }));
 }
@@ -144,7 +144,7 @@ function balancesAtEndOf(db: DB, days: string[]): Balances[] {
   if (days.length === 0) return [];
   const accounts = listAccounts(db);
   const balance = new Map(accounts.map((a) => [a.id, a.balance]));
-  const later = allGroups((limit, offset) =>
+  const later = allByDay((range, limit) =>
     db
       .select({
         date: transactions.occurredAt,
@@ -156,7 +156,7 @@ function balancesAtEndOf(db: DB, days: string[]): Balances[] {
         transferAmount: sql<number | null>`sum(${transactions.transferAmount})`,
       })
       .from(transactions)
-      .where(and(eq(transactions.deleted, false), gt(transactions.occurredAt, days[0])))
+      .where(and(eq(transactions.deleted, false), gt(transactions.occurredAt, days[0]), inDayRange(transactions.occurredAt, range, "desc")))
       .groupBy(transactions.occurredAt, transactions.accountId, transactions.transferAccountId, transactions.type)
       .orderBy(
         desc(transactions.occurredAt),
@@ -164,8 +164,7 @@ function balancesAtEndOf(db: DB, days: string[]): Balances[] {
         asc(transactions.transferAccountId),
         asc(transactions.type),
       )
-      .limit(limit)
-      .offset(offset)
+      .limit(limit ?? -1)
       .all(),
   );
 

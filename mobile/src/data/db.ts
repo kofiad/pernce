@@ -1,5 +1,5 @@
-import { sql } from "drizzle-orm";
-import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
+import { eq, gt, lt, sql, type SQL } from "drizzle-orm";
+import type { BaseSQLiteDatabase, SQLiteColumn } from "drizzle-orm/sqlite-core";
 import type * as schema from "../db/schema";
 
 /** What every data-layer function takes. Both the app's expo-sqlite
@@ -22,13 +22,50 @@ export const PAGE_GROUPS = 1000;
 
 /** Like allPages, for grouped queries, which have no id to continue from.
  * `page` must order by everything it groups by. Synchronous, so nothing
- * can change between pages. */
+ * can change between pages. Each page makes SQLite build and skip every
+ * group before it, so it's for small tables: reads that grow with the
+ * history go through allByDay. */
 export function allGroups<T>(page: (limit: number, offset: number) => T[]): T[] {
   const out: T[] = [];
   for (;;) {
     const rows = page(PAGE_GROUPS, out.length);
     for (const r of rows) out.push(r);
     if (rows.length < PAGE_GROUPS) return out;
+  }
+}
+
+/** Which days allByDay asks for: those after `after` in the read's order
+ * (all of them when null), or the one day `on`. */
+export type DayRange = { after: string | null } | { on: string };
+
+/** The condition for `range` on a "YYYY-MM-DD" column read in `order`. */
+export function inDayRange(column: SQLiteColumn, range: DayRange, order: "asc" | "desc" = "asc"): SQL | undefined {
+  if ("on" in range) return eq(column, range.on);
+  if (range.after === null) return undefined;
+  return order === "asc" ? gt(column, range.after) : lt(column, range.after);
+}
+
+/** Every group of a grouped read whose groups each belong to one day, a
+ * page at a time like allGroups, but each page carries on from the last day
+ * seen rather than from an offset. `read` takes the days to read (its
+ * condition from inDayRange) and at most how many groups, and must order by
+ * the day first, then the rest of what it groups by.
+ *
+ * A full page may end partway through a day, so that day is left out of
+ * it and read whole by itself, which is never more than one day's groups. */
+export function allByDay<T extends { date: string }>(read: (range: DayRange, limit?: number) => T[]): T[] {
+  const out: T[] = [];
+  let after: string | null = null;
+  for (;;) {
+    const rows = read({ after }, PAGE_GROUPS);
+    if (rows.length < PAGE_GROUPS) {
+      for (const r of rows) out.push(r);
+      return out;
+    }
+    const last = rows[rows.length - 1].date;
+    for (const r of rows) if (r.date !== last) out.push(r);
+    for (const r of read({ on: last })) out.push(r);
+    after = last;
   }
 }
 

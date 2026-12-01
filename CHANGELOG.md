@@ -55,6 +55,20 @@ release pages are not public.
 
 ### Fixed
 
+- On phones, closing the share sheet without saving the backup counted as an
+  export and hid the backup reminder for 30 days. The app now asks "Did you
+  save the backup?" when the sheet closes, and only "Yes" counts (artboard
+  M05k, M25c). On the web a download still counts at once.
+- A budget whose known spending was past 70% showed "Can't tell" when some
+  spending had no exchange rate. More spending can only add to it, so it now
+  says "Near limit · up to $45 left", and Home shows "77%+".
+- The backup reminder could wait for the next change to appear once it was
+  due; it's now checked every hour and on coming back to the app. It no
+  longer reads the transactions after every change while the last export is
+  recent, and the currencies in use are found from the accounts.
+- Reports over long histories read their grouped rows a page at a time from
+  the last day read, instead of from an offset that made the database
+  rebuild every earlier page.
 - **Past amounts were converted at today's exchange rates**, so history
   changed whenever rates did, and net worth never showed what a currency had
   gained or lost. Anything dated before today now uses the market rate from

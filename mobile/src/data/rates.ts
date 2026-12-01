@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, or, sql } from "drizzle-orm";
 import {
   CURRENCIES,
   FX_API_URLS,
@@ -15,7 +15,7 @@ import {
 } from "@pernce/core";
 import { accounts, budgets, fxHistory, fxRates, rateOverrides, transactions } from "../db/schema";
 import { notifyChange } from "./changes";
-import { allGroups, totalChanges, type DB } from "./db";
+import { totalChanges, type DB } from "./db";
 import { newId } from "./ids";
 import { newRowStamps, stamp } from "./meta";
 import { baseCurrencyOf } from "./profile";
@@ -110,13 +110,15 @@ export function getRates(db: DB, now: Date = new Date()): RateSource {
 /** Saved past rates, oldest first. */
 export function rateHistory(db: DB): RateHistory {
   const history: RateHistory = new Map();
-  const rows = allGroups((limit, offset) =>
+  // A currency at a time: each is a few hundred rows at most (core
+  // rateDates), read through the primary key.
+  const currencies = db.selectDistinct({ currency: fxHistory.currency }).from(fxHistory).all();
+  const rows = currencies.flatMap(({ currency }) =>
     db
       .select({ currency: fxHistory.currency, date: fxHistory.date, rateToUsd: fxHistory.rateToUsd })
       .from(fxHistory)
-      .orderBy(asc(fxHistory.currency), asc(fxHistory.date))
-      .limit(limit)
-      .offset(offset)
+      .where(eq(fxHistory.currency, currency))
+      .orderBy(asc(fxHistory.date))
       .all(),
   );
   for (const r of rows) {
@@ -127,13 +129,28 @@ export function rateHistory(db: DB): RateHistory {
   return history;
 }
 
-/** Every currency something could be converted from or to, sorted. */
+/** Every currency something could be converted from or to, sorted.
+ *
+ * Read after every write (the root's useRateHistory), so it never scans the
+ * transactions. A transaction is in its account's currency, and a transfer
+ * arrives in its destination's (core resolveTransactionInput), so their
+ * currencies are those of the accounts they touch: live ones, plus deleted
+ * ones that live transactions still use, found through the account indexes.
+ * A transaction whose account this device doesn't have (a sync record it
+ * couldn't apply) isn't counted. */
 export function currenciesInUse(db: DB): string[] {
   const used = new Set([baseCurrencyOf(db)]);
   const add = (rows: { c: string | null }[]) => rows.forEach((r) => r.c && used.add(r.c));
-  add(db.selectDistinct({ c: accounts.currency }).from(accounts).where(eq(accounts.deleted, false)).all());
+  const live = (column: typeof transactions.accountId | typeof transactions.transferAccountId) =>
+    sql`exists (select 1 from ${transactions} where ${column} = ${accounts.id} and ${transactions.deleted} = 0)`;
+  add(
+    db
+      .selectDistinct({ c: accounts.currency })
+      .from(accounts)
+      .where(or(eq(accounts.deleted, false), live(transactions.accountId), live(transactions.transferAccountId)))
+      .all(),
+  );
   add(db.selectDistinct({ c: budgets.currency }).from(budgets).where(eq(budgets.deleted, false)).all());
-  add(db.selectDistinct({ c: transactions.currency }).from(transactions).where(eq(transactions.deleted, false)).all());
   return [...used].sort();
 }
 

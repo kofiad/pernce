@@ -1,17 +1,15 @@
 import { usePathname } from "expo-router";
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useRef, type ComponentRef } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { snoozeBackupReminder } from "../data/backupReminder";
 import { notifyChange } from "../data/changes";
 import { db } from "../db/client";
-import { translateError } from "../i18n";
-import { showAlert } from "../lib/alert";
-import { shareBackup } from "../lib/backupFile";
 import { useT } from "../lib/i18n";
 import { RAIL_WIDTH, SIDE_WIDTH, useLayout } from "../lib/layout";
 import { setNotificationPanel, useNotificationPanel, useNotifications, useNotSaving, type AppNotification } from "../lib/notifications";
 import { radius, useTheme } from "../lib/theme";
 import { ChoiceSheet, SheetSurface } from "./inputs";
+import { BackupSavedPrompt, useBackupExport } from "./BackupSaved";
 import { BELL_ID } from "./NotificationBell";
 import { sectionOf } from "./SideNav";
 import { Button, Card, IconButton, T } from "./ui";
@@ -59,17 +57,7 @@ function Notification({ kind }: AppNotification) {
   const reminder = kind === "backup_due";
   const { c } = useTheme();
   const t = useT();
-  const [exporting, setExporting] = useState(false);
-  async function exportNow() {
-    setExporting(true);
-    try {
-      await shareBackup();
-    } catch (e) {
-      showAlert(t.common.somethingWentWrong, translateError(e, t));
-    } finally {
-      setExporting(false);
-    }
-  }
+  const { exporting, asking, start, answer } = useBackupExport();
   return (
     <Card inset style={s.item}>
       <View style={s.itemRow}>
@@ -83,20 +71,24 @@ function Notification({ kind }: AppNotification) {
           </T>
         </View>
       </View>
-      <View style={s.actions}>
-        <Button label={t.data.exportBackup} icon="upload" small loading={exporting} onPress={exportNow} />
-        {reminder ? (
-          <Button
-            label={t.onboarding.notNow}
-            variant="text"
-            small
-            onPress={() => {
-              snoozeBackupReminder(db);
-              notifyChange();
-            }}
-          />
-        ) : null}
-      </View>
+      {asking ? (
+        <BackupSavedPrompt onAnswer={answer} />
+      ) : (
+        <View style={s.actions}>
+          <Button label={t.data.exportBackup} icon="upload" small loading={exporting} onPress={start} />
+          {reminder ? (
+            <Button
+              label={t.onboarding.notNow}
+              variant="text"
+              small
+              onPress={() => {
+                snoozeBackupReminder(db);
+                notifyChange();
+              }}
+            />
+          ) : null}
+        </View>
+      )}
     </Card>
   );
 }

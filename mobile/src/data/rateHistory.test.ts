@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { convertAmount, rateDateFor, rateDates } from "@pernce/core";
-import { fxHistory } from "../db/schema";
+import { inArray } from "drizzle-orm";
+import { accounts, fxHistory } from "../db/schema";
 import { createAccount, setAccountArchived } from "./accounts";
 import { deleteAllLocalData, exportBackup } from "./backup";
 import { budgetsForMonth, setBudget } from "./budgets";
@@ -20,7 +21,7 @@ import {
   netWorthTrendFor,
 } from "./reports";
 import { createTestDb } from "./test-utils";
-import { createTransaction, listTransactions } from "./transactions";
+import { createTransaction, deleteTransaction, listTransactions } from "./transactions";
 
 const NOW = new Date(2026, 10, 18, 12);
 const TODAY = "2026-11-18";
@@ -187,6 +188,27 @@ test("grouped reads longer than one page lose nothing", async () => {
   assert.equal(round(incomeExpenseForRange(db, undefined, undefined, undefined, NOW).expense), round((PAGE_GROUPS + 50) * 0.05));
 });
 
+test("past balances read over more than one page lose nothing", async () => {
+  const { db, momo } = await setup();
+  fill(db, () => 0.05);
+  const cash = createAccount(db, { name: "Cash", type: "cash", currency: "GHS", color: "primary", openingBalance: 0 });
+  // Two groups a day (one per account), every day back from last month.
+  const days = PAGE_GROUPS + 50;
+  db.transaction((tx) => {
+    for (let i = 1; i <= days; i++) {
+      const d = new Date(Date.UTC(2026, 9, 31 - i)).toISOString().slice(0, 10);
+      spend(tx, momo, d, 1_00);
+      spend(tx, cash, d, 1_00);
+    }
+    // This month's, which the end of last month mustn't include.
+    spend(tx, momo, "2026-11-10", 50_00);
+  });
+  const [lastMonth, today] = netWorthTrendFor(db, 2, NOW).values;
+  // Opening GHS 10,000, less two a day before the end of October, at $0.05.
+  assert.equal(round(lastMonth), round((10_000 - 2 * days) * 0.05));
+  assert.equal(round(today), round((10_000 - 2 * days - 50) * 0.05));
+});
+
 // ---- download ----
 
 type Reply = { status?: number; body?: unknown; fail?: boolean };
@@ -344,4 +366,21 @@ test("saved rates are used at once, not from a stale cache", async () => {
   // Tomorrow, today is in the past.
   assert.equal(getRates(db, new Date(2026, 10, 19)).on("GHS", TODAY)?.rateToUsd, 0.05);
   assert.equal(rateDateFor(TODAY), "2026-11-16");
+});
+
+test("currencies in use come from the accounts that live rows touch", async () => {
+  const { db, momo, food } = await setup();
+  const eur = createAccount(db, { name: "Revolut", type: "bank", currency: "EUR", color: "primary", openingBalance: 0 });
+  const jpy = createAccount(db, { name: "Suica", type: "cash", currency: "JPY", color: "primary", openingBalance: 0 });
+  const usd = createAccount(db, { name: "Chase", type: "bank", currency: "USD", color: "primary", openingBalance: 0 });
+  createTransaction(db, { type: "expense", accountId: eur, categoryId: food, amount: 5_00, occurredAt: TODAY });
+  createTransaction(db, { type: "transfer", accountId: usd, transferAccountId: momo, amount: 10_00, transferAmount: 150_00, occurredAt: TODAY });
+  const gone = createTransaction(db, { type: "expense", accountId: jpy, categoryId: food, amount: 500_00, occurredAt: TODAY });
+  assert.deepEqual(currenciesInUse(db), ["EUR", "GHS", "JPY", "USD"]);
+
+  // Accounts only go by sync. One whose transactions are still live counts;
+  // one whose transactions are gone too doesn't.
+  deleteTransaction(db, gone);
+  db.update(accounts).set({ deleted: true }).where(inArray(accounts.id, [eur, jpy, momo])).run();
+  assert.deepEqual(currenciesInUse(db), ["EUR", "GHS", "USD"]);
 });
