@@ -120,6 +120,14 @@ export function monthShort(d: Date, t: Messages) {
   return new Intl.DateTimeFormat(t.locale, { month: "short" }).format(d);
 }
 
+/** Home's "Rates today" / "Rates yesterday" / "Rates Sep 12": the day
+ * rates were last fetched at `iso`. */
+export function ratesDay(iso: string, t: Messages, now = new Date()) {
+  const d = new Date(iso);
+  const ago = daysAgo(d, now);
+  return ago === 0 ? t.home.ratesToday : ago === 1 ? t.home.ratesYesterday : t.home.ratesOn(shortDate(d, t, now));
+}
+
 /** "today at 06:00" / "Sep 12 at 06:00", for "Updated …". */
 export function updatedAt(iso: string, t: Messages, now = new Date()) {
   const d = new Date(iso);

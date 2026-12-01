@@ -10,7 +10,7 @@ import { listCategories } from "./categories";
 import { PAGE_GROUPS, type DB } from "./db";
 import { setupProfile } from "./profile";
 import { cancelRateHistory, downloadRateHistory, refreshRateHistory } from "./rateHistory";
-import { createRateSource, currenciesInUse, getRates, manualCurrencies, rateHistory, setRateOverride, storeMarketRates } from "./rates";
+import { createRateSource, currenciesInUse, getRates, manualCurrencies, rateHistory, ratesStale, setRateOverride, storeMarketRates } from "./rates";
 import {
   categorySpendForRange,
   incomeExpenseForRange,
@@ -383,4 +383,14 @@ test("currencies in use come from the accounts that live rows touch", async () =
   deleteTransaction(db, gone);
   db.update(accounts).set({ deleted: true }).where(inArray(accounts.id, [eur, jpy, momo])).run();
   assert.deepEqual(currenciesInUse(db), ["EUR", "GHS", "USD"]);
+});
+
+test("ratesStale: none, from an earlier day, or over 12 hours old", () => {
+  const at = (h: number, m = 0, day = 18) => new Date(2026, 10, day, h, m).toISOString();
+  assert.equal(ratesStale(null, NOW), true);
+  assert.equal(ratesStale("not a date", NOW), true);
+  assert.equal(ratesStale(at(9), NOW), false); // this morning
+  assert.equal(ratesStale(at(23, 30, 17), new Date(2026, 10, 18, 0, 30)), true); // an hour ago, but yesterday
+  assert.equal(ratesStale(at(0, 5), new Date(2026, 10, 18, 12, 5)), true); // 12 hours, same day
+  assert.equal(ratesStale(at(0, 5), new Date(2026, 10, 18, 12, 4)), false);
 });
