@@ -358,6 +358,15 @@ test("asked again during a run, it goes round once more", async () => {
   cancelRateHistory();
 });
 
+test("a run for one database doesn't stand in for another's", async () => {
+  const a = await setup();
+  const b = await setup();
+  const h = host(file);
+  await Promise.all([refreshRateHistory(a.db, h.fetchImpl), refreshRateHistory(b.db, h.fetchImpl)]);
+  assert.ok(rateHistory(a.db).get("GHS")!.size > 0);
+  assert.equal(rateHistory(b.db).get("GHS")!.size, rateHistory(a.db).get("GHS")!.size);
+});
+
 test("saved rates are used at once, not from a stale cache", async () => {
   const { db } = await setup();
   assert.equal(getRates(db, NOW).on("GHS", "2026-11-17")?.estimated, true);

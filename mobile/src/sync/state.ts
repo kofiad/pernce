@@ -1,7 +1,7 @@
+import { count } from "drizzle-orm";
 import type { DB } from "../data/db";
 import { getMeta, setMeta } from "../data/meta";
-import { syncOversized } from "../db/schema";
-import { clearQuarantine, countQuarantined } from "./quarantine";
+import { syncOversized, syncQuarantine } from "../db/schema";
 
 /** Sync bookkeeping in the device-local `meta` table, so screens can read
  * it synchronously with useData. Secrets (tokens, keys) are never stored
@@ -73,6 +73,17 @@ export function setSyncState(db: DB, state: SyncState | null) {
 
 export function getSyncUser(db: DB): SyncUser | null {
   return getSyncStatus(db).user;
+}
+
+/** How many pulled records are held in the quarantine (quarantine.ts).
+ * Here rather than there so that reading the sync status (the backup
+ * reminder does, in every build) doesn't load the sync crypto. */
+export function countQuarantined(db: DB): number {
+  return db.select({ n: count() }).from(syncQuarantine).get()?.n ?? 0;
+}
+
+function clearQuarantine(db: DB) {
+  db.delete(syncQuarantine).run();
 }
 
 /** Pulls everything again from the start. The quarantine goes with the

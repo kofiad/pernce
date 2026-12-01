@@ -1,10 +1,11 @@
-import { asc, count, eq, gt, inArray } from "drizzle-orm";
+import { asc, eq, gt, inArray } from "drizzle-orm";
 import type { PulledRecord, SyncCollection } from "@pernce/core";
 import { accounts, syncQuarantine } from "../db/schema";
 import { allPages, type DB } from "../data/db";
 import { COLLECTION_BY_NAME } from "./collections";
 import { decryptRecord } from "./crypto";
 import { applyIncoming, type IncomingRecord } from "./merge";
+import { countQuarantined } from "./state";
 
 /** Pulled records this device couldn't apply. The pull cursor moves past
  * them, so that one bad record can't hold up the rest, and the server won't
@@ -16,14 +17,6 @@ import { applyIncoming, type IncomingRecord } from "./merge";
 const CHUNK = 50;
 
 type Failed = Pick<PulledRecord, "id" | "collection" | "hlc" | "keyVersion" | "ciphertext"> & { reason: string };
-
-export function countQuarantined(db: DB): number {
-  return db.select({ n: count() }).from(syncQuarantine).get()?.n ?? 0;
-}
-
-export function clearQuarantine(db: DB) {
-  db.delete(syncQuarantine).run();
-}
 
 /** Brings the quarantine up to date with a pulled page. Runs in the
  * transaction that applies the page and moves the cursor, so a crash can't
