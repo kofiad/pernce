@@ -88,6 +88,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: mobile/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - run: pnpm audit
       - run: pnpm run typecheck
       - run: pnpm run lint
       - run: pnpm test

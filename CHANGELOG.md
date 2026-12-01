@@ -23,6 +23,11 @@ release pages are not public.
 - A notification bell on every tab, and in the web sidebar and rail. On the
   web it warns when the browser isn't saving your changes, offers a backup
   export, and clears once a save works.
+- A reminder to back up, in the notification bell, when your data is only on
+  this device: after 30 days without an export, if something changed and
+  there are at least 10 transactions. "Not now" hides it for 7 days. Your
+  data shows when the last export was started, and the web app says that
+  browsers can delete site data.
 - `WEB_BASE_URL` for the web export (the path it is served under), and a
   base path argument for `mobile/scripts/pwa.mjs`.
 
@@ -50,6 +55,15 @@ release pages are not public.
 
 ### Fixed
 
+- **Sync: changes from another device that couldn't be applied were skipped
+  for good.** They're now kept and tried again. After this update each
+  device downloads everything once more, to recover skipped changes the
+  server still has.
+- Sync: a change too large to upload was reported once and then forgotten.
+  It's now tried on every sync, and reported until it fits. New notes are
+  limited to 2,000 characters; longer ones you already have are kept.
+- Mobile tooling: fixed versions of `node-forge`, `glob` and `minimatch`
+  (none is in the app), and CI now audits the mobile dependencies too.
 - **Web: the app could corrupt its database after being reopened.** Saved
   data was loaded with the wrong sizes (an expo-sqlite bug), so once the
   database grew, SQLite failed with "Out of bounds memory access", which

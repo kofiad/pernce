@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { DEFAULT_CATEGORIES } from "@pernce/core";
 import * as schema from "../db/schema";
 import { createAccount, getAccountWithBalance, listAccounts, updateAccount } from "../data/accounts";
+import { deleteAllLocalData } from "../data/backup";
 import { budgetsForMonth, setBudget } from "../data/budgets";
 import { listCategories, updateCategory } from "../data/categories";
 import { PAGE_ROWS, type DB } from "../data/db";
@@ -46,8 +47,9 @@ import {
 } from "./crypto";
 import { SyncApi } from "./api";
 import { runSync } from "./engine";
-import { collectOutbox, countOutbox, hasOutbox } from "./outbox";
-import { getCursor, getSyncStatus, pollDelay, recordSyncResult, repullIfCurrenciesChanged, setCursor, setSyncState, syncNotice } from "./state";
+import { collectOutbox, countOutbox, finishPush, hasOutbox } from "./outbox";
+import { updateQuarantine } from "./quarantine";
+import { beginSession, clearSyncState, getCursor, getSyncStatus, pollDelay, recordSyncResult, repullIfCompatibilityChanged, rescanForOversized, setCursor, setKeyVersion, setSyncState, syncNotice } from "./state";
 import { LEGACY_SECRET_KEYS, SECRET_KEYS } from "./secretKeys";
 import { FakeSyncServer, installTestCrypto, testDevice } from "./test-server";
 
@@ -344,7 +346,7 @@ test("records skipped for an unknown currency are applied after an update, not b
   assert.equal(listAccounts(a.db).length, 0);
 
   // ...and a changed set pulls everything again and applies it.
-  a.currencySignature = "after-update";
+  a.compatibilitySignature = "after-update";
   await sync(a);
   assert.deepEqual(listAccounts(a.db).map((x) => x.currency), ["ZAR"]);
   assert.equal(getSyncStatus(a.db).rejected, 0);
@@ -358,6 +360,17 @@ test("a pull that can't be saved shows why, counts the failures, and recovers", 
   await sync(a);
   const b = await device(server, "B");
   await signIn(b, EMAIL, PASSWORD);
+  // On a first sync it's the setup before the pull that fails. Nothing is
+  // half done: the next run does the setup and the pull.
+  b.db.run(sql`begin`);
+  const first = await runSync(b);
+  assert.ok(!first.ok);
+  assert.match(first.error, /transaction within a transaction/);
+  await sync(b);
+  assert.equal(getAccountWithBalance(b.db, acc)?.name, "Cash");
+
+  updateAccount(a.db, acc, { name: "Wallet", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+  await sync(a);
   // A transaction left open, as when a failed write's rollback fails too
   // (Safari's web database): every later transaction fails at "begin".
   b.db.run(sql`begin`);
@@ -369,8 +382,9 @@ test("a pull that can't be saved shows why, counts the failures, and recovers", 
   assert.equal(status.failures, 1);
   assert.ok(status.failingSince);
   // The leftover transaction was rolled back, so the next run applies it.
-  await sync(b);
   assert.equal(getAccountWithBalance(b.db, acc)?.name, "Cash");
+  await sync(b);
+  assert.equal(getAccountWithBalance(b.db, acc)?.name, "Wallet");
   assert.deepEqual(
     (({ lastError, failures, failingSince }) => ({ lastError, failures, failingSince }))(getSyncStatus(b.db)),
     { lastError: null, failures: 0, failingSince: null },
@@ -698,17 +712,265 @@ test("an outbox bigger than one read page pushes everything", async () => {
   assert.equal(listTransactions(b.db).length, n);
 });
 
-test("a changed currency set pulls everything again, once", async () => {
+const held = (db: DB) => db.select().from(schema.syncQuarantine).all();
+const quarantined = (id: string, hlc = "1790000000000-0000-other") => ({
+  id,
+  collection: "account" as const,
+  hlc,
+  keyVersion: 1,
+  ciphertext: "x",
+  reason: "test",
+});
+
+test("a changed compatibility signature pulls everything again, once", async () => {
   const db = await createTestDb();
-  repullIfCurrenciesChanged(db, "USD,GHS");
+  repullIfCompatibilityChanged(db, "1");
   setCursor(db, 42);
-  recordSyncResult(db, { error: null, rejected: 3 });
-  repullIfCurrenciesChanged(db, "USD,GHS");
-  assert.equal(getCursor(db), 42, "same set: nothing changes");
-  assert.equal(getSyncStatus(db).rejected, 3);
-  repullIfCurrenciesChanged(db, "USD,GHS,ZAR");
-  assert.equal(getCursor(db), 0, "new set: start from the beginning");
-  assert.equal(getSyncStatus(db).rejected, 0, "skipped records are retried, so the count restarts");
+  updateQuarantine(db, [], [quarantined("q")]);
+  repullIfCompatibilityChanged(db, "1");
+  assert.equal(getCursor(db), 42, "same signature: nothing changes");
+  assert.equal(getSyncStatus(db).rejected, 1);
+  repullIfCompatibilityChanged(db, "2");
+  assert.equal(getCursor(db), 0, "new signature: start from the beginning");
+  assert.equal(getSyncStatus(db).rejected, 0, "everything comes back with the pull");
+});
+
+/** A server account holding `A`'s data, and a way to put any record on it. */
+async function withServerRecords() {
+  const server = new FakeSyncServer();
+  const a = await device(server, "A", "USD");
+  const acc = createAccount(a.db, { name: "Cash", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+  await signUp(server, a);
+  await sync(a);
+  const dataKey = (await a.secrets.getDataKey())!;
+  const user = [...server.users.values()][0];
+  const put = (
+    collection: "transaction" | "category",
+    id: string,
+    hlc: string,
+    payload: object | null,
+    { key = dataKey, keyVersion = 1 } = {},
+  ) =>
+    user.records.set(id, {
+      id,
+      collection,
+      hlc,
+      deleted: payload === null,
+      keyVersion,
+      ciphertext: payload === null ? null : encryptRecord(key, collection, id, payload),
+      serverSeq: ++user.seq,
+    });
+  const tx = (over: object = {}) => ({
+    createdAt: "2026-10-01T00:00:00.000Z",
+    accountId: acc,
+    categoryId: null,
+    transferAccountId: null,
+    type: "expense",
+    amount: 100,
+    currency: "USD",
+    transferAmount: null,
+    transferCurrency: null,
+    exchangeRate: null,
+    fee: 0,
+    note: null,
+    occurredAt: "2026-10-01",
+    ...over,
+  });
+  return { server, a, acc, user, put, tx };
+}
+
+const TX = "cccccccc-0000-4000-8000-000000000001";
+const CAT = "dddddddd-0000-4000-8000-000000000001";
+const hlcAt = (n: number) => `${Date.now() + n}-0000-other`;
+
+test("a rejected record is kept, and applied once a later record fixes what was wrong", async () => {
+  const { a, acc, put, tx } = await withServerRecords();
+  const category = (kind: string) => ({
+    createdAt: "x",
+    name: "Side work",
+    kind,
+    color: "stone",
+    icon: "more",
+    spendingType: null,
+    sortOrder: 99,
+    archived: false,
+  });
+  put("category", CAT, hlcAt(1000), category("income"));
+  await sync(a);
+  put("transaction", TX, hlcAt(2000), tx({ categoryId: CAT }));
+  const first = await runSync(a);
+  assert.ok(first.ok && first.rejected === 1);
+  assert.equal(getSyncStatus(a.db).rejected, 1);
+  assert.match(held(a.db)[0].reason, /income category/);
+
+  // Quiet polls neither lose it nor count it again.
+  await sync(a, a);
+  assert.equal(getSyncStatus(a.db).rejected, 1);
+  assert.equal(getAccountWithBalance(a.db, acc)!.balance, 0);
+
+  put("category", CAT, hlcAt(3000), category("expense"));
+  await sync(a);
+  assert.equal(getSyncStatus(a.db).rejected, 0);
+  assert.equal(getAccountWithBalance(a.db, acc)!.balance, -100);
+});
+
+test("quarantined records are tried on the first sync after launch, not on every poll", async () => {
+  const { a, acc, put, tx } = await withServerRecords();
+  put("transaction", TX, hlcAt(1000), tx({ currency: "GHS" }));
+  await sync(a);
+  assert.equal(held(a.db).length, 1);
+  // Fixed on this device, so no pulled record sets off a retry.
+  updateAccount(a.db, acc, { name: "Cash", type: "cash", currency: "GHS", color: "primary", openingBalance: 0 });
+  await sync(a);
+  assert.equal(held(a.db).length, 1);
+  // A restart opens the same database as a new object.
+  const reopened = new Proxy(a.db, {
+    get(target, key) {
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  }) as DB;
+  await sync({ ...a, db: reopened });
+  assert.equal(held(a.db).length, 0);
+  assert.equal(getAccountWithBalance(a.db, acc)!.balance, -100);
+});
+
+test("a newer write or delete replaces a quarantined one; an older one doesn't", async () => {
+  const { a, acc, put, tx } = await withServerRecords();
+  put("transaction", TX, hlcAt(1000), tx({ amount: -5 }));
+  await sync(a);
+  assert.equal(held(a.db).length, 1);
+  updateQuarantine(a.db, [], [{ ...quarantined(TX, "1000000000000-0000-old") }]);
+  assert.notEqual(held(a.db)[0].hlc, "1000000000000-0000-old");
+
+  // Deleted elsewhere, and this device never had the row.
+  put("transaction", TX, hlcAt(2000), null);
+  await sync(a);
+  assert.equal(held(a.db).length, 0);
+  assert.equal(getTransaction(a.db, TX), null);
+
+  // Valid again, then a bad write that a local edit overtakes.
+  put("transaction", TX, hlcAt(3000), tx());
+  await sync(a);
+  assert.equal(getAccountWithBalance(a.db, acc)!.balance, -100);
+  put("transaction", TX, hlcAt(4000), tx({ amount: -5 }));
+  await sync(a);
+  assert.equal(held(a.db).length, 1);
+  updateTransaction(a.db, TX, { type: "expense", accountId: acc, amount: 700, occurredAt: "2026-10-02" });
+  await sync(a);
+  assert.equal(held(a.db).length, 0);
+  assert.equal(getAccountWithBalance(a.db, acc)!.balance, -700);
+});
+
+test("the cursor and the quarantine are saved together or not at all", async () => {
+  const { a, put, tx } = await withServerRecords();
+  put("transaction", TX, hlcAt(1000), tx({ amount: -5 }));
+  const before = getCursor(a.db);
+  // As if the app died between the two: the quarantine can't be written.
+  a.db.run(sql`create trigger fail_q before insert on sync_quarantine begin select raise(abort, 'disk full'); end`);
+  const failed = await runSync(a);
+  assert.ok(!failed.ok);
+  assert.equal(getCursor(a.db), before);
+  a.db.run(sql`drop trigger fail_q`);
+  await sync(a);
+  assert.equal(held(a.db).length, 1);
+  assert.ok(getCursor(a.db) > before);
+});
+
+test("records this device's key can't open are kept without holding up the rest", async () => {
+  const { a, acc, put, tx } = await withServerRecords();
+  put("transaction", TX, hlcAt(1000), tx(), { key: randomKey() });
+  put("transaction", "cccccccc-0000-4000-8000-000000000002", hlcAt(1001), tx(), { keyVersion: 7 });
+  put("transaction", "cccccccc-0000-4000-8000-000000000003", hlcAt(1002), tx({ amount: 250 }));
+  const result = await runSync(a);
+  assert.ok(result.ok && result.rejected === 2);
+  assert.equal(held(a.db).length, 2);
+  assert.equal(getAccountWithBalance(a.db, acc)!.balance, -250);
+  await sync(a);
+  assert.equal(held(a.db).length, 2);
+});
+
+test("the quarantine survives signing in again, and goes with the cursor, the account and a wipe", async () => {
+  const { server, a, user } = await withServerRecords();
+  const hold = () => updateQuarantine(a.db, [], [quarantined("q")]);
+  hold();
+  await sync(a); // a token refresh or a sync leaves it
+  server.now += 20 * 60 * 1000;
+  await sync(a);
+  assert.equal(held(a.db).length, 1);
+  beginSession(a.db, { id: user.id, email: EMAIL }, 1);
+  assert.equal(held(a.db).length, 1, "same account");
+  beginSession(a.db, { id: "someone-else", email: "kofi@example.com" }, 1);
+  assert.equal(held(a.db).length, 0, "another account");
+  hold();
+  setKeyVersion(a.db, 1, { resync: false });
+  assert.equal(held(a.db).length, 1);
+  setKeyVersion(a.db, 2, { resync: true });
+  assert.equal(held(a.db).length, 0, "full pull");
+  hold();
+  clearSyncState(a.db);
+  assert.equal(held(a.db).length, 0, "signed out");
+  hold();
+  a.db.insert(schema.syncOversized).values({ id: "o", collection: "transaction" }).run();
+  deleteAllLocalData(a.db);
+  assert.equal(held(a.db).length + a.db.select().from(schema.syncOversized).all().length, 0);
+});
+
+const oversized = (db: DB) => db.select().from(schema.syncOversized).all().map((r) => r.id);
+
+test("a row too large to push keeps being reported, doesn't hold up others, and goes once it fits", async () => {
+  const { a, acc, user } = await withServerRecords();
+  const draft = { type: "expense" as const, accountId: acc, amount: 100, occurredAt: "2026-10-01" };
+  const big = createTransaction(a.db, { ...draft, note: "x".repeat(20_000) });
+  const small = createTransaction(a.db, { ...draft, note: "fine" });
+  for (let i = 0; i < 2; i++) {
+    const r = await runSync(a);
+    assert.ok(!r.ok);
+    assert.match(r.error, /^1 change is too large to sync/);
+    assert.deepEqual(oversized(a.db), [big]);
+    assert.equal(hasOutbox(a.db), false, "doesn't set off a sync by itself");
+  }
+  assert.ok(getSyncStatus(a.db).failingSince, "so Home's banner can show");
+  assert.ok(user.records.has(small) && !user.records.has(big));
+
+  updateTransaction(a.db, big, { ...draft, note: "short" });
+  await sync(a);
+  assert.deepEqual(oversized(a.db), []);
+  assert.ok(user.records.has(big));
+  assert.equal(getSyncStatus(a.db).lastError, null);
+
+  // Deleting one settles it too: a tombstone always fits.
+  const other = createTransaction(a.db, { ...draft, note: "x".repeat(20_000) });
+  assert.equal((await runSync(a)).ok, false);
+  deleteTransaction(a.db, other);
+  await sync(a);
+  assert.deepEqual(oversized(a.db), []);
+  assert.equal(user.records.get(other)?.deleted, true);
+});
+
+test("the push mark and the rows too large for it are saved together or not at all", async () => {
+  const { a, acc } = await withServerRecords();
+  createTransaction(a.db, { type: "expense", accountId: acc, amount: 100, note: "x".repeat(20_000), occurredAt: "2026-10-01" });
+  a.db.run(sql`create trigger fail_o before insert on sync_oversized begin select raise(abort, 'disk full'); end`);
+  const { rows, mark } = collectOutbox(a.db);
+  assert.throws(() => finishPush(a.db, mark, [], rows));
+  assert.equal(countOutbox(a.db), 1, "still waiting");
+});
+
+test("rows an older build found too large and forgot are found again, once", async () => {
+  const { a, acc, user } = await withServerRecords();
+  const big = createTransaction(a.db, { type: "expense", accountId: acc, amount: 100, note: "x".repeat(20_000), occurredAt: "2026-10-01" });
+  await runSync(a);
+  // What an older build left: the mark past the row, and no record of it.
+  a.db.delete(schema.syncOversized).run();
+  a.db.run(sql`delete from meta where key = 'sync_oversized_scan'`);
+  assert.equal(hasOutbox(a.db), false);
+  const seq = user.seq;
+  assert.equal((await runSync(a)).ok, false);
+  assert.deepEqual(oversized(a.db), [big]);
+  assert.equal(user.seq, seq, "nothing else was stored again");
+  rescanForOversized(a.db);
+  assert.equal(hasOutbox(a.db), false);
 });
 
 test("a database too broken to record a failure: the sync reports it, and the next one works", async () => {

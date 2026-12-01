@@ -84,6 +84,73 @@ for (const [name, width] of [["sidebar", 1280], ["rail", 800], ["phone", 390]] a
   });
 }
 
+/** Ten transactions added long ago, and no export since. */
+async function importOldData(page: Page) {
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByText("Import JSON backup").filter({ visible: true }).click();
+  const account = { id: "acct", name: "Wallet", currency: "USD", openingBalance: 100, type: "cash" };
+  const transactions = Array.from({ length: 10 }, (_, i) => ({
+    id: `tx${i}`,
+    type: "expense",
+    accountId: "acct",
+    amount: 100,
+    currency: "USD",
+    occurredAt: "2026-01-01",
+    createdAt: "2026-01-01T00:00:00.000Z",
+  }));
+  await (await chooser).setFiles({
+    name: "backup.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ format: "pernce-mobile-backup", version: 2, accounts: [account], transactions })),
+  });
+  await expect(page.getByText("10 transactions")).toBeVisible();
+}
+
+const REMINDER = "Back up your data";
+
+for (const [name, width] of [["sidebar", 1280], ["phone", 390]] as const) {
+  test(`${name}: the backup reminder waits in the bell, and Not now hides it, also after a reload`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await start(page, width);
+    await page.goto("/app/data");
+    await importOldData(page);
+    // Leaving the page sooner than the app saves would lose the import.
+    await page.waitForTimeout(1500);
+    if (width < 768) await page.goto("/app/");
+    const needsAttention = page.getByRole("button", { name: "Notifications, 1 needs attention" }).filter({ visible: true });
+    await expect(needsAttention.first()).toBeVisible();
+    // Unlike a problem, it neither opens the panel nor is read out.
+    await page.waitForTimeout(1500);
+    await expect(page.getByText(REMINDER)).toBeHidden();
+    await expect(page.getByRole("alert").filter({ hasText: REMINDER })).toHaveCount(0);
+
+    await needsAttention.first().click();
+    await expect(page.getByText(REMINDER)).toBeVisible();
+    await page.getByRole("button", { name: "Not now" }).click();
+    await expect(page.getByText("No notifications")).toBeVisible();
+    await page.waitForTimeout(1500);
+    await page.reload();
+    await expect(bell(page).first()).toHaveAccessibleName("Notifications");
+    expect(errors).toEqual([]);
+  });
+}
+
+test("exporting from the backup reminder clears it, and Your data says when it was started", async ({ page }) => {
+  await start(page, 1280);
+  await page.goto("/app/data");
+  await expect(page.getByText(/Browsers can delete site data/)).toBeVisible();
+  await expect(page.getByText(/^Last export started/)).toHaveCount(0);
+  await importOldData(page);
+  await bell(page).click();
+  const panel = page.getByRole("dialog", { name: "Notifications" });
+  const download = page.waitForEvent("download");
+  await panel.getByRole("button", { name: "Export backup" }).click();
+  expect((await download).suggestedFilename()).toMatch(/^pernce-backup-.*\.json$/);
+  await expect(panel.getByText("No notifications")).toBeVisible();
+  await expect(page.getByText(/^Last export started/)).toBeVisible();
+});
+
 test("the panel waits while something is being typed, then opens", async ({ page }) => {
   await start(page, 1280);
   await page.goto("/app/data");

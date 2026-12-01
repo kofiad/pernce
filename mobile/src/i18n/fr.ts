@@ -280,6 +280,9 @@ export const fr: Messages = {
     importJson: "Importer une sauvegarde JSON",
     importCsv: "Importer un CSV",
     privacy: "Les fichiers sont créés sur ce téléphone et partagés uniquement là où vous les envoyez.",
+    lastExport: (date: string) => `Dernière exportation lancée : ${date}`,
+    browserStorage:
+      "Les navigateurs peuvent supprimer les données des sites. Exportez régulièrement une sauvegarde et conservez le fichier ailleurs. Sur iPhone ou iPad, ajoutez aussi Pernce à l’écran d’accueil. Cela ne remplace pas une sauvegarde.",
   },
 
   onboarding: {
@@ -291,7 +294,8 @@ export const fr: Messages = {
     notNow: "Plus tard",
     headline: "Chaque compte.\nChaque devise.",
     intro: "Pernce garde votre argent sur ce téléphone. Ni compte, ni réseau nécessaires.",
-    introWeb: "Pernce garde votre argent dans ce navigateur. Ni compte, ni réseau nécessaires.",
+    introWeb:
+      "Pernce garde votre argent dans ce navigateur. Ni compte, ni réseau nécessaires. Les navigateurs peuvent supprimer les données des sites : exportez régulièrement une sauvegarde.",
     nameOptional: "Votre prénom (facultatif)",
     namePlaceholder: "Ama",
     baseCurrency: "Devise de référence",
@@ -323,6 +327,8 @@ export const fr: Messages = {
     notSaving: "Les modifications ne sont pas enregistrées",
     notSavingBody:
       "Ce navigateur n’enregistre pas les données de Pernce. Son espace de stockage est peut-être plein. Gardez cet onglet ouvert, sinon vous perdrez vos dernières modifications. Pernce continue d’essayer.",
+    backupDue: "Sauvegardez vos données",
+    backupDueBody: "Vos données sont uniquement sur cet appareil. Exportez une sauvegarde et conservez le fichier ailleurs.",
   },
 
   errorScreen: {

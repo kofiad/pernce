@@ -255,8 +255,16 @@ collisions are settled before anything is pushed.
 - Last writer wins per row: a pulled record replaces the local row only if its
   HLC is later. A tombstone is just a later write.
 - Pulled payloads are untrusted input and are validated with the same rules
-  as a local write before they touch the database; failures are counted and
-  skipped.
+  as a local write before they touch the database. One that fails, or can't
+  be decrypted, doesn't hold up the rest: it is kept on the device, still
+  encrypted (`sync_quarantine`, saved in the same transaction as the cursor
+  that moves past it; `mobile/src/sync/quarantine.ts`). It is tried again on
+  the first sync after the app starts and after any pull that applied
+  something, by the same rules, and dropped once it applies or a newer write
+  or delete replaces it. The Sync screen says how many there are. A full
+  pull, another account, signing out and a local wipe clear them. An app
+  update that changes what can be read (`COMPATIBILITY_SIGNATURE` in
+  `engine.ts`) pulls everything again once.
 - Natural-key collisions (two devices each created the budget for
   "Groceries, Oct", or seeded a "Groceries" category, or more than one
   profile) are settled deterministically by keeping the row with the lowest
@@ -265,8 +273,11 @@ collisions are settled before anything is pushed.
 - Balances are never synced: they are derived from the ledger, so merged
   ledgers can't produce inconsistent balances. The worst case is that one
   device's edit is overwritten by a later one.
-- A record whose ciphertext is too large for the limit is skipped and reported
-  as an error.
+- A record whose ciphertext is too large for the limit doesn't hold up the
+  others. Its id is kept on the device (`sync_oversized`, saved in the same
+  transaction as the push mark), and every sync tries the row as it is then
+  and reports an error until it fits or is deleted. New notes are limited to
+  2,000 characters, which fits.
 
 **When sync runs** (`mobile/src/lib/sync.ts`): at app start, on return to the
 foreground, on a timer while the app is in the foreground (`pollDelay` in

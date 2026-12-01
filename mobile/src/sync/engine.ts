@@ -8,22 +8,28 @@ import { COLLECTION_BY_NAME, toPayload } from "./collections";
 import type { SyncContext } from "./context";
 import { decryptRecord, encryptRecord, unwrapDataKey } from "./crypto";
 import { applyIncoming, type IncomingRecord } from "./merge";
-import { collectOutbox } from "./outbox";
+import { collectOutbox, collectOversized, finishPush, type OutboxRow } from "./outbox";
+import { dropSuperseded, retryQuarantined, updateQuarantine } from "./quarantine";
 import {
   getCursor,
   getKeyVersion,
   getSyncStatus,
   recordSyncResult,
-  repullIfCurrenciesChanged,
+  repullIfCompatibilityChanged,
+  rescanForOversized,
   setCursor,
   setKeyVersion,
-  setPushMark,
   setSyncState,
 } from "./state";
 
-/** Identifies the set of currencies this build accepts (see
- * repullIfCurrenciesChanged). */
-const CURRENCY_SIGNATURE = CURRENCIES.map((c) => c.code).join(",");
+/** Identifies what this build can read (see repullIfCompatibilityChanged):
+ * a number to raise when the rules for pulled records change, and the
+ * currencies it accepts. 2: rejected records are kept (quarantine.ts), so
+ * the ones older builds skipped are fetched once more. */
+const COMPATIBILITY_SIGNATURE = `2:${CURRENCIES.map((c) => c.code).join(",")}`;
+
+/** Databases whose quarantine has been retried since the app started. */
+const retriedSinceLaunch = new WeakSet<object>();
 
 /** One sync run: pull every change since the cursor and merge it, then
  * push this device's outbox (docs/sync.md). Pulling first
@@ -60,7 +66,8 @@ async function runAndRecord(ctx: SyncContext): Promise<SyncResult> {
   let result: SyncResult;
   let changed = true;
   try {
-    repullIfCurrenciesChanged(db, ctx.currencySignature ?? CURRENCY_SIGNATURE);
+    repullIfCompatibilityChanged(db, ctx.compatibilitySignature ?? COMPATIBILITY_SIGNATURE);
+    rescanForOversized(db);
     const counts = await syncPass(ctx, true);
     result = { ok: true, ...counts };
     // A poll that found nothing is the common case: leave the database and
@@ -69,7 +76,7 @@ async function runAndRecord(ctx: SyncContext): Promise<SyncResult> {
     const quiet = counts.pulled + counts.pushed + counts.rejected === 0 && before.lastError === null;
     changed = !quiet;
     const fresh = before.lastSyncAt !== null && Date.now() - new Date(before.lastSyncAt).getTime() < QUIET_STAMP_MS;
-    if (!(quiet && fresh)) recordSyncResult(db, { error: null, rejected: counts.rejected });
+    if (!(quiet && fresh)) recordSyncResult(db, { error: null });
   } catch (e) {
     rollBackLeftover(db);
     result = { ok: false, error: describeError(e) };
@@ -132,12 +139,15 @@ async function syncPass(ctx: SyncContext, mayFollowKeyChange: boolean): Promise<
     return syncPass(ctx, false);
   };
 
+  dropSuperseded(db);
   let pulled = 0;
   let rejected = 0;
+  let applied = 0;
   for (;;) {
     const page = await api.pull(getCursor(db));
     if (page.keyVersion !== keyVersion) return followKeyChange();
     const incoming: IncomingRecord[] = [];
+    const unreadable = new Map<string, string>();
     for (const r of page.records) {
       if (alreadyHave(db, r)) continue;
       if (r.deleted) {
@@ -147,12 +157,25 @@ async function syncPass(ctx: SyncContext, mayFollowKeyChange: boolean): Promise<
       try {
         if (r.keyVersion !== keyVersion || !r.ciphertext) throw new Error("Encrypted with an old key");
         incoming.push({ ...r, payload: decryptRecord(dataKey, r.collection, r.id, r.ciphertext) });
-      } catch {
-        rejected++;
+      } catch (e) {
+        unreadable.set(r.id, e instanceof Error ? e.message : String(e));
       }
     }
     try {
-      rejected += applyIncoming(db, incoming, (tx) => setCursor(tx, page.cursor)).length;
+      const invalid = applyIncoming(db, incoming, (tx, failed) => {
+        const reasons = new Map([...unreadable, ...failed.map((f) => [f.id, f.reason] as const)]);
+        updateQuarantine(
+          tx,
+          page.records,
+          page.records.flatMap((r) => {
+            const reason = reasons.get(r.id);
+            return reason === undefined ? [] : [{ ...r, reason }];
+          }),
+        );
+        setCursor(tx, page.cursor);
+      });
+      rejected += unreadable.size + invalid.length;
+      applied += incoming.length - invalid.length;
     } catch (e) {
       // Nothing after this page arrives until it applies, so say so.
       throw new Error(PULL_SAVE_FAILED, { cause: e });
@@ -162,13 +185,23 @@ async function syncPass(ctx: SyncContext, mayFollowKeyChange: boolean): Promise<
     if (!page.hasMore) break;
   }
 
+  // What was wrong with a quarantined record may have just been put right by
+  // another one, or by the app's update. Not on every poll: nothing changed.
+  if (applied > 0 || !retriedSinceLaunch.has(db)) {
+    const settled = retryQuarantined(db, dataKey, keyVersion);
+    retriedSinceLaunch.add(db);
+    pulled += settled;
+    if (settled > 0) notifyChange();
+  }
+
   const { rows, mark } = collectOutbox(db);
+  const inOutbox = new Set(rows.map(({ row }) => row.id));
   const records: SyncRecord[] = [];
-  let tooLarge = 0;
-  for (const { def, row } of rows) {
+  const tooLarge: OutboxRow[] = [];
+  for (const { def, row } of [...rows, ...collectOversized(db).filter((o) => !inOutbox.has(o.row.id))]) {
     const ciphertext = row.deleted ? null : encryptRecord(dataKey, def.collection, row.id, toPayload(row));
     if (ciphertext && ciphertext.length > SYNC_LIMITS.recordCiphertext) {
-      tooLarge++;
+      tooLarge.push({ def, row });
       continue;
     }
     records.push({ id: row.id, collection: def.collection, hlc: row.updatedAt, deleted: row.deleted, keyVersion, ciphertext });
@@ -184,8 +217,11 @@ async function syncPass(ctx: SyncContext, mayFollowKeyChange: boolean): Promise<
     // server ignores what it already has.
     throw e;
   }
-  setPushMark(db, mark);
-  if (tooLarge > 0) throw new Error(`${tooLarge} change${tooLarge === 1 ? " is" : "s are"} too large to sync (very long notes?).`);
+  finishPush(db, mark, records, tooLarge);
+  // Every run says so until they fit, so it isn't missed.
+  if (tooLarge.length > 0) {
+    throw new Error(`${tooLarge.length} change${tooLarge.length === 1 ? " is" : "s are"} too large to sync (very long notes?).`);
+  }
   return { pulled, pushed: records.length, rejected };
 }
 

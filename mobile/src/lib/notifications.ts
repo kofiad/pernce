@@ -1,17 +1,31 @@
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
+import { backupDue } from "../data/backupReminder";
 import { saveFailing, subscribeSaveHealth } from "../db/saveHealth";
+import { useData } from "./hooks";
 
-/** What the bell and its panel show (pernce_design.md, notification-bell).
- * Problems that need attention now, so each one goes by itself when it's
- * over; nothing here is stored or dismissed. */
-export type AppNotification = { kind: "not_saving" };
+/** What the bell and its panel show (pernce_design.md, notification-bell):
+ * - `not_saving`: a problem. It goes by itself when it's over, and can't be
+ *   dismissed.
+ * - `backup_due`: a reminder (data/backupReminder.ts). An export clears it
+ *   and "Not now" hides it for a while. */
+export type AppNotification = { kind: "not_saving" | "backup_due" };
 
-const NONE: AppNotification[] = [];
-const NOT_SAVING: AppNotification[] = [{ kind: "not_saving" }];
-const current = () => (saveFailing() ? NOT_SAVING : NONE);
+/** The browser keeps refusing to save. The only thing that opens the panel
+ * by itself. */
+export function useNotSaving(): boolean {
+  return useSyncExternalStore(subscribeSaveHealth, saveFailing, saveFailing);
+}
 
 export function useNotifications(): AppNotification[] {
-  return useSyncExternalStore(subscribeSaveHealth, current, current);
+  const notSaving = useNotSaving();
+  const due = useData((d) => backupDue(d));
+  return useMemo(() => {
+    const items: AppNotification[] = [];
+    if (notSaving) items.push({ kind: "not_saving" });
+    // One request to export at a time: the problem's has the same button.
+    else if (due) items.push({ kind: "backup_due" });
+    return items;
+  }, [notSaving, due]);
 }
 
 /** `auto`: the panel opened by itself, so it mustn't take focus. */

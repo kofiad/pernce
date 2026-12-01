@@ -51,6 +51,10 @@ import { showAlert } from "../lib/alert";
 /** Up to 6 significant digits, no trailing zeros: 14.6, 0.0685. */
 const fmtRate = (n: number) => String(Number(n.toPrecision(6)));
 
+/** Keeps a new note well inside what one synced record can hold. A longer
+ * one from before this limit, or an import, can still be edited. */
+const MAX_NOTE_LENGTH = 2000;
+
 /** M15–M19 New / edit transaction (sheet). A transfer between currencies
  * takes the amount received or the rate used (core derives the other),
  * and an optional fee from the sending account. */
@@ -376,7 +380,7 @@ export default function TransactionScreen() {
       {/* Side by side in the wide dialog (W09). */}
       <View style={wide ? { flexDirection: "row", gap: 16 } : null}>
         <View style={wide ? { flex: 1 } : null}>
-          <Field label={t.common.note} value={note} onChangeText={setNote} placeholder={t.common.notePlaceholder} />
+          <Field label={t.common.note} value={note} onChangeText={setNote} placeholder={t.common.notePlaceholder} maxLength={Math.max(MAX_NOTE_LENGTH, existing?.note?.length ?? 0)} />
         </View>
         <View style={wide ? { flex: 1 } : null}>
           <DateField value={date} onChange={setDate} />

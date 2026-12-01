@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, Platform, View } from "react-native";
 import { Icon } from "../components/Icon";
 import { Button, Card, Group, GroupLabel, Inline, NavHeader, Note, Row, Screen, T } from "../components/ui";
 import {
@@ -8,9 +8,10 @@ import {
   importTransactionsCsv,
   type ImportReport,
 } from "../data/backup";
+import { lastExportStarted } from "../data/backupReminder";
 import { countTransactions } from "../data/transactions";
 import { db } from "../db/client";
-import { translateError } from "../i18n";
+import { shortDate, translateError } from "../i18n";
 import { shareBackup } from "../lib/backupFile";
 import { useData } from "../lib/hooks";
 import { useT } from "../lib/i18n";
@@ -73,6 +74,7 @@ export default function DataScreen() {
   const { c } = useTheme();
   const t = useT();
   const rows = useData(countTransactions);
+  const exportedAt = useData(lastExportStarted);
   const [busy, setBusy] = useState<string | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
 
@@ -130,6 +132,11 @@ export default function DataScreen() {
           </View>
         </Inline>
         <Button label={t.data.exportBackup} icon="upload" onPress={exportJson} loading={busy === "json"} />
+        {exportedAt ? (
+          <T variant="caption" color={c.stone} style={{ marginTop: 12 }}>
+            {t.data.lastExport(shortDate(new Date(exportedAt), t))}
+          </T>
+        ) : null}
       </Card>
       <Card>
         <Inline style={{ marginBottom: 12, alignItems: "flex-start" }}>
@@ -153,6 +160,11 @@ export default function DataScreen() {
       <Note icon="shield" style={{ marginTop: 16 }}>
         {t.data.privacy}
       </Note>
+      {Platform.OS === "web" ? (
+        <Note icon="alert" style={{ marginTop: 8 }}>
+          {t.data.browserStorage}
+        </Note>
+      ) : null}
     </Screen>
   );
 }
