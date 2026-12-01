@@ -44,7 +44,7 @@ In scope:
   anyone else, read or tamper with synced data, bypass authentication,
   recover a user's keys, or take over an account (`mobile/src/sync/`,
   `web/src/sync/`, `core/src/sync.ts`; design in
-  [`docs/mobile-scope.md`](docs/mobile-scope.md) §5–6).
+  [`docs/sync.md`](docs/sync.md)).
 - **The server** (`web/`): the API, crons, rate limits and quotas.
 - **The app** (`mobile/`): local data exposure, the app lock, import and
   export (CSV/backup) parsing.

@@ -183,7 +183,8 @@ core/                  @pernce/core — framework-free money logic (currency,
                        app; `pnpm test` runs its tests
 mobile/                @pernce/mobile — the offline-first Expo app for
                        iOS, Android and the web; see mobile/README.md
-docs/                  sync.md (sync design), mobile-scope.md (mobile plan),
+docs/                  roadmap.md (what's frozen), sync.md (sync design),
+                       mobile-scope.md (the original mobile plan),
                        development.md, deployment.md, web-deployment.md,
                        design/ (design system)
 scripts/               release tooling (version.mjs, release-notes.mjs)

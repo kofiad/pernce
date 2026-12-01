@@ -185,11 +185,9 @@ export const ACCOUNT_TYPES = [
   { value: "other", label: "Other" },
 ] as const;
 
-/** Swatches shown in the account color picker. Each entry must resolve to a
- * `--color-{token}` custom property in globals.css (see tokenColor). To add
- * more, define the CSS var there (in both the :root and @theme inline
- * blocks), add it to tokens.ts for the mobile app, and append the token
- * name here — the picker UI wraps automatically. */
+/** Swatches shown in the account color picker. Each is the name of a color
+ * in tokens.ts. To add one, add the color there and its name here; the
+ * picker wraps automatically. */
 export const ACCOUNT_COLORS = [
   "primary",
   "accent-light-blue",

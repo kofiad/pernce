@@ -1,6 +1,9 @@
 # Launch checklist
 
-Steps only the owner can do. Nothing here is automated.
+> **Status: history.** These are the steps for the first public release in
+> November 2026, which only the owner could do. [roadmap.md](roadmap.md) says
+> what's happening now. Sections 1 and 3 are as they were written: this page
+> doesn't say whether each step was done.
 
 ## 1. Clear the GitHub Actions billing lock
 
@@ -14,14 +17,14 @@ comes from an old unpaid invoice or an expired card.
    green, then tag the first public release:
    `git tag v2026.11.1 && git push origin v2026.11.1` (the Release workflow
    creates the GitHub Release from `CHANGELOG.md`; the v2026.11.0 tag stays
-   without a release page). No APK for now: the mobile job skips with a
-   warning until the EAS setup in CONTRIBUTING.md, "Releases", is done.
+   without a release page). That release had no APK. Releases from
+   v2026.11.2 have one.
 
-## 2. pernce.com (done 2026-11-22, except the www redirect)
+## 2. pernce.com (done)
 
-The store web app is live at <https://pernce.com> (Worker `pernce-app`).
-What remains is step 6, the `www` redirect. To redeploy after changes, run
-step 4 again. The original steps, for reference:
+The landing page is live at <https://pernce.com>, with the app at `/app/`
+(Worker `pernce-app`), and `www` redirects there. To redeploy after changes,
+run step 4 again. The original steps, for reference:
 
 Follow the full checklist and caveats in
 [web-deployment.md](web-deployment.md); in short:

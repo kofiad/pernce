@@ -25,25 +25,24 @@ The Claude Code features I leaned on most were plan mode, subagents, skills and 
 
 Instructions are only requests. These are the checks that don't depend on the agent remembering them.
 
-**CI** ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs on every pull request and on pushes to `main`, and a release tag runs it again before releasing. The `verify` job runs `pnpm audit`, core tests, lint, the web typecheck and build, the web tests, `db:verify` (in-memory libSQL), `db:verify:d1` (a local Cloudflare D1), the Worker dry-run bundle, and the core build. It also checks that package versions match the tag and that the CHANGELOG has a section for it. The `mobile` job runs typecheck, lint, tests, and builds both web exports, failing if the store (offline-only) export contains the personal variant marker.
+**CI** ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs on every pull request and on pushes to `main`, and a release tag runs it again before releasing. The `verify` job runs `pnpm audit` on the server and core packages, core tests, lint, the web typecheck and build, the web tests, `db:verify` (in-memory libSQL), `db:verify:d1` (a local Cloudflare D1), the Worker dry-run bundle, and the core build. It also checks that package versions match the tag and that the CHANGELOG has a section for it. The `mobile` job runs `pnpm audit` on the app's own packages, typecheck, lint and tests, and builds the personal web export. The `site` job builds the landing page and the store (offline-only) web app, fails if the store app contains the personal variant marker, and runs the browser tests. The root audit ignores one advisory, in build tooling with no fix yet (see `docs/development.md`).
 
-**Tests**, counted by grepping `it(`/`test(` calls and `check(` calls in the files below:
+**Tests.** Counts go out of date, so run them instead. These are tests, not a coverage figure:
 
-| Package | Where | Count |
+| Package | What | Run |
 | --- | --- | --- |
-| core | `core/src/*.test.ts` (one file per module) | 31 tests |
-| web | `web/test/*.test.ts` (HTTP tests, Worker handlers on local D1) | 62 tests |
-| web | `web/scripts/sync-checks.ts` (run on libSQL and on D1) | 87 `check(...)` calls |
-| mobile | `mobile/src/**/*.test.ts` (7 files, on `node:sqlite`) | 69 tests |
-
-These are counts of test declarations, not a coverage figure.
+| core | One file per module (`core/src/*.test.ts`) | `pnpm test` |
+| web | HTTP tests, and the Worker's handlers on a local D1 (`web/test/`) | `pnpm run test:web` |
+| web | The sync server's checks (`web/scripts/sync-checks.ts`), on libSQL and on D1 | `pnpm run db:verify`, `pnpm run db:verify:d1` |
+| mobile | The data layer, migrations and sync between devices (`mobile/src/**/*.test.ts`, on `node:sqlite`) | `cd mobile && pnpm test` |
+| site | The landing page and the store web app in Chromium (`web/tests/site/`) | `pnpm run build:store-app`, then `pnpm run test:site` |
 
 **Lint rules that encode architecture**, so a violation fails the build rather than relying on review:
 
 - `web/eslint.config.mjs` bans `.transaction(` calls: "D1 has no interactive transactions: use runBatch() from src/db/batch.ts."
 - `mobile/eslint.config.js` restricts imports of the sync wiring and its native modules: "Personal build only: reach the sync wiring through syncApp() (src/lib/syncFeature.ts)." This keeps the store build, which ships offline-only, from linking sync.
 
-**Release cadence.** [`CHANGELOG.md`](../CHANGELOG.md) has six releases from 2026.10.0 (2026-09-30) to 2026.11.0 (2026-11-19), each with its own section.
+**Release cadence.** [`CHANGELOG.md`](../CHANGELOG.md) has a section for every release, starting with 2026.10.0 (2026-09-30).
 
 ## What I learned
 
@@ -53,7 +52,7 @@ These are counts of test declarations, not a coverage figure.
 
 **What went wrong.** Sometimes Claude went off on a tangent and did things I hadn't asked for. That's why the guardrails exist: ask first, no commit or push without my approval each time, keep work local, and the architecture rules that lint enforces.
 
-**How I check the work.** All of it: I read the diffs, the tests and CI run on every change, and I use the app myself every day. So far it hasn't cost me any money beyond registering the domain, and the guardrails kept my data safe.
+**How I check the work.** All of it: I read the diffs, the tests and CI run on every change, and I use the app myself every day. The guardrails don't catch everything. On 28 November 2026 I fixed a bug that could corrupt the web app's saved database when it was reopened. expo-sqlite was passing SQLite the wrong sizes. The fix came with checks on every saved copy, a recovery screen, and browser tests that reopen a growing database. The [changelog](../CHANGELOG.md) has the details.
 
 **What surprised me.** How good the code Claude Code writes is. The quality impressed me.
 
@@ -61,7 +60,7 @@ These are counts of test declarations, not a coverage figure.
 
 **My advice.** Read the code and understand what's going on. Don't trust the AI blindly.
 
-**For the record.** The first release, 2026.10.0, shipped on 2026-09-30. I've used Pernce daily since September 2026, and the repo went public in November 2026. Hosting runs on free tiers (Vercel Hobby, Turso, Cloudflare), so the only cost has been the domain.
+**For the record.** The first release, 2026.10.0, shipped on 2026-09-30. I've used Pernce daily since September 2026, and the repo went public in November 2026. Hosting runs on free tiers (Vercel Hobby, Turso, Cloudflare), so hosting has cost nothing beyond the domain. That doesn't include Claude Code.
 
 ## Try it yourself
 

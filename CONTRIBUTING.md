@@ -63,8 +63,12 @@ on `node:sqlite`), the server in `web/test/`.
 
 These come up most in review. The full list is in the package guides.
 
-- **Money is integer minor units** per currency (`toMinor` / `fromMinor` in
-  `core`). Convert only at the UI edges; never do money maths in floats.
+- **Amounts are stored as integer minor units**, in each currency's own
+  decimals (`currencyDecimals`, `toMinor` / `fromMinor` in `core`). Convert
+  only at the UI edges, and keep balances and anything stored in integers.
+  Only currency conversion and reports use floats, for display.
+- **Every currency conversion takes a date** (`convertAmount`), and can fail:
+  an amount with no rate is left out and named, never guessed.
 - **Mobile balances are never stored**: they're derived from the opening
   balance and the transactions. Every read filters out `deleted` rows, and
   writes go through core's `resolveTransactionInput`.
@@ -129,19 +133,17 @@ every package is at the tagged version, runs the tests, lint, typecheck and
 
 The web app isn't a release artifact: Vercel deploys `main` as usual.
 
-**One-time setup for mobile builds.** The mobile job is skipped with a
-warning until this is done:
+**Mobile builds.** The EAS project is linked (`extra.eas.projectId` in
+`mobile/app.json`). The job needs an `EXPO_TOKEN` repository secret (an
+access token from expo.dev, Account settings → Access tokens) and is skipped
+with a warning without one. CI builds run non-interactively, so they use
+the Android signing key EAS already holds and can't generate one. To build
+a release again, use Actions → Release → Run workflow with its tag.
 
-1. `cd mobile && pnpm dlx eas-cli@latest login && pnpm dlx eas-cli@latest init`,
-   then commit the `extra.eas.projectId` it adds to `app.json`.
-2. Create the Android signing key once, interactively:
-   `pnpm dlx eas-cli@latest credentials -p android` (let EAS generate a
-   keystore; all profiles share it). CI builds run
-   non-interactively and can't generate one.
-3. Create an access token at expo.dev (Account settings → Access tokens) and
-   add it as the `EXPO_TOKEN` repository secret on GitHub.
-4. Re-run the release for an existing tag from Actions → Release → Run
-   workflow.
+A fork needs its own project, key and token: set `EAS_OWNER` and
+`EAS_PROJECT_ID` (`mobile/README.md`, "App ID, EAS project and the old
+name"), then create a key once with
+`cd mobile && pnpm dlx eas-cli@latest credentials -p android`.
 
 ## License
 

@@ -46,14 +46,18 @@ also build your own as described in [`mobile/README.md`](mobile/README.md).
 I'm a Forward Deployed Engineer and I travel between countries for work. I
 hold money in several currencies across wallets and bank accounts, and I
 needed one place to track all of it, set budgets and see where my money
-goes. I couldn't find anything free and open source that fit, so I built it.
-I've used it daily since September 2026.
+goes. I wanted multi-currency tracking, offline use and encrypted sync
+together, and I wanted to learn Claude Code, so I built it. I've used it
+daily since September 2026.
 
 ## Features
 
 - About 150 ISO 4217 currencies, with net worth in your base currency
-- Daily exchange rates, plus manual rates when you want your own
-- Money stored as integer minor units, never floats
+- Daily exchange rates, plus manual rates when you want your own; past
+  amounts use the market rate from then (weekly and month-end rates, back to
+  March 2024)
+- Amounts stored as integer minor units with each currency's own decimals
+  (converting between currencies and reports use floating point)
 - Accounts of any kind, including mobile money
 - Income, expenses and transfers, including cross-currency transfers with fees
 - Budgets, analytics and spending trends
@@ -74,10 +78,11 @@ flowchart LR
   end
   subgraph server["web/: one Hono app"]
     sync["Sync API<br/>stores ciphertext only"]
-    fx["FX rates API<br/>daily cron"]
+    fx["FX rates API<br/>daily cron (not used by the app)"]
   end
+  rates["jsDelivr, or its mirror<br/>public exchange rates"] -->|"today's and past rates"| app
+  rates --> fx
   app <-->|"encrypted records (optional)"| sync
-  fx -->|"GET /api/fx"| app
   server -.- hosts["Hosts: Vercel + Turso (personal, live)<br/>Cloudflare Workers + D1 (built, not deployed)"]
   site["pernce.com: landing page, and the offline app at /app<br/>as static files on Cloudflare"] -.->|"serves"| app
 ```
@@ -112,6 +117,7 @@ project structure), [`mobile/README.md`](mobile/README.md) and
 | Deployment | [`docs/deployment.md`](docs/deployment.md), [`docs/web-deployment.md`](docs/web-deployment.md) |
 | Development | [`docs/development.md`](docs/development.md) |
 | Mobile app | [`mobile/README.md`](mobile/README.md) |
+| What's being worked on, and what isn't | [`docs/roadmap.md`](docs/roadmap.md) |
 | Release notes | [`CHANGELOG.md`](CHANGELOG.md) |
 
 ## Built with Claude Code

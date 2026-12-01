@@ -6,6 +6,8 @@ for itself. This page describes how it works today. The wire types and
 limits live in `core/src/sync.ts`; the server in `web/src/sync/` and
 `web/src/routes/sync.ts`; the client in `mobile/src/sync/`.
 
+Making sync public or paid is frozen ([roadmap.md](roadmap.md)).
+
 Sync exists only in the **personal build** (`APP_VARIANT=personal`,
 `mobile/app.config.ts`). The store build ships offline-only and doesn't link
 sync's native modules; app code reaches sync only through `syncApp()` in

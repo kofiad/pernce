@@ -1,8 +1,8 @@
 import { sql } from "drizzle-orm";
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
-/** Local SQLite schema. Mirrors web/src/db/schema.ts, adapted for an
- * offline, sync-ready device database (docs/mobile-scope.md §3, §5):
+/** Local SQLite schema, for an offline, sync-ready device database
+ * (docs/sync.md; mobile/README.md, "Data rules"):
  *
  * - Primary keys are UUIDs generated on the device.
  * - Money is INTEGER minor units in the row's own currency's precision
@@ -47,8 +47,8 @@ export const accounts = sqliteTable("accounts", {
   color: text("color").notNull().default("primary"),
   /** Null: the avatar shows the name's initials. */
   icon: text("icon"),
-  /** Minor units. The web app's stored running `balance` has no equivalent
-   * here: it's derived from this plus the ledger. May be negative. */
+  /** Minor units; may be negative. The balance is derived from this plus
+   * the ledger, never stored. */
   openingBalance: integer("opening_balance").notNull().default(0),
   archived: integer("archived", { mode: "boolean" }).notNull().default(false),
 });

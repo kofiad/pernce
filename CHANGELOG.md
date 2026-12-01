@@ -33,6 +33,9 @@ release pages are not public.
 
 ### Changed
 
+- `docs/roadmap.md` says what's frozen: paid sync, sync v2, the public API
+  Worker and store releases. Fixes continue, and so does sync in the
+  personal build. The other docs are brought up to date.
 - The app's logo is now the brand mark (the icon's P and coins) everywhere it
   shows: onboarding, the lock screen, and the web sidebar and rail. It used
   to be a green tile with a plain letter P.

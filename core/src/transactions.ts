@@ -55,7 +55,7 @@ export function needsTransferDestination(input: Pick<TransactionInput, "type" | 
  * and destination accounts, then settles the transfer-only fields.
  *
  * The transaction's currency must match the source account's currency. An
- * account's balance is a running *native-currency* total and balanceDeltas
+ * account's balance is a *native-currency* total and balanceDeltas
  * adds/subtracts verbatim with no FX conversion, so a mismatched currency
  * wouldn't fail, it would just silently post the wrong-currency amount into
  * the balance. For the same reason the destination's side of a transfer is
@@ -141,9 +141,8 @@ export type BalanceDelta = { accountId: string; delta: number };
  * subtracts `amount + fee` from the source and adds `transferAmount`
  * (already in the destination's currency) to the destination.
  *
- * The web app applies these to its stored running balances (negated to
- * reverse a transaction); the mobile app sums them over the ledger to
- * derive balances, which is what keeps them correct across sync. */
+ * The app sums them over the ledger to derive balances, which are never
+ * stored. That's what keeps them correct across sync. */
 export function balanceDeltas(
   t: Pick<ResolvedTransaction, "type" | "accountId" | "transferAccountId" | "amount" | "fee" | "transferAmount">,
 ): BalanceDelta[] {

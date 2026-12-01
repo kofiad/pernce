@@ -69,9 +69,19 @@ typecheck, web `build`, web tests, `db:verify`, `db:verify:d1`, `build:worker`,
 
 ## Architecture
 
-- **Money**: integer minor units per currency precision (core `toMinor`/
-  `fromMinor`); convert only at UI edges. FX rates are stored as
-  `1 unit -> USD`, refreshed by a daily Vercel cron (`/api/cron/fx-rates`).
+- **Money**: amounts are stored as integer minor units in each currency's
+  decimals (core `currencyDecimals`: ISO 4217, except that XOF and XAF keep
+  2; `toMinor`/`fromMinor`); convert only at UI edges. Currency conversion
+  and reports use floats, for display only. Changing a currency's decimals
+  means migrating stored data, sync and backups: see `mobile/README.md`,
+  "Data rules".
+- **FX rates**: `1 unit -> USD`. Every conversion takes a date (core
+  `convertAmount`): now uses today's rate, the past uses that time's. An
+  amount with no rate is left out and named, never guessed. The app fetches
+  rates itself from jsDelivr or its mirror, past ones for a fixed calendar
+  that never depends on the user's data. The server's daily cron
+  (`/api/cron/fx-rates`) and `/api/fx` keep their own copy, which the app
+  doesn't use.
 - **Server data**: `web/src/db/schema.ts` holds only currencies, FX rates
   and the sync store; nobody's money is stored on the server in plaintext.
   It must stay D1-compatible: no interactive transactions (lint bans
@@ -121,6 +131,9 @@ typecheck, web `build`, web tests, `db:verify`, `db:verify:d1`, `build:worker`,
   `docs/web-deployment.md`.
 - Keep `mobile/src/data/` and `mobile/src/sync/` free of React Native/Expo
   imports — their tests run in plain Node.
+- **Roadmap**: `docs/roadmap.md` says what's frozen (paid sync, sync v2, the
+  public API Worker, store launches). Don't build on those without a new
+  decision from the user; fixes are fine.
 - **Design**: `docs/design/` (`pernce_design.md`, `pernce-artboard.html`)
   is the single source of truth for all design in the repo — colors, type,
   spacing, component shapes — for the app on every platform. Code ports it
