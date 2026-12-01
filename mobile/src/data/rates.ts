@@ -224,6 +224,20 @@ export function lastRatesFetch(db: DB): string | null {
   return latest;
 }
 
+/** How old fetched rates may get before a device looks for new ones. */
+const STALE_MS = 12 * 60 * 60 * 1000;
+
+/** Whether rates last fetched at `last` (ISO) are due a refresh at `now`:
+ * none yet, fetched on an earlier local day, or over 12 hours old. The
+ * free API publishes once a day, so this keeps two devices at most a few
+ * hours apart instead of however long an app stays open. */
+export function ratesStale(last: string | null, now: Date = new Date()): boolean {
+  if (!last) return true;
+  const at = new Date(last);
+  if (Number.isNaN(at.getTime())) return true;
+  return toLocalISODate(at) !== toLocalISODate(now) || now.getTime() - at.getTime() >= STALE_MS;
+}
+
 export function storeMarketRates(db: DB, ratesToUsd: Record<string, number>, source: string, fetchedAt: string) {
   db.transaction((tx) => {
     for (const [currency, rate] of Object.entries(ratesToUsd)) {

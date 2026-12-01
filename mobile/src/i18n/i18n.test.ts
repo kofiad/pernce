@@ -6,7 +6,7 @@ import { changeVersion } from "../data/changes";
 import { getAppearance, languageFor, setAppearance } from "../data/preferences";
 import { setupProfile } from "../data/profile";
 import { createTestDb } from "../data/test-utils";
-import { MESSAGES, currencyName, currencyRows, dateLabel, dayHeading, monthYear, translateError, updatedAt } from ".";
+import { MESSAGES, currencyName, currencyRows, dateLabel, dayHeading, monthYear, ratesDay, translateError, updatedAt } from ".";
 
 const { en, fr } = MESSAGES;
 const NB = " ";
@@ -81,4 +81,13 @@ test("currency picker rows: featured first, then A-Z; search matches code or nam
   assert.deepEqual(currencyRows("zar", MESSAGES.en).map((r) => r.code), ["ZAR"]);
   assert.ok(currencyRows("rand", MESSAGES.en).some((r) => r.code === "ZAR"));
   assert.deepEqual(currencyRows("zzzz", MESSAGES.en), []);
+});
+
+test("ratesDay: today, yesterday, then the date", () => {
+  const now = new Date(2026, 10, 18, 12);
+  assert.equal(ratesDay(new Date(2026, 10, 18, 6).toISOString(), en, now), "Rates today");
+  assert.equal(ratesDay(new Date(2026, 10, 17, 23).toISOString(), en, now), "Rates yesterday");
+  assert.equal(ratesDay(new Date(2026, 10, 12, 9).toISOString(), en, now), "Rates Nov 12");
+  assert.equal(ratesDay(new Date(2026, 10, 18, 6).toISOString(), fr, now), "Taux du jour");
+  assert.equal(ratesDay(new Date(2026, 10, 12, 9).toISOString(), fr, now), "Taux du 12 nov.");
 });

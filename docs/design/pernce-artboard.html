@@ -757,7 +757,7 @@ const homeBody = (banner = '', bellHtml = bell(false), o = {}) => `
   <div class="row" style="margin:8px 0 24px"><div class="h-sm">Ama</div><span class="rs" style="gap:8px">${bellHtml}<span aria-label="Settings">${av(C.primary, 'A', 'sm')}</span></span></div>${banner}
   <div class="cap mute">Total net worth</div>
   <div class="${o.total ? 'h-lg' : 'd-md'} num" style="margin:4px 0 ${o.note ? 12 : 6}px">${o.total || '$18,444.82'}</div>
-  ${o.note ? rateNote(o.note, 'margin-bottom:20px') : `<div class="rs" style="gap:8px;margin-bottom:20px"><span class="rs pos smb" style="gap:4px">${I('up', 'xs')}+$482.10 (2.7%)</span><span class="cap mute">this month${o.est ? ' · estimated' : ''}</span></div>`}
+  ${o.note ? rateNote(o.note, 'margin-bottom:20px') : `<div class="rs" style="gap:8px;margin-bottom:20px"><span class="rs pos smb" style="gap:4px">${I('up', 'xs')}+$482.10 (2.7%)</span><span class="cap mute">this month${o.est ? ' · estimated' : ''} · Rates ${o.rates || 'today'}</span></div>`}
   <div class="hs" style="margin-bottom:24px">${CUR.map(c => chip(`<span class="stone">${c[0]}</span> ${c[1]}`)).join('')}</div>
   <div class="qa" style="margin-bottom:8px">${[['plus','Add'],['swap','Transfer'],['pie','Budgets'],['bar','Trends']].map(q => `<div><span class="ib">${I(q[0])}</span>${q[1]}</div>`).join('')}</div>
   <div class="row" style="margin:28px 0 12px"><h2 class="bb">Accounts</h2><span class="link sm rs" style="gap:2px">See all${I('cr', 'xs')}</span></div>
@@ -804,6 +804,10 @@ ms('Tabs', 'M05h', 'Home — total unavailable', 'mobile/src/components/MissingR
 ms('Tabs', 'M05i', 'Home — estimated change', 'mobile/src/app/(tabs)/index.tsx',
   'The change is today\'s net worth less what it was at the end of last month, so it includes currency movements. Last month\'s rates haven\'t been downloaded yet, so the nearest ones stand in and the caption says "estimated". The total itself always uses today\'s rates.',
   () => phone(homeBody('', bell(false), {est: true}), {tab: 'Home'}));
+
+ms('Tabs', 'M05j', 'Home — rates from an earlier day', 'mobile/src/app/(tabs)/index.tsx',
+  'The change line ends with the day this device last downloaded exchange rates: "Rates today", "Rates yesterday", or a date. Each device downloads its own rates (they don\'t sync), so two devices can differ by a day\'s currency movement until both refresh; the date shows why. The rates part opens Exchange rates (M24), which gives the time and refreshes. Hidden when everything is in the base currency (rates can\'t change the total), before any rates have been downloaded, and while a rate-note stands in for the line (M05g).',
+  () => phone(homeBody('', bell(false), {rates: '28 Nov'}), {tab: 'Home'}));
 
 ms('Tabs', 'M06', 'Accounts', 'mobile/src/app/(tabs)/accounts.tsx',
   'Grouped by account type. Non-base balances show their converted value underneath. Every tab header ends in a gear that opens Settings (M06, M07, M08, M09, M10); Home\'s avatar does the same job.',
