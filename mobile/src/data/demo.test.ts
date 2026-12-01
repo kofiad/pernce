@@ -24,7 +24,8 @@ describe("demo backup", () => {
 
     const nw = netWorth(db);
     assert.equal(nw.baseCurrency, "USD");
-    assert.ok(nw.totalBase > 0);
+    assert.ok(nw.totalBase !== null && nw.totalBase > 0);
+    assert.deepEqual(nw.missing, []);
     assert.equal(nw.byCurrency.length, 5);
 
     const budgets = budgetsForMonth(db, new Date(2026, 10, 15));
@@ -42,7 +43,7 @@ describe("demo backup", () => {
     const json = JSON.parse(readFileSync(resolve(__dirname, "../../../docs/demo/pernce-demo-backup.json"), "utf8"));
     const db = await createTestDb();
     importBackup(db, json);
-    const cents = (n: number) => Math.round(n * 100) / 100;
+    const cents = (n: number | null) => Math.round((n ?? NaN) * 100) / 100;
 
     const nw = netWorth(db);
     assert.equal(cents(nw.totalBase), 15574.03);
@@ -52,7 +53,7 @@ describe("demo backup", () => {
     );
     const spent = budgetsForMonth(db, new Date(2026, 10, 15)).map((b) => [b.amount / 100, cents(b.spent)]);
     assert.deepEqual(spent.sort((a, b) => a[0] - b[0]), [[50, 21.16], [80, 74.28], [90, 56.83], [210, 243.09], [500, 308.13]]);
-    const spend = categorySpendForRange(db, "2026-11-01", "2026-12-01");
+    const { entries: spend } = categorySpendForRange(db, "2026-11-01", "2026-12-01");
     assert.equal(cents(spend.reduce((t, s) => t + s.amountBase, 0)), 2907.13);
     assert.deepEqual(spend.slice(0, 5).map((s) => [s.category?.name, cents(s.amountBase)]), [
       ["Rent & Mortgage", 1850], ["Groceries", 308.13], ["Dining Out", 243.09], ["Utilities", 99], ["Shopping", 98.57],

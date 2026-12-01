@@ -1,9 +1,10 @@
-import { colors, resolveColor, toLocalISODate } from "@pernce/core";
+import { colors, mergeMissing, resolveColor, toLocalISODate } from "@pernce/core";
 import { router } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 import { DonutPicker, ExposureBar, LineKey, Trend, type Slice } from "../../components/charts";
 import { InsightsHeader } from "../../components/InsightsHeader";
+import { MissingRates } from "../../components/MissingRates";
 import { Between, Card, Chip, Columns, Grid, HScroll, Inline, Screen, T } from "../../components/ui";
 import {
   categorySpendForRange,
@@ -62,11 +63,12 @@ function runway(months: number, t: Messages) {
  * point per month. */
 function useTrends(months: number, t: Messages) {
   const daily = months === 1;
-  const mtd = useData((d) => (daily ? monthToDateFor(d) : []), [daily]);
-  const monthly = useData((d) => (daily ? [] : monthlySeriesFor(d, months)), [daily, months]);
-  const nwMonthly = useData((d) => (daily ? [] : netWorthTrendFor(d, months)), [daily, months]);
+  const mtdData = useData((d) => (daily ? monthToDateFor(d) : null), [daily]);
+  const monthlyData = useData((d) => (daily ? null : monthlySeriesFor(d, months)), [daily, months]);
+  const nwMonthly = useData((d) => (daily ? null : netWorthTrendFor(d, months)), [daily, months]);
 
-  if (daily) {
+  if (mtdData) {
+    const mtd = mtdData.points;
     const now = new Date();
     const dayOf = (i: number) => new Date(now.getFullYear(), now.getMonth(), i + 1);
     const upTo = (i: number) => (i === 0 ? shortDate(dayOf(0), t) : t.analytics.dayRange(monthShort(now, t), 1, i + 1));
@@ -75,7 +77,9 @@ function useTrends(months: number, t: Messages) {
     return {
       income: mtd.map((p) => p.income),
       expense: mtd.map((p) => p.expense),
-      netWorth: mtd.map((p) => p.netWorth),
+      netWorth: mtdData.netWorth,
+      missing: mtdData.missing,
+      netWorthMissing: mtdData.netWorthMissing,
       slots,
       axis: [0, 7, 14, 21, 28].filter((i) => i < slots).map((i): [number, string] => [i, i === 0 ? shortDate(dayOf(0), t) : String(i + 1)]),
       inOutTitle: upTo,
@@ -84,6 +88,7 @@ function useTrends(months: number, t: Messages) {
       netWorthCaption: t.analytics.daily(span),
     };
   }
+  const monthly = monthlyData?.series ?? [];
   // At most six month labels, counted back from this month.
   const step = Math.ceil(months / 6);
   const month = (i: number) => monthly[i].month;
@@ -91,7 +96,9 @@ function useTrends(months: number, t: Messages) {
   return {
     income: monthly.map((m) => m.income),
     expense: monthly.map((m) => m.expense),
-    netWorth: nwMonthly.map((p) => p.value),
+    netWorth: nwMonthly?.points.map((p) => p.value) ?? [],
+    missing: monthlyData?.missing ?? [],
+    netWorthMissing: nwMonthly?.missing ?? [],
     slots: months,
     axis: monthly.flatMap((m, i): [number, string][] => ((months - 1 - i) % step === 0 ? [[i, monthShort(m.month, t)]] : [])),
     inOutTitle: (i: number) => monthYear(month(i), t),
@@ -111,9 +118,13 @@ export default function Analytics() {
   const nw = useData(netWorth);
   const base = nw.baseCurrency;
   const totals = useData((d) => incomeExpenseForRange(d, from, to), [from, to]);
-  const spend = useData((d) => categorySpendForRange(d, from, to), [from, to]);
+  const { entries: spend, missing: spendMissing } = useData((d) => categorySpendForRange(d, from, to), [from, to]);
   const trends = useTrends(months, t);
-  const saved = totals.income > 0 ? ((totals.income - totals.expense) / totals.income) * 100 : null;
+  // A missing rate could change these, so they're shown only without one.
+  const flows = totals.missing.length === 0 && totals.income !== null && totals.expense !== null ? { income: totals.income, expense: totals.expense } : null;
+  const saved = flows && flows.income > 0 ? ((flows.income - flows.expense) / flows.income) * 100 : null;
+  const figure = (n: number | null) => (n === null ? "—" : fmtShort(Math.round(n), base));
+  const missing = mergeMissing(totals.missing, spendMissing, nw.missing, trends.missing, trends.netWorthMissing);
 
   // Six slices at most; the rest share one.
   const top = spend.slice(0, spend.length > 6 ? 5 : 6);
@@ -127,6 +138,7 @@ export default function Analytics() {
         label: e.category?.name ?? t.common.uncategorized,
         color: resolveColor(e.category?.color ?? "stone"),
         pct: e.pct,
+        hideShare: spendMissing.length > 0,
         amount: fmtMajor(e.amountBase, base),
         onOpen: id ? () => openCategory(id, range, from, to) : undefined,
       };
@@ -138,6 +150,7 @@ export default function Analytics() {
             label: t.common.other,
             color: colors.stone,
             pct: restPct,
+            hideShare: spendMissing.length > 0,
             amount: fmtMajor(rest.reduce((s, e) => s + e.amountBase, 0), base),
           },
         ]
@@ -145,22 +158,25 @@ export default function Analytics() {
   ];
   const pick = picked !== null && picked < slices.length ? picked : null;
 
-  const exposureTotal = nw.byCurrency.reduce((s, b) => s + Math.max(0, b.amountBase), 0);
-  const exposure: Slice[] = [...nw.byCurrency]
+  const held = nw.byCurrency.flatMap((b) => (b.amountBase === null ? [] : [{ ...b, amountBase: b.amountBase }]));
+  const exposureTotal = held.reduce((s, b) => s + Math.max(0, b.amountBase), 0);
+  const exposure: Slice[] = held
     .sort((a, b) => b.amountBase - a.amountBase)
     .map((b, i) => ({
       key: b.currency,
       label: b.currency,
       amount: fmtMajor(b.amountBase, base),
       pct: exposureTotal > 0 ? (Math.max(0, b.amountBase) / exposureTotal) * 100 : 0,
+      hideShare: nw.missing.length > 0,
       color: EXPOSURE_COLORS[i % EXPOSURE_COLORS.length],
     }));
 
   const values = trends.netWorth;
   const first = values[0] ?? 0;
-  const change = values.length > 1 && first !== 0 ? ((values[values.length - 1] - first) / Math.abs(first)) * 100 : null;
-  const net = totals.income - totals.expense;
-  const pace = totals.expense / months;
+  const change = trends.netWorthMissing.length === 0 && values.length > 1 && first !== 0 ? ((values[values.length - 1] - first) / Math.abs(first)) * 100 : null;
+  const net = flows ? flows.income - flows.expense : null;
+  const pace = flows ? flows.expense / months : null;
+  const lasts = pace !== null && pace > 0 && nw.totalBase !== null && nw.missing.length === 0 ? runway(nw.totalBase / pace, t) : null;
   const { twoColumns } = useLayout();
 
   const ranges = (
@@ -186,7 +202,7 @@ export default function Analytics() {
       </T>
       {slices.length === 0 ? (
         <T variant="caption" color={c.mute}>
-          {t.analytics.noSpending}
+          {spendMissing.length > 0 ? t.rates.totalUnavailable : t.analytics.noSpending}
         </T>
       ) : (
         <DonutPicker
@@ -205,26 +221,35 @@ export default function Analytics() {
     <>
       <Between>
         <T variant="bodyBold">{t.analytics.inVsOut}</T>
-        <T variant="label" color={net >= 0 ? c.positiveText : c.negativeText} num>
-          {t.analytics.netAmount(fmtShort(Math.round(net), base, { signDisplay: "exceptZero" }))}
-        </T>
+        {net !== null ? (
+          <T variant="label" color={net >= 0 ? c.positiveText : c.negativeText} num>
+            {t.analytics.netAmount(fmtShort(Math.round(net), base, { signDisplay: "exceptZero" }))}
+          </T>
+        ) : null}
       </Between>
       <T variant="caption" color={c.mute} style={{ marginTop: 2, marginBottom: twoColumns ? 16 : 12 }}>
         {trends.inOutCaption}
       </T>
-      <Trend
-        series={[
-          { name: t.analytics.in, color: c.primary, values: trends.income },
-          { name: t.analytics.out, color: c.stone, values: trends.expense },
-        ]}
-        currency={base}
-        slots={trends.slots}
-        axis={trends.axis}
-        title={trends.inOutTitle}
-        extra={(i) => [[fmtMajor(trends.income[i] - trends.expense[i], base, { signDisplay: "exceptZero" }), t.analytics.net]]}
-        label={t.analytics.inVsOut}
-        height={twoColumns ? 180 : undefined}
-      />
+      {/* Nothing in it can be converted: a line at zero would be wrong. */}
+      {totals.income === null && totals.expense === null ? (
+        <T variant="caption" color={c.mute}>
+          {t.rates.totalUnavailable}
+        </T>
+      ) : (
+        <Trend
+          series={[
+            { name: t.analytics.in, color: c.primary, values: trends.income },
+            { name: t.analytics.out, color: c.stone, values: trends.expense },
+          ]}
+          currency={base}
+          slots={trends.slots}
+          axis={trends.axis}
+          title={trends.inOutTitle}
+          extra={(i) => [[fmtMajor(trends.income[i] - trends.expense[i], base, { signDisplay: "exceptZero" }), t.analytics.net]]}
+          label={t.analytics.inVsOut}
+          height={twoColumns ? 180 : undefined}
+        />
+      )}
       <Inline gap={16} style={{ marginTop: 8 }}>
         <Inline gap={6}>
           <LineKey color={c.primary} />
@@ -255,16 +280,22 @@ export default function Analytics() {
       <T variant="caption" color={c.mute} style={{ marginTop: 2, marginBottom: twoColumns ? 16 : 12 }}>
         {trends.netWorthCaption}
       </T>
-      <Trend
-        series={[{ name: t.analytics.netWorth, color: c.primary, values }]}
-        currency={base}
-        fit
-        slots={trends.slots}
-        axis={trends.axis}
-        title={trends.netWorthTitle}
-        label={t.analytics.netWorth}
-        height={twoColumns ? 180 : undefined}
-      />
+      {values.length === 0 ? (
+        <T variant="caption" color={c.mute}>
+          {t.rates.totalUnavailable}
+        </T>
+      ) : (
+        <Trend
+          series={[{ name: t.analytics.netWorth, color: c.primary, values }]}
+          currency={base}
+          fit
+          slots={trends.slots}
+          axis={trends.axis}
+          title={trends.netWorthTitle}
+          label={t.analytics.netWorth}
+          height={twoColumns ? 180 : undefined}
+        />
+      )}
     </>
   );
   const currencies = (
@@ -277,7 +308,7 @@ export default function Analytics() {
       </T>
       {exposure.length === 0 ? (
         <T variant="caption" color={c.mute}>
-          {t.analytics.noAccounts}
+          {nw.missing.length > 0 ? t.rates.totalUnavailable : t.analytics.noAccounts}
         </T>
       ) : (
         <ExposureBar parts={exposure} />
@@ -294,15 +325,16 @@ export default function Analytics() {
       <Screen tabs>
         <InsightsHeader segment="analytics" />
         {ranges}
+        <MissingRates currencies={missing} style={{ marginBottom: 24 }} />
         <Grid columns={4} style={{ marginBottom: 24 }}>
-          <Kpi label={t.common.moneyIn} value={fmtShort(Math.round(totals.income), base)} color={c.positiveText} large />
-          <Kpi label={t.common.moneyOut} value={fmtShort(Math.round(totals.expense), base)} large />
+          <Kpi label={t.common.moneyIn} value={figure(totals.income)} color={c.positiveText} large />
+          <Kpi label={t.common.moneyOut} value={figure(totals.expense)} large />
           <Kpi label={t.analytics.saved} value={savedText} large />
           <Kpi
             label={t.analytics.monthlyPace}
-            value={fmtShort(Math.round(pace), base)}
-            unit={t.analytics.perMonth}
-            note={pace > 0 ? t.analytics.paceShort(runway(nw.totalBase / pace, t)) : undefined}
+            value={figure(pace)}
+            unit={pace === null ? undefined : t.analytics.perMonth}
+            note={lasts ? t.analytics.paceShort(lasts) : undefined}
             large
           />
         </Grid>
@@ -322,10 +354,11 @@ export default function Analytics() {
     <Screen tabs edges={["top"]}>
       <InsightsHeader segment="analytics" />
       {ranges}
+      <MissingRates currencies={missing} style={{ marginBottom: 16 }} />
 
       <View style={{ flexDirection: "row", gap: 8, marginBottom: 16 }}>
-        <Kpi label={t.common.moneyIn} value={fmtShort(Math.round(totals.income), base)} color={c.positiveText} />
-        <Kpi label={t.common.moneyOut} value={fmtShort(Math.round(totals.expense), base)} />
+        <Kpi label={t.common.moneyIn} value={figure(totals.income)} color={c.positiveText} />
+        <Kpi label={t.common.moneyOut} value={figure(totals.expense)} />
         <Kpi label={t.analytics.saved} value={savedText} />
       </View>
 
@@ -339,16 +372,18 @@ export default function Analytics() {
           {t.analytics.monthlyPace}
         </T>
         <T variant="headingMd" num style={{ marginVertical: 6 }}>
-          {fmtShort(Math.round(pace), base)}{" "}
+          {figure(pace)}{" "}
+          {pace !== null ? (
+            <T variant="bodySm" color={c.mute}>
+              {t.analytics.perMonth}
+            </T>
+          ) : null}
+        </T>
+        {lasts || pace === 0 ? (
           <T variant="bodySm" color={c.mute}>
-            {t.analytics.perMonth}
+            {lasts ? t.analytics.paceBody(lasts) : t.analytics.noSpendingYet}
           </T>
-        </T>
-        <T variant="bodySm" color={c.mute}>
-          {pace > 0
-            ? t.analytics.paceBody(runway(nw.totalBase / pace, t))
-            : t.analytics.noSpendingYet}
-        </T>
+        ) : null}
       </Card>
     </Screen>
   );

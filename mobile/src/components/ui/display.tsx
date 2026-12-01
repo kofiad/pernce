@@ -251,7 +251,7 @@ export function Dot({ color }: { color: string }) {
 /** status(): a dot and a caption, never colour alone. */
 export function Status({ state, label }: { state: Health; label: string }) {
   const { c } = useTheme();
-  const color = state === "over" ? c.negative : state === "near" ? c.warning : c.positive;
+  const color = state === "over" ? c.negative : state === "near" ? c.warning : state === "unknown" ? c.stone : c.positive;
   return (
     <Inline gap={6} style={styles.flexShrink}>
       <Dot color={color} />

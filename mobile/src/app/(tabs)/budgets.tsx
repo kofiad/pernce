@@ -1,4 +1,4 @@
-import { resolveColor } from "@pernce/core";
+import { mergeMissing, resolveColor } from "@pernce/core";
 import { router } from "expo-router";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
@@ -17,10 +17,11 @@ import {
   T,
 } from "../../components/ui";
 import { InsightsHeader } from "../../components/InsightsHeader";
+import { MissingRates } from "../../components/MissingRates";
 import { budgetsForMonth, copyPreviousMonthBudgets, periodOf, type BudgetWithProgress } from "../../data/budgets";
 import { budgetLook } from "../../data/look";
 import { db } from "../../db/client";
-import { healthOf, statusLabel, summarize } from "../../lib/budgetHealth";
+import { healthOf, spentText, statusLabel, summarize } from "../../lib/budgetHealth";
 import { monthYear, type Messages } from "../../i18n";
 import { useData, useLookups } from "../../lib/hooks";
 import { useT } from "../../lib/i18n";
@@ -30,9 +31,9 @@ import { useTheme } from "../../lib/theme";
 import { showAlert } from "../../lib/alert";
 
 /** "GHS 1,542.50 / 2,000" — the limit keeps a symbol but drops a code. */
-function spentOf(b: BudgetWithProgress) {
+function spentOf(b: BudgetWithProgress, t: Messages) {
   const limitText = short(b.spent + b.remaining, b.currency);
-  return `${short(b.spent, b.currency)} / ${limitText.startsWith(`${b.currency} `) ? limitText.slice(b.currency.length + 1) : limitText}`;
+  return `${spentText(short(b.spent, b.currency), b, t)} / ${limitText.startsWith(`${b.currency} `) ? limitText.slice(b.currency.length + 1) : limitText}`;
 }
 
 function periodNote(month: Date, t: Messages) {
@@ -124,6 +125,8 @@ export default function Budgets() {
             </T>
           </Card>
 
+          <MissingRates currencies={mergeMissing(...budgets.map((b) => b.missing))} style={{ marginBottom: wide ? 24 : 16 }} />
+
           <BudgetCards columns={wide ? (twoColumns ? 3 : 2) : 0}>
             {budgets.map((b) => {
               const cat = categories.get(b.categoryId);
@@ -142,15 +145,17 @@ export default function Budgets() {
                       </T>
                     </Inline>
                     <T variant="caption" color={c.mute} num>
-                      {spentOf(b)}
+                      {spentOf(b, t)}
                     </T>
                   </Between>
                   <ProgressBar pct={b.pct} color={b.over ? c.negative : resolveColor(look.color)} />
                   <Between style={{ marginTop: 10 }}>
                     <Status state={healthOf(b)} label={statusLabel(b, t)} />
-                    <T variant="caption" color={c.stone} num>
-                      {Math.round(b.pct)}%
-                    </T>
+                    {b.missing.length === 0 ? (
+                      <T variant="caption" color={c.stone} num>
+                        {Math.round(b.pct)}%
+                      </T>
+                    ) : null}
                   </Between>
                 </Card>
               );

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { FlatList, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ChoiceSheet } from "../../components/inputs";
+import { MissingRates } from "../../components/MissingRates";
 import { TransactionRow, TransactionTableHeader, TransactionTableRow } from "../../components/TransactionRow";
 import {
   Between,
@@ -111,7 +112,10 @@ export default function Activity() {
     (d) => incomeExpenseForRange(d, bounds.from, bounds.to, categoryId ?? undefined),
     [bounds.from, bounds.to, categoryId],
   );
-  const net = totals.income - totals.expense;
+  const net = totals.income === null || totals.expense === null ? null : totals.income - totals.expense;
+  const figure = (n: number | null) => (n === null ? "—" : fmtMajor(n, base));
+  const netText = net === null ? "—" : fmtMajor(net, base, { signDisplay: "exceptZero" });
+  const netColor = net === null || totals.missing.length > 0 || net === 0 ? undefined : net > 0 ? c.positiveText : c.negativeText;
   const liveAccounts = [...lookups.accounts.values()].filter((a) => !a.archived);
   const currencies = [...new Set(liveAccounts.map((a) => a.currency))];
   const reset = () => setLimit(PAGE);
@@ -277,20 +281,21 @@ export default function Activity() {
         </HScroll>
         <Grid columns={3} style={{ marginBottom: 24 }}>
           <Card>
-            <Kpi label={t.common.moneyIn} value={fmtMajor(totals.income, base)} color={c.positiveText} large />
+            <Kpi label={t.common.moneyIn} value={figure(totals.income)} color={c.positiveText} large />
           </Card>
           <Card>
-            <Kpi label={t.common.moneyOut} value={fmtMajor(totals.expense, base)} large />
+            <Kpi label={t.common.moneyOut} value={figure(totals.expense)} large />
           </Card>
           <Card>
             <Kpi
               label={t.common.net}
-              value={fmtMajor(net, base, { signDisplay: "exceptZero" })}
-              color={net > 0 ? c.positiveText : net < 0 ? c.negativeText : undefined}
+              value={netText}
+              color={netColor}
               large
             />
           </Card>
         </Grid>
+        <MissingRates currencies={totals.missing} style={{ marginBottom: 24 }} />
         <Card style={{ padding: 32 }}>
           {rows.length === 0 ? (
             <Empty title={t.activity.nothingHere} body={t.activity.noMatches} />
@@ -371,10 +376,11 @@ export default function Activity() {
 
       <Card style={{ marginBottom: 4 }}>
         <Between>
-          <Kpi label={t.common.moneyIn} value={fmtMajor(totals.income, base)} color={c.positiveText} />
-          <Kpi label={t.common.moneyOut} value={fmtMajor(totals.expense, base)} />
-          <Kpi label={t.common.net} value={fmtMajor(net, base, { signDisplay: "exceptZero" })} color={net > 0 ? c.positiveText : net < 0 ? c.negativeText : undefined} />
+          <Kpi label={t.common.moneyIn} value={figure(totals.income)} color={c.positiveText} />
+          <Kpi label={t.common.moneyOut} value={figure(totals.expense)} />
+          <Kpi label={t.common.net} value={netText} color={netColor} />
         </Between>
+        <MissingRates currencies={totals.missing} style={{ marginTop: 12 }} />
       </Card>
     </View>
   );

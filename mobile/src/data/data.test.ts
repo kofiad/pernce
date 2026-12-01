@@ -25,6 +25,7 @@ import {
   monthToDateFor,
   monthlySeriesFor,
   netWorth,
+  netWorthTrendFor,
   spendingTypeSplit,
 } from "./reports";
 import { hexToHsv, hsvToHex, parseHex, whiteContrast } from "./look";
@@ -218,26 +219,26 @@ test("reports: net worth, category spend, essentials split, 6-month series", asy
   // USD 100 + 1000 - 100 - 52 = 948; GHS 600 - 500 = 100 -> 8 USD; XOF 5000 -> 8 USD.
   const nw = netWorth(db);
   assert.equal(nw.baseCurrency, "USD");
-  assert.ok(Math.abs(nw.totalBase - (948 + 8 + 8)) < 1e-9);
+  assert.ok(nw.totalBase !== null && Math.abs(nw.totalBase - (948 + 8 + 8)) < 1e-9);
   setAccountArchived(db, xof, true);
-  assert.ok(Math.abs(netWorth(db).totalBase - 956) < 1e-9);
+  assert.ok(Math.abs((netWorth(db).totalBase ?? NaN) - 956) < 1e-9);
 
   const spend = categorySpendForRange(db, "2026-09-01", "2026-10-01");
   assert.deepEqual(
-    spend.map((s) => [s.category?.name, Math.round(s.amountBase * 100) / 100]),
+    spend.entries.map((s) => [s.category?.name, Math.round(s.amountBase * 100) / 100]),
     [
       ["Groceries", 100],
       ["Dining Out", 40],
     ],
   );
-  assert.deepEqual(spendingTypeSplit(db, "2026-09-01", "2026-10-01"), { essential: 100, discretionary: 40, other: 0 });
+  assert.deepEqual(spendingTypeSplit(db, "2026-09-01", "2026-10-01"), { essential: 100, discretionary: 40, other: 0, missing: [] });
 
   // Activity's totals, all categories or one (M07b).
-  assert.deepEqual(incomeExpenseForRange(db, "2026-09-01", "2026-10-01"), { income: 1000, expense: 140 });
-  assert.deepEqual(incomeExpenseForRange(db, "2026-09-01", "2026-10-01", cat("Dining Out")), { income: 0, expense: 40 });
+  assert.deepEqual(incomeExpenseForRange(db, "2026-09-01", "2026-10-01"), { income: 1000, expense: 140, missing: [] });
+  assert.deepEqual(incomeExpenseForRange(db, "2026-09-01", "2026-10-01", cat("Dining Out")), { income: 0, expense: 40, missing: [] });
   assert.equal(listTransactions(db, { categoryId: cat("Dining Out"), from: "2026-09-01", to: "2026-10-01" }).length, 1);
 
-  const series = monthlySeriesFor(db, 6, new Date(2026, 8, 20));
+  const { series } = monthlySeriesFor(db, 6, new Date(2026, 8, 20));
   assert.equal(series.length, 6);
   assert.deepEqual(
     series.slice(-3).map((m) => [m.month.getMonth(), m.income, m.expense]),
@@ -260,7 +261,7 @@ test("month to date: running in/out per day, net worth walked back through later
 
   const days = monthToDateFor(db, new Date(2026, 8, 4, 15));
   assert.deepEqual(
-    days.map((d) => [d.day, d.income, Math.round(d.expense * 100) / 100]),
+    days.points.map((d) => [d.day, d.income, Math.round(d.expense * 100) / 100]),
     [
       ["2026-09-01", 0, 0],
       ["2026-09-02", 1000, 8],
@@ -270,8 +271,45 @@ test("month to date: running in/out per day, net worth walked back through later
   );
   // Now: USD 100 - 10 + 1000 - 52 - 20 = 1018; GHS 600 - 100 = 500 -> 40; XOF 5000 -> 8; undo Sep 10's 20 = 1086.
   // Only flows are walked back, so the transfer's FX gap (50 USD out, 48 USD in) isn't: an approximation, as in netWorthTrend.
-  const nw = days.map((d) => Math.round(d.netWorth * 100) / 100);
+  const nw = days.netWorth.map((n) => Math.round(n * 100) / 100);
   assert.deepEqual(nw, [96, 1088, 1086, 1086]);
+});
+
+test("with no rate for a currency, every report leaves it out and says so", async () => {
+  const { db, usd, cat } = await setup();
+  const ngn = createAccount(db, { name: "Kuda", type: "bank", currency: "NGN", color: "primary", openingBalance: 1_000_000_00 });
+  const spend = (accountId: string, amount: number) =>
+    createTransaction(db, { type: "expense", accountId, categoryId: cat("Groceries"), amount, occurredAt: "2026-09-02" });
+  spend(usd, 10_00);
+  spend(ngn, 500_00);
+  setBudget(db, { categoryId: cat("Groceries"), period: "2026-09-01", amount: 100_00, currency: "USD" });
+  const now = new Date(2026, 8, 4, 15);
+
+  // USD 100 - 10, XOF 5000 -> 8. Not a million.
+  assert.ok(Math.abs((netWorth(db).totalBase ?? NaN) - 98) < 1e-9);
+  assert.deepEqual(netWorth(db).missing, ["NGN"]);
+  assert.deepEqual(incomeExpenseForRange(db, "2026-09-01", "2026-10-01"), { income: 0, expense: 10, missing: ["NGN"] });
+  assert.deepEqual(categorySpendForRange(db, "2026-09-01", "2026-10-01").missing, ["NGN"]);
+  assert.deepEqual(spendingTypeSplit(db, "2026-09-01", "2026-10-01").missing, ["NGN"]);
+  assert.deepEqual(monthlySeriesFor(db, 1, now).missing, ["NGN"]);
+  assert.deepEqual(netWorthTrendFor(db, 3, now).missing, ["NGN"]);
+  const mtd = monthToDateFor(db, now);
+  assert.deepEqual([mtd.missing, mtd.netWorthMissing], [["NGN"], ["NGN"]]);
+  const [b] = budgetsForMonth(db, now);
+  assert.deepEqual([b.spent, b.over, b.missing], [10, false, ["NGN"]]);
+
+  // A base currency with no rate: unknown, never zero.
+  updateProfile(db, { baseCurrency: "KES" });
+  assert.equal(netWorth(db).totalBase, null);
+  assert.deepEqual(netWorthTrendFor(db, 3, now).points, []);
+  assert.deepEqual(monthToDateFor(db, now).netWorth, []);
+  assert.equal(incomeExpenseForRange(db, "2026-09-01", "2026-10-01").expense, null);
+
+  // A manual rate is enough.
+  updateProfile(db, { baseCurrency: "USD" });
+  setRateOverride(db, "NGN", 0.001);
+  assert.deepEqual(netWorth(db).missing, []);
+  assert.equal(budgetsForMonth(db, now)[0].spent, 10.5);
 });
 
 test("account balance trend walks back from today's balance, month by month", async () => {
