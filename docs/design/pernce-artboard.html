@@ -748,6 +748,8 @@ const syncBanner = (title, body, action) => `<div class="card rs" style="padding
 const notSaved = `<div class="card inset" style="padding:16px"><div class="rs" style="gap:12px;align-items:flex-start"><span class="ib sm" style="background:var(--card);color:var(--warning)">${I('alert', 's')}</span><div class="grow"><div class="smb">Changes aren’t being saved</div><div class="cap mute" style="margin-top:4px">This browser isn’t saving Pernce’s data. Its storage may be full. Keep this tab open, or you’ll lose your latest changes. Pernce keeps trying.</div></div></div><div style="margin-top:16px">${btn('Export backup', 'p', 'upl', 'sm')}</div></div>`;
 const backupDue = `<div class="card inset" style="padding:16px"><div class="rs" style="gap:12px;align-items:flex-start"><span class="ib sm" style="background:var(--card);color:var(--warning)">${I('file', 's')}</span><div class="grow"><div class="smb">Back up your data</div><div class="cap mute" style="margin-top:4px">Your data is only on this device. Export a backup and keep the file somewhere else.</div></div></div><div class="rs" style="margin-top:16px;gap:8px">${btn('Export backup', 'p', 'upl', 'sm')}${btn('Not now', 'txt', '', 'sm')}</div></div>`;
 const noNotes = `<div class="col" style="align-items:center;text-align:center;gap:8px;padding:24px 16px 16px"><span class="ib">${I('bell')}</span><div class="smb" style="margin-top:8px">No notifications</div><div class="cap mute">Anything that needs your attention shows here.</div></div>`;
+const savedPrompt = `<div class="smb">Did you save the backup?</div><div class="cap mute" style="margin-top:4px">The share sheet can’t tell. Only a file kept somewhere else can bring your data back.</div><div class="rs" style="margin-top:12px;gap:8px">${btn('Yes, I saved it', 'p', '', 'sm')}${btn('Not yet', 'txt', '', 'sm')}</div>`;
+const backupAsk = `<div class="card inset" style="padding:16px"><div class="rs" style="gap:12px;align-items:flex-start"><span class="ib sm" style="background:var(--card);color:var(--warning)">${I('file', 's')}</span><div class="grow"><div class="smb">Back up your data</div><div class="cap mute" style="margin-top:4px">Your data is only on this device. Export a backup and keep the file somewhere else.</div></div></div><div style="margin-top:16px">${savedPrompt}</div></div>`;
 const notePanel = body => `<div class="ph-sheet"><div class="sheetp"><div class="grab"></div><div class="row" style="padding:12px 0 16px"><span class="h-md">Notifications</span><span class="ib sm" aria-label="Close">${I('x', 's')}</span></div>${body}</div></div>`;
 // rate-note: currencies left out of a total (pernce_design.md, Cards, lists & status).
 const rateNote = (list, s = '') => `<div class="rs cap mute" style="gap:6px;${s}" role="link"><span style="color:var(--warning);display:flex">${I('alert', 'xs')}</span><span>Not included: ${list} (no exchange rate) · <span class="link" style="font-size:inherit">Set rates</span></span></div>`;
@@ -788,6 +790,9 @@ ms('Tabs', 'M05e', 'Notifications — empty', 'mobile/src/components/Notificatio
 ms('Tabs', 'M05f', 'Notifications — backup reminder', 'mobile/src/components/NotificationPanel.tsx',
   'A reminder, on phones and the web, when sync isn\'t on: at least 10 transactions, changes since the last export, and 30 days since it (or since the first transaction). Unlike a problem, it never opens the panel by itself, and "Not now" hides it for 7 days. "Export backup" is M25\'s.',
   () => phone(homeBody('', bell(true)), {tab: 'Home', overlay: notePanel(backupDue)}));
+ms('Tabs', 'M05k', 'Notifications — did you save it?', 'mobile/src/components/BackupSaved.tsx',
+  'Phones only: the share sheet has closed, and it can\'t say whether the file was saved or the sheet dismissed. The card\'s buttons give way to the question. "Yes, I saved it" counts the export and the reminder goes; "Not yet" puts the buttons back and the reminder stays. On the web a download counts at once and nothing is asked.',
+  () => phone(homeBody('', bell(true)), {tab: 'Home', overlay: notePanel(backupAsk)}));
 
 ms('Tabs', 'M05g', 'Home — missing exchange rate', 'mobile/src/components/MissingRates.tsx',
   'rate-note under the total: GHS has no rate, so its balance is left out of the net worth rather than guessed. The change this month is hidden, because the missing part could change it. GHS keeps its own amount in the chips and the account card. Tapping the note opens M24.',
@@ -851,14 +856,15 @@ ms('Tabs', 'M09', 'Insights — Budgets', 'mobile/src/app/(tabs)/insights.tsx',
   <div class="col" style="gap:12px">${BUD.map(budCard).join('')}</div>`, {tab: 'Insights'}));
 
 ms('Tabs', 'M09b', 'Insights — Budgets, missing exchange rate', 'mobile/src/app/(tabs)/budgets.tsx',
-  'Some spending has no rate to the budget\'s currency. rate-note above the cards names the currencies. Known spending is the least it can be ("$30+"), the share is hidden, and the status can\'t be told, unless what\'s known is already over: that stays true ("Over by $90+"). M09a and M20 follow the same rules.',
+  'Some spending has no rate to the budget\'s currency. rate-note above the cards names the currencies. Known spending is the least it can be ("$30+"), the share is hidden, and the status can\'t be told, unless what\'s known is already over or past 70%: more spending can only add to it, so "Over by $90+" and "Near limit · up to $45 left" stay true (Home\'s bars read "77%+"). M09a and M20 follow the same rules.',
   () => phone(`
   ${insh(0, `<span class="ib sm brand" aria-label="New budget">${I('plus', 's')}</span>`)}
   <div class="row" style="margin-bottom:16px"><span class="ib sm" aria-label="Previous month">${I('cl', 's')}</span><span class="smb">September 2026</span><span class="ib sm" aria-label="Next month">${I('cr', 's')}</span></div>
-  <div class="card" style="margin-bottom:16px"><div class="row" style="margin-bottom:6px"><span class="bb">2 budgets</span>${status('over', '1 over · 1 can’t tell')}</div><div class="cap mute">16 days left in this period</div></div>
+  <div class="card" style="margin-bottom:16px"><div class="row" style="margin-bottom:6px"><span class="bb">3 budgets</span>${status('over', '1 near limit · 1 over · 1 can’t tell')}</div><div class="cap mute">16 days left in this period</div></div>
   ${rateNote('NGN', 'margin-bottom:16px')}
   <div class="col" style="gap:12px">
     <div class="card"><div class="row" style="margin-bottom:12px"><span class="rs">${catAv('transport', 'sm')}<span class="smb">Transport</span></span><span class="cap mute num">$30+ / $500</span></div>${prog(6, CAT.transport.c)}<div class="row" style="margin-top:10px">${status('unknown', 'Can’t tell: no exchange rate')}</div></div>
+    <div class="card"><div class="row" style="margin-bottom:12px"><span class="rs">${catAv('food', 'sm')}<span class="smb">Food &amp; Dining</span></span><span class="cap mute num">$462+ / $600</span></div>${prog(77, CAT.food.c)}<div class="row" style="margin-top:10px">${status('near', 'Near limit · up to $138 left')}</div></div>
     <div class="card" style="border-color:var(--neg)"><div class="row" style="margin-bottom:12px"><span class="rs">${catAv('shopping', 'sm')}<span class="smb">Shopping</span></span><span class="cap mute num">$340+ / $250</span></div>${prog(100, C.danger)}<div class="row" style="margin-top:10px">${status('over', 'Over by $90+')}</div></div>
   </div>`, {tab: 'Insights'}));
 
@@ -1123,6 +1129,15 @@ ms('Settings & data', 'M25', 'Your data', 'mobile/src/app/data.tsx',
   ${lbl('Import')}
   <div class="group">${setRow('down', 'Import JSON backup')}${setRow('down', 'Import CSV')}</div>
   <div class="note" style="margin-top:16px">${I('shield', 's')}<span>Files are created on this phone and shared only where you send them.</span></div>`));
+ms('Settings & data', 'M25c', 'Your data — did you save it?', 'mobile/src/components/BackupSaved.tsx',
+  'Phones only, after "Export backup": the share sheet can\'t say whether the file was kept, so the card asks in place of the button (as in M05k). "Yes, I saved it" sets "Last export started" and clears the backup reminder; "Not yet" brings the button back and changes nothing.',
+  () => phone(`
+  ${navh('Your data')}
+  ${lbl('Export', 'margin-top:8px')}
+  <div class="card" style="margin-bottom:12px"><div class="rs" style="margin-bottom:12px">${I('file')}<div><div class="bb">Full backup (JSON)</div><div class="cap mute">Accounts, transactions, budgets, categories and rates.</div></div></div>${savedPrompt}<div class="cap stone" style="margin-top:12px">Last export started Sep 2</div></div>
+  <div class="card"><div class="rs" style="margin-bottom:12px">${I('list')}<div><div class="bb">Transactions (CSV)</div><div class="cap mute">For spreadsheets. 1,284 rows.</div></div></div>${btn('Export CSV', 'o', 'upl')}</div>
+  ${lbl('Import')}
+  <div class="group">${setRow('down', 'Import JSON backup')}${setRow('down', 'Import CSV')}</div>`));
 
 /* ---- Sync ---- */
 ms('Sync', 'M26', 'Sync — intro', 'mobile/src/app/sync.tsx',

@@ -29,7 +29,7 @@ import { budgetLook } from "../../data/look";
 import { lastRatesFetch } from "../../data/rates";
 import { netWorth, netWorthChange } from "../../data/reports";
 import { listTransactions } from "../../data/transactions";
-import { spentText, summarize } from "../../lib/budgetHealth";
+import { healthOf, spentText, summarize } from "../../lib/budgetHealth";
 import { useData, useLookups, useProfile } from "../../lib/hooks";
 import { useT } from "../../lib/i18n";
 import { useLayout } from "../../lib/layout";
@@ -123,9 +123,9 @@ export default function Home() {
           <T variant={wide ? "bodySm" : "caption"} color={b.over ? c.negativeText : c.mute} num>
             {b.over
               ? t.home.overBy(spentText(fmtShort(-b.remaining, b.currency), b, t))
-              : b.missing.length > 0
+              : healthOf(b) === "unknown"
                 ? t.budgets.cantTell
-                : `${Math.round(b.pct)}%`}
+                : spentText(`${Math.round(b.pct)}%`, b, t)}
           </T>
         </Between>
         <ProgressBar pct={b.pct} color={b.over ? c.negative : resolveColor(budgetLook(b, cat).color)} />

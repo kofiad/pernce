@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ActivityIndicator, Platform, View } from "react-native";
+import { BackupSavedPrompt, useBackupExport } from "../components/BackupSaved";
 import { Icon } from "../components/Icon";
 import { Button, Card, Group, GroupLabel, Inline, NavHeader, Note, Row, Screen, T } from "../components/ui";
 import {
@@ -12,7 +13,6 @@ import { lastExportStarted } from "../data/backupReminder";
 import { countTransactions } from "../data/transactions";
 import { db } from "../db/client";
 import { shortDate, translateError } from "../i18n";
-import { shareBackup } from "../lib/backupFile";
 import { useData } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 import { pickTextFile, shareTextFile, stampedName } from "../lib/files";
@@ -77,6 +77,7 @@ export default function DataScreen() {
   const exportedAt = useData(lastExportStarted);
   const [busy, setBusy] = useState<string | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
+  const backup = useBackupExport();
 
   async function run(key: string, fn: () => Promise<void>) {
     setBusy(key);
@@ -89,7 +90,6 @@ export default function DataScreen() {
     }
   }
 
-  const exportJson = () => run("json", shareBackup);
   const exportCsv = () =>
     run("csv", () =>
       shareTextFile(stampedName("pernce-transactions", "csv"), exportTransactionsCsv(db), "text/csv", "public.comma-separated-values-text"),
@@ -131,7 +131,11 @@ export default function DataScreen() {
             </T>
           </View>
         </Inline>
-        <Button label={t.data.exportBackup} icon="upload" onPress={exportJson} loading={busy === "json"} />
+        {backup.asking ? (
+          <BackupSavedPrompt onAnswer={backup.answer} />
+        ) : (
+          <Button label={t.data.exportBackup} icon="upload" onPress={backup.start} loading={backup.exporting} />
+        )}
         {exportedAt ? (
           <T variant="caption" color={c.stone} style={{ marginTop: 12 }}>
             {t.data.lastExport(shortDate(new Date(exportedAt), t))}

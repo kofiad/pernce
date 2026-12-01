@@ -230,6 +230,7 @@ export const fr: Messages = {
     cantTell: "Indéterminé : pas de taux de change",
     cantTellCount: (n: number) => `${n} ${s(n, "indéterminé", "indéterminés")}`,
     atLeast: (amount: string) => `${amount}+`,
+    atMost: (amount: string) => `jusqu’à ${amount}`,
     monthlyLimit: "Limite mensuelle",
     chooseCategory: "Choisissez une catégorie.",
     thisMonthSoFar: "Ce mois-ci jusqu’à présent",
@@ -286,6 +287,10 @@ export const fr: Messages = {
     importCsv: "Importer un CSV",
     privacy: "Les fichiers sont créés sur ce téléphone et partagés uniquement là où vous les envoyez.",
     lastExport: (date: string) => `Dernière exportation lancée : ${date}`,
+    savedQuestion: `Avez-vous enregistré la sauvegarde${NB}?`,
+    savedBody: "Le menu de partage ne peut pas le savoir. Seul un fichier conservé ailleurs peut restaurer vos données.",
+    savedYes: "Oui, je l’ai enregistrée",
+    savedNo: "Pas encore",
     browserStorage:
       "Les navigateurs peuvent supprimer les données des sites. Exportez régulièrement une sauvegarde et conservez le fichier ailleurs. Sur iPhone ou iPad, ajoutez aussi Pernce à l’écran d’accueil. Cela ne remplace pas une sauvegarde.",
   },

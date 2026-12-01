@@ -232,6 +232,7 @@ export const en = {
     cantTellCount: (n: number) => `${n} can’t tell`,
     /** Some spending has no rate, so this is the least it can be. */
     atLeast: (amount: string) => `${amount}+`,
+    atMost: (amount: string) => `up to ${amount}`,
     monthlyLimit: "Monthly limit",
     chooseCategory: "Choose a category.",
     thisMonthSoFar: "This month so far",
@@ -288,6 +289,10 @@ export const en = {
     importCsv: "Import CSV",
     privacy: "Files are created on this phone and shared only where you send them.",
     lastExport: (date: string) => `Last export started ${date}`,
+    savedQuestion: "Did you save the backup?",
+    savedBody: "The share sheet can’t tell. Only a file kept somewhere else can bring your data back.",
+    savedYes: "Yes, I saved it",
+    savedNo: "Not yet",
     browserStorage:
       "Browsers can delete site data, so export a backup regularly and keep the file somewhere else. On iPhone or iPad, also add Pernce to your Home Screen. That doesn’t replace a backup.",
   },
