@@ -806,7 +806,7 @@ ms('Tabs', 'M05i', 'Home — estimated change', 'mobile/src/app/(tabs)/index.tsx
   () => phone(homeBody('', bell(false), {est: true}), {tab: 'Home'}));
 
 ms('Tabs', 'M05j', 'Home — rates from an earlier day', 'mobile/src/app/(tabs)/index.tsx',
-  'The change line ends with the day this device last downloaded exchange rates: "Rates today", "Rates yesterday", or a date. Each device downloads its own rates (they don\'t sync), so two devices can differ by a day\'s currency movement until both refresh; the date shows why. The rates part opens Exchange rates (M24), which gives the time and refreshes. Hidden when everything is in the base currency (rates can\'t change the total), before any rates have been downloaded, and while a rate-note stands in for the line (M05g).',
+  'The change line ends with the day this device last downloaded exchange rates: "Rates today", "Rates yesterday", or a date. Each device downloads its own rates (they don\'t sync), so two devices can differ by a day\'s currency movement until both refresh; the date shows why. It\'s the download day, not the day the service published them, so two devices can still be a day apart around its daily update. The rates part opens Exchange rates (M24), which gives the time and refreshes. Hidden when market rates can\'t change the total (everything is in the base currency, or every currency involved, the base included, has a manual rate), before any rates have been downloaded, and while a rate-note stands in for the line (M05g).',
   () => phone(homeBody('', bell(false), {rates: '28 Nov'}), {tab: 'Home'}));
 
 ms('Tabs', 'M06', 'Accounts', 'mobile/src/app/(tabs)/accounts.tsx',

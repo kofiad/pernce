@@ -26,7 +26,7 @@ import {
 } from "../../components/ui";
 import { budgetsForMonth } from "../../data/budgets";
 import { budgetLook } from "../../data/look";
-import { lastRatesFetch } from "../../data/rates";
+import { lastRatesFetch, marketRatesMatter } from "../../data/rates";
 import { netWorth, netWorthChange } from "../../data/reports";
 import { listTransactions } from "../../data/transactions";
 import { healthOf, spentText, summarize } from "../../lib/budgetHealth";
@@ -65,8 +65,10 @@ export default function Home() {
   const openAccount = (id: string) => router.push({ pathname: "/accounts/[id]", params: { id } });
 
   // Rates are per device (they don't sync), so the day they're from says why
-  // two devices' totals differ (M05j). Only when rates touch the total.
-  const usesRates = nw.byCurrency.some((b) => b.currency !== nw.baseCurrency);
+  // two devices' totals differ (M05j). Only when market rates touch the
+  // total: not when everything is in the base currency or has a manual rate.
+  const currencies = nw.byCurrency.map((b) => b.currency);
+  const usesRates = useData((d) => marketRatesMatter(d, currencies, nw.baseCurrency), [currencies, nw.baseCurrency]);
   const ratesNote =
     ratesAt && usesRates ? (
       <Pressable
