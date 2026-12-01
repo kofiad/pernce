@@ -238,6 +238,22 @@ export function ratesStale(last: string | null, now: Date = new Date()): boolean
   return toLocalISODate(at) !== toLocalISODate(now) || now.getTime() - at.getTime() >= STALE_MS;
 }
 
+/** Whether market rates can move a total held in `currencies` and shown in
+ * `base`: something needs converting, and a currency it goes through has no
+ * manual rate. Conversions go via USD, so the base currency counts too. */
+export function marketRatesMatter(db: DB, currencies: readonly string[], base: string): boolean {
+  if (currencies.every((c) => c === base)) return false;
+  const manual = new Set(
+    db
+      .select({ currency: rateOverrides.currency })
+      .from(rateOverrides)
+      .where(eq(rateOverrides.deleted, false))
+      .all()
+      .map((r) => r.currency),
+  );
+  return [...currencies, base].some((c) => c !== "USD" && !manual.has(c));
+}
+
 export function storeMarketRates(db: DB, ratesToUsd: Record<string, number>, source: string, fetchedAt: string) {
   db.transaction((tx) => {
     for (const [currency, rate] of Object.entries(ratesToUsd)) {

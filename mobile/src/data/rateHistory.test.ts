@@ -10,7 +10,7 @@ import { listCategories } from "./categories";
 import { PAGE_GROUPS, type DB } from "./db";
 import { setupProfile } from "./profile";
 import { cancelRateHistory, downloadRateHistory, refreshRateHistory } from "./rateHistory";
-import { createRateSource, currenciesInUse, getRates, manualCurrencies, rateHistory, ratesStale, setRateOverride, storeMarketRates } from "./rates";
+import { createRateSource, currenciesInUse, getRates, manualCurrencies, marketRatesMatter, rateHistory, ratesStale, setRateOverride, storeMarketRates } from "./rates";
 import {
   categorySpendForRange,
   incomeExpenseForRange,
@@ -393,4 +393,16 @@ test("ratesStale: none, from an earlier day, or over 12 hours old", () => {
   assert.equal(ratesStale(at(23, 30, 17), new Date(2026, 10, 18, 0, 30)), true); // an hour ago, but yesterday
   assert.equal(ratesStale(at(0, 5), new Date(2026, 10, 18, 12, 5)), true); // 12 hours, same day
   assert.equal(ratesStale(at(0, 5), new Date(2026, 10, 18, 12, 4)), false);
+});
+
+test("marketRatesMatter: only when something converts at a market rate", async () => {
+  const db = await createTestDb();
+  assert.equal(marketRatesMatter(db, ["GHS", "GHS"], "GHS"), false); // all in base
+  assert.equal(marketRatesMatter(db, ["GHS", "EUR"], "GHS"), true);
+  assert.equal(marketRatesMatter(db, ["USD"], "GHS"), true); // USD -> GHS needs GHS's rate
+  setRateOverride(db, "GHS", 0.08);
+  assert.equal(marketRatesMatter(db, ["USD"], "GHS"), false);
+  assert.equal(marketRatesMatter(db, ["GHS", "EUR"], "GHS"), true);
+  setRateOverride(db, "EUR", 1.1);
+  assert.equal(marketRatesMatter(db, ["GHS", "EUR"], "GHS"), false); // all manual
 });
