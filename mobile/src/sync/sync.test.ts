@@ -10,7 +10,9 @@ import { listCategories, updateCategory } from "../data/categories";
 import { PAGE_ROWS, type DB } from "../data/db";
 import { getProfile, setupProfile } from "../data/profile";
 import { getRates, setRateOverride } from "../data/rates";
-import { createTestDb } from "../data/test-utils";
+import { stamp } from "../data/meta";
+import { markRoundingReviewed, roundedAmounts, roundingReviewPending } from "../data/precision";
+import { createTestDb, migrateTestDb } from "../data/test-utils";
 import { createTransaction, deleteTransaction, getTransaction, listTransactions, updateTransaction } from "../data/transactions";
 import {
   confirmPasswordReset,
@@ -194,6 +196,155 @@ test("payloads from builds before CFA centimes are read as whole francs", async 
   const b = { createdAt: "2026-09-01T00:00:00.000Z", categoryId: catId(db, "Groceries"), period: "2026-09-01", currency: "XAF", color: null, icon: null };
   assert.equal(budget.parse(db, { ...b, amount: 200 }).amount, 200_00);
   assert.equal(budget.parse(db, { ...b, amount: 200_00, cfaCentimes: true }).amount, 200_00);
+});
+
+const PAYLOAD = { createdAt: "2026-09-01T00:00:00.000Z" };
+const accountIn = (currency: string, openingBalance: unknown) => ({
+  ...PAYLOAD,
+  name: currency,
+  type: "cash",
+  institution: null,
+  currency,
+  color: "primary",
+  icon: null,
+  openingBalance,
+  archived: false,
+  cfaCentimes: true,
+});
+
+test("a row in a currency whose decimals changed travels as exact text, which older builds refuse", async () => {
+  const row = { id: "t", updatedAt: "x", deleted: false, type: "transfer", transferAmount: null as number | null, transferCurrency: null as string | null };
+  const send = (over: object) => toPayload({ ...row, currency: "USD", amount: 10_55, fee: 5, ...over });
+
+  // Every amount in the row, not only the one that changed.
+  const toYen = send({ transferAmount: 1500, transferCurrency: "JPY" });
+  assert.deepEqual([toYen.amount, toYen.fee, toYen.transferAmount], ["10.55", "0.05", "1500"]);
+  const fromDinar = send({ currency: "KWD", amount: 1_234, fee: 0, transferAmount: 7, transferCurrency: "USD" });
+  assert.deepEqual([fromDinar.amount, fromDinar.fee, fromDinar.transferAmount], ["1.234", "0.000", "0.07"]);
+  assert.equal(toPayload({ currency: "JPY", openingBalance: -5 }).openingBalance, "-5");
+  assert.equal(send({ currency: "JPY", amount: 5, fee: 0 }).transferAmount, null);
+  // Older builds take whole numbers only (Number.isSafeInteger).
+  for (const v of [toYen.amount, toYen.fee, toYen.transferAmount]) assert.equal(Number.isSafeInteger(v), false);
+  // The rest is as it was, CFA francs included.
+  for (const [currency, other] of [["USD", "GHS"], ["XOF", "XAF"]]) {
+    const p = send({ currency, transferAmount: 5, transferCurrency: other });
+    assert.deepEqual([p.amount, p.fee, p.transferAmount], [10_55, 5, 5]);
+  }
+});
+
+test("older records are converted as they're read; text is read exactly and strictly", async () => {
+  const db = await createTestDb();
+  setupProfile(db, { baseCurrency: "USD" });
+  const opening = (currency: string, value: unknown, cfaCentimes = true) =>
+    COLLECTION_BY_NAME.get("account")!.parse(db, { ...accountIn(currency, value), cfaCentimes }).openingBalance;
+  assert.equal(opening("JPY", -10_50), -11);
+  assert.equal(opening("KWD", 1_23), 1_230);
+  assert.equal(opening("KWD", 1_23, false), 1_230);
+  assert.equal(opening("XOF", 1500, false), 1500_00);
+  assert.equal(opening("JPY", "-11"), -11);
+  assert.equal(opening("KWD", "1.234"), 1_234);
+  for (const bad of ["1.5", "1e3", "", " 1", "9007199254740993", 1.5, 2 ** 53, null, true]) {
+    assert.throws(() => opening("JPY", bad), /./, String(bad));
+  }
+  assert.throws(() => opening("KWD", 900719925474100), /too large/);
+
+  const budget = (amount: unknown) =>
+    COLLECTION_BY_NAME.get("budget")!.parse(db, { ...PAYLOAD, categoryId: "c", period: "2026-09-01", currency: "JPY", color: null, icon: null, amount, cfaCentimes: true }).amount;
+  assert.equal(budget(20), 1, "stays above zero");
+  assert.throws(() => budget("0"), /positive/);
+  assert.throws(() => budget(-20), /positive/);
+});
+
+test("yen and dinars reach another device exactly, and an older build's edit is converted there", async () => {
+  const { a, server, user, acc, put, tx } = await withServerRecords();
+  const jpy = createAccount(a.db, { name: "Yen", type: "cash", currency: "JPY", color: "primary", openingBalance: 1000 });
+  const kwd = createAccount(a.db, { name: "Dinar", type: "cash", currency: "KWD", color: "primary", openingBalance: 1_234 });
+  createTransaction(a.db, { type: "transfer", accountId: jpy, transferAccountId: kwd, amount: 500, transferAmount: 1_005, fee: 3, occurredAt: "2026-10-01" });
+  setBudget(a.db, { categoryId: catId(a.db, "Groceries"), period: "2026-10-01", amount: 5000, currency: "JPY" });
+  await sync(a);
+  const b = await device(server, "B");
+  await signIn(b, EMAIL, PASSWORD);
+  await sync(b);
+  assert.deepEqual(snapshot(b.db), snapshot(a.db));
+  assert.equal(getAccountWithBalance(b.db, kwd)!.balance, 2_239);
+  assert.equal(roundingReviewPending(b.db), false);
+
+  // An older build writes hundredths: 100.55 yen.
+  put("transaction", TX, hlcAt(1000), tx({ accountId: jpy, currency: "JPY", amount: 100_55, cfaCentimes: true }));
+  await sync(a, b, a);
+  for (const d of [a, b]) {
+    assert.equal(getTransaction(d.db, TX)!.amount, 101);
+    assert.equal(roundingReviewPending(d.db), true);
+    assert.deepEqual(roundedAmounts(d.db).shown.map((c) => [c.collection, c.rowId, c.field, c.before, c.after]), [["transaction", TX, "amount", "100.55", "101"]]);
+  }
+  assert.deepEqual(snapshot(b.db), snapshot(a.db));
+  assert.equal(user.records.get(TX)!.hlc.endsWith("other"), true, "converting it isn't an edit: nothing was pushed back");
+
+  // Pulling it all again neither changes it nor lists it twice.
+  markRoundingReviewed(a.db);
+  a.compatibilitySignature = "after-update";
+  await sync(a);
+  assert.deepEqual([roundedAmounts(a.db).count, roundingReviewPending(a.db)], [1, false]);
+  // A different old amount for the same row is listed as well.
+  put("transaction", TX, hlcAt(2000), tx({ accountId: jpy, currency: "JPY", amount: 7_10, cfaCentimes: true }));
+  await sync(a);
+  assert.deepEqual([roundedAmounts(a.db).count, roundingReviewPending(a.db)], [2, true]);
+  assert.ok(acc);
+});
+
+test("rounding is listed only for rows that were saved", async () => {
+  const { a, put, tx } = await withServerRecords();
+  const jpy = createAccount(a.db, { name: "Yen", type: "cash", currency: "JPY", color: "primary", openingBalance: 0 });
+  const mine = createTransaction(a.db, { type: "expense", accountId: jpy, amount: 5, occurredAt: "2026-10-01" });
+  // Rejected (a dollar account), and older than this device's own.
+  put("transaction", TX, hlcAt(1000), tx({ currency: "JPY", amount: 100_55, cfaCentimes: true }));
+  put("transaction", mine, "1000000000000-0000-old", tx({ accountId: jpy, currency: "JPY", amount: 100_55, cfaCentimes: true }));
+  const r = await runSync(a);
+  assert.ok(r.ok && r.rejected === 1);
+  assert.deepEqual([roundedAmounts(a.db).count, roundingReviewPending(a.db)], [0, false]);
+
+  // Applied from the quarantine later, it's listed.
+  put("transaction", TX, hlcAt(2000), tx({ accountId: "later", currency: "JPY", amount: 100_55, transferAmount: 1, cfaCentimes: true }));
+  await sync(a);
+  put("transaction", TX, hlcAt(3000), tx({ accountId: jpy, currency: "JPY", amount: 100_55, cfaCentimes: true }));
+  await sync(a);
+  assert.equal(roundedAmounts(a.db).shown.filter((c) => c.rowId === TX && c.field === "amount").length, 1);
+});
+
+test("a device upgraded with unsynced rows ends up the same as one that pulled them", async () => {
+  const server = new FakeSyncServer();
+  // Device A still has amounts in hundredths when it upgrades.
+  const db = await createTestDb(6);
+  setupProfile(db, { name: "A", baseCurrency: "USD" });
+  const insert = (id: string, amount: number) =>
+    db.run(sql`insert into transactions (id, created_at, updated_at, deleted, account_id, type, amount, currency, fee, occurred_at)
+      values (${id}, 'x', ${stamp(db)}, 0, 'eeeeeeee-0000-4000-8000-000000000001', 'expense', ${amount}, 'JPY', 0, '2026-10-01')`);
+  db.run(sql`insert into accounts (id, created_at, updated_at, deleted, name, type, currency, color, opening_balance, archived)
+    values ('eeeeeeee-0000-4000-8000-000000000001', 'x', ${stamp(db)}, 0, 'Yen', 'cash', 'JPY', 'primary', 100050, 0)`);
+  for (let i = 0; i < 20; i++) insert(`eeeeeeee-0000-4000-9000-0000000000${10 + i}`, 50 + i * 37);
+  const a = testDevice(db, server, "A");
+  const before = new Map((db.all(sql`select id, amount from transactions`) as { id: string; amount: number }[]).map((r) => [r.id, r.amount]));
+  await migrateTestDb(db);
+  await signUp(server, a);
+  await sync(a);
+  const b = await device(server, "B");
+  await signIn(b, EMAIL, PASSWORD);
+  await sync(b);
+  assert.deepEqual(snapshot(b.db), snapshot(a.db));
+
+  // Device C pulls the same rows as an older build pushed them.
+  const user = [...server.users.values()][0];
+  const key = (await a.secrets.getDataKey())!;
+  for (const r of user.records.values()) {
+    const old = r.collection === "transaction" ? before.get(r.id) : undefined;
+    if (old === undefined) continue;
+    const payload = decryptRecord(key, r.collection, r.id, r.ciphertext!) as Record<string, unknown>;
+    r.ciphertext = encryptRecord(key, r.collection, r.id, { ...payload, amount: old, fee: 0 });
+  }
+  const c = await device(server, "C");
+  await signIn(c, EMAIL, PASSWORD);
+  await sync(c);
+  assert.deepEqual(snapshot(c.db), snapshot(a.db));
 });
 
 test("offline edits on two phones merge; balances agree; tombstones win over older edits", async () => {

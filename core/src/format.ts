@@ -8,8 +8,8 @@ export function toLocalISODate(d: Date = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** Like formatMoney, but in the currency's own precision
- * (currencyDecimals), which is how the mobile app stores and shows money. */
+/** An amount in the currency's own precision (currencyDecimals), which is
+ * how it's stored. */
 export function formatAmount(amount: number, currency: string, { signDisplay }: { signDisplay?: "auto" | "always" | "exceptZero" } = {}) {
   const decimals = currencyDecimals(currency);
   try {
@@ -28,18 +28,7 @@ export function formatAmount(amount: number, currency: string, { signDisplay }: 
 }
 
 export function formatMoney(amount: number | string, currency: string) {
-  const n = typeof amount === "string" ? Number(amount) : amount;
-  try {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency,
-      currencyDisplay: currency === "XOF" || currency === "XAF" ? "code" : "symbol",
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(n);
-  } catch {
-    return `${currency} ${n.toFixed(2)}`;
-  }
+  return formatAmount(typeof amount === "string" ? Number(amount) : amount, currency);
 }
 
 /** Same amount, but always rendered with the currency code prefix (used in
@@ -47,9 +36,10 @@ export function formatMoney(amount: number | string, currency: string) {
  * would be ambiguous, e.g. "$" for both USD and CAD). */
 export function formatMoneyWithCode(amount: number | string, currency: string) {
   const n = typeof amount === "string" ? Number(amount) : amount;
+  const decimals = currencyDecimals(currency);
   return `${currency} ${n.toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
   })}`;
 }
 

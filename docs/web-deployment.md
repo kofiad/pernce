@@ -180,6 +180,21 @@ place it is chosen. Without `SMTP_USER`/`SMTP_PASSWORD` the Worker answers
 sign-up and reset with 503 (it is never "development"; set `NODE_ENV=
 development` in `.dev.vars` to print codes to the dev log).
 
+## Never roll back past the ISO decimals change
+
+Once the deploy that gives currencies their ISO 4217 decimals (mobile
+migration 0006, `CHANGELOG.md`) is live, **never roll either host back to
+an older build**: no Vercel Instant Rollback or redeploy of an older
+deployment of `pernce`, and no `wrangler rollback` or older
+`deploy:store-app` for pernce.com. Each browser converts its own database
+when it opens the new app, and an older app reads the converted amounts in
+the old precision: ¥100 shows as ¥1, and 1.234 KWD as 12.34. If someone then
+edits such a row, the older app saves and syncs the wrong amount, and newer
+builds read it as an old value and round it again, so the loss reaches
+every device. Fix problems with a newer deploy instead. To read data from
+before the change, use an older app on its own, with an empty database and
+sync off, and import a version 2 backup made before the update.
+
 ## Vercel notes
 
 - `web/vercel.json` sets `"framework": "hono"`, which overrides the

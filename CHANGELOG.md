@@ -53,6 +53,34 @@ release pages are not public.
   plain 404 instead of `index.html` (fixes the known difference noted in
   `docs/web-deployment.md`).
 
+- **Breaking: currencies now have their own decimals (ISO 4217). Export a
+  backup on every device before updating, then update them all before
+  editing anything.** BHD, IQD, JOD, KWD, LYD, OMR and TND have 3. BIF, CLP,
+  DJF, GNF, ISK, JPY, KMF, KRW, PYG, RWF, UGX, VND, VUV and XPF have none.
+  All others keep 2, XOF and XAF included.
+  - Each device converts its own data once. Nothing is lost in the 3-decimal
+    currencies. **In the ones with none, amounts are rounded to whole
+    numbers (halves away from zero), which can't be undone.** A transaction,
+    an amount received or a budget above zero stays at least 1. Each amount
+    is rounded by itself, so balances can change too.
+  - If anything was rounded, the app lists it once after the update, with
+    the balances that changed on that device and a file of the original
+    amounts. The list stays in Your data.
+  - If an amount is too large to convert exactly, the update stops and
+    changes nothing.
+  - **Don't go back to an older version: it would show ¥100 as ¥1.** To read
+    old data, import a backup made before the update into an older version
+    with an empty database and sync off.
+  - Sync: older versions refuse rows in these currencies rather than misread
+    them, and get them when they're updated. Their own edits are converted
+    (and rounded). What sync rounds is added to the list, and the
+    notification bell says so.
+  - Backups are now version 3, which older versions refuse. Versions 1 and 2
+    still import, converted, and "Changed to fit" lists what was rounded.
+  - For `@pernce/core`: `fromLegacyMinor()` replaces `legacyMinorFactor()`,
+    `roundMoney()` is gone (transfers round to the currency's decimals), and
+    `minorToDecimal()` and `decimalToMinor()` convert exactly.
+
 ### Fixed
 
 - **Past amounts were converted at today's exchange rates**, so history

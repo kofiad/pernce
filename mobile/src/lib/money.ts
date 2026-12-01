@@ -37,7 +37,8 @@ export function fmtWithCode(amount: number, currency: string) {
  * ("$210 / $300", "$2,140"). */
 export function fmtShort(amount: number, currency: string, opts?: Opts) {
   const s = fmtMajor(amount, currency, opts);
-  return Math.round(amount * 100) % 100 === 0 ? s.replace(/\.0+$/, "") : s;
+  // Only an all-zero fraction, as rounded to the currency's decimals, goes.
+  return s.replace(/\.0+$/, "");
 }
 
 /** What's written before the number: "$", or the code and a space ("GHS "). */

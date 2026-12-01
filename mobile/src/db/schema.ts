@@ -183,6 +183,37 @@ export const syncOversized = sqliteTable("sync_oversized", {
   collection: text("collection").notNull(),
 });
 
+/** Amounts that lost something when currencies changed decimals (migration
+ * 0006, and older records that sync brings in): what they were, for the
+ * owner to check and put right by hand (src/data/precision.ts). The old
+ * value is in hundredths, the new one in today's minor units. Not an undo.
+ * Device-local; never synced, backed up or imported. */
+export const precisionChanges = sqliteTable(
+  "precision_changes",
+  {
+    /** "account", "transaction" or "budget", as in sync. */
+    collection: text("collection").notNull(),
+    rowId: text("row_id").notNull(),
+    /** "openingBalance", "amount", "fee" or "transferAmount". */
+    field: text("field").notNull(),
+    currency: text("currency").notNull(),
+    oldValue: integer("old_value").notNull(),
+    newValue: integer("new_value").notNull(),
+    /** Whether the row was already deleted. */
+    deleted: integer("deleted", { mode: "boolean" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.collection, t.rowId, t.field, t.oldValue] })],
+);
+
+/** Accounts whose balance the same migration changed, on this device, as it
+ * was then: before in hundredths, after in minor units. */
+export const precisionBalances = sqliteTable("precision_balances", {
+  accountId: text("account_id").primaryKey(),
+  currency: text("currency").notNull(),
+  oldBalance: integer("old_balance").notNull(),
+  newBalance: integer("new_balance").notNull(),
+});
+
 /** Device-local key/value settings that never sync: this device's HLC node
  * id and last timestamp, app lock preference, onboarding state. */
 export const meta = sqliteTable("meta", {

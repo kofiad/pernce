@@ -6,7 +6,9 @@ export function toCSV(rows: Record<string, string | number | null>[], columns: s
     // transaction note like `=cmd|'/c calc'!A1` would execute on whoever
     // opens the exported file. Prefixing with a quote neutralizes it while
     // keeping the visible text (and the leading `'` is invisible in-cell).
-    if (/^[=+\-@]/.test(s)) s = `'${s}`;
+    // Only text: a number can't be a formula, and a negative one should
+    // stay a number.
+    if (typeof v !== "number" && /^[=+\-@]/.test(s)) s = `'${s}`;
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const lines = [columns.join(",")];
