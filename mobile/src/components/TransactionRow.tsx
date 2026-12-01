@@ -1,4 +1,4 @@
-import { fromMinor, resolveColor, toBaseCurrency } from "@pernce/core";
+import { convertAmount, fromMinor, resolveColor } from "@pernce/core";
 import { router } from "expo-router";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { Transaction } from "../db/schema";
@@ -17,8 +17,9 @@ function describe(t: Transaction, lookups: RowLookups, tr: Messages, c: Palette)
   const account = accounts.get(t.accountId);
   const category = t.categoryId ? categories.get(t.categoryId) : undefined;
   const approx = (minor: number, currency: string) => {
-    const value = currency === base ? null : toBaseCurrency(fromMinor(minor, currency), currency, base, rates);
-    return value === null ? null : `≈ ${fmtMajor(value, base)}`;
+    // At that day's rates, like the totals it's part of.
+    const converted = currency === base ? null : convertAmount(fromMinor(minor, currency), currency, base, t.occurredAt, rates);
+    return converted && `≈ ${fmtMajor(converted.value, base)}`;
   };
 
   if (t.type === "transfer") {

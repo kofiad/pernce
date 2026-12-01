@@ -3,7 +3,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 import { AmountField, CategoryGrid, CurrencyPicker } from "../components/inputs";
-import { MissingRates } from "../components/MissingRates";
+import { RateNotes } from "../components/MissingRates";
 import { CATEGORY_COLOURS, CATEGORY_ICON_SUGGESTIONS, ColorRow, IconRow } from "../components/look";
 import { Actions, Between, Button, Card, Chip, FieldLabel, FieldMessage, ProgressBar, Screen, T } from "../components/ui";
 import { deleteBudget, lastBudgetLook, listBudgets, periodOf, setBudget } from "../data/budgets";
@@ -131,7 +131,7 @@ export default function BudgetForm() {
             </T>
           </Between>
           <ProgressBar pct={limit > 0 ? progress.pct : 0} color={progress.over ? c.negative : resolveColor(look.color)} />
-          <MissingRates currencies={progress.missing} style={{ marginTop: 12 }} />
+          <RateNotes missing={progress.missing} estimated={progress.estimated} style={{ marginTop: 12 }} />
         </Card>
       ) : null}
 

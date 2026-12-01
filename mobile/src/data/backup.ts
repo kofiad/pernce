@@ -13,6 +13,7 @@ import {
   accounts,
   budgets,
   categories,
+  fxHistory,
   fxRates,
   meta,
   profile,
@@ -31,6 +32,7 @@ import { newId } from "./ids";
 import { isIcon } from "./look";
 import { newRowStamps, stamp } from "./meta";
 import { getProfile, isSupportedCurrency } from "./profile";
+import { cancelRateHistory } from "./rateHistory";
 import { setRateOverride } from "./rates";
 import { isISODate, resolveDraft, type TransactionDraft } from "./transactions";
 
@@ -651,6 +653,7 @@ export function importTransactionsCsv(db: DB, text: string): ImportReport {
 /** Settings -> Delete local data: wipes every table, including device
  * settings, so the app starts over at onboarding. */
 export function deleteAllLocalData(db: DB) {
+  cancelRateHistory();
   db.transaction((tx) => {
     for (const table of [
       transactions,
@@ -659,6 +662,7 @@ export function deleteAllLocalData(db: DB) {
       categories,
       rateOverrides,
       fxRates,
+      fxHistory,
       profile,
       syncQuarantine,
       syncOversized,

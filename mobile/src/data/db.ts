@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import type * as schema from "../db/schema";
 
@@ -7,6 +8,29 @@ import type * as schema from "../db/schema";
  * transaction. The data layer never imports React Native or Expo, so it
  * runs unchanged under `pnpm test`. */
 export type DB = BaseSQLiteDatabase<"sync", any, typeof schema>;
+
+/** Counts every row this connection has changed, inside a transaction too.
+ * Something read while it's the same can't be stale. Undefined if it can't
+ * be read. Drivers return a raw row as an object or as an array of values. */
+export function totalChanges(db: DB): number | undefined {
+  const row = db.get<{ n: number } | [number]>(sql`select total_changes() as n`);
+  return Array.isArray(row) ? row[0] : row?.n;
+}
+
+/** Groups per call for grouped reads that grow with the history. */
+export const PAGE_GROUPS = 1000;
+
+/** Like allPages, for grouped queries, which have no id to continue from.
+ * `page` must order by everything it groups by. Synchronous, so nothing
+ * can change between pages. */
+export function allGroups<T>(page: (limit: number, offset: number) => T[]): T[] {
+  const out: T[] = [];
+  for (;;) {
+    const rows = page(PAGE_GROUPS, out.length);
+    for (const r of rows) out.push(r);
+    if (rows.length < PAGE_GROUPS) return out;
+  }
+}
 
 /** Rows per call for reads that can return a whole table. */
 export const PAGE_ROWS = 200;

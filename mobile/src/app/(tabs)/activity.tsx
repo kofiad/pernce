@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { FlatList, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ChoiceSheet } from "../../components/inputs";
-import { MissingRates } from "../../components/MissingRates";
+import { RateNotes } from "../../components/MissingRates";
 import { TransactionRow, TransactionTableHeader, TransactionTableRow } from "../../components/TransactionRow";
 import {
   Between,
@@ -295,7 +295,7 @@ export default function Activity() {
             />
           </Card>
         </Grid>
-        <MissingRates currencies={totals.missing} style={{ marginBottom: 24 }} />
+        <RateNotes missing={totals.missing} estimated={totals.estimated} style={{ marginBottom: 24 }} />
         <Card style={{ padding: 32 }}>
           {rows.length === 0 ? (
             <Empty title={t.activity.nothingHere} body={t.activity.noMatches} />
@@ -380,7 +380,7 @@ export default function Activity() {
           <Kpi label={t.common.moneyOut} value={figure(totals.expense)} />
           <Kpi label={t.common.net} value={netText} color={netColor} />
         </Between>
-        <MissingRates currencies={totals.missing} style={{ marginTop: 12 }} />
+        <RateNotes missing={totals.missing} estimated={totals.estimated} style={{ marginTop: 12 }} />
       </Card>
     </View>
   );

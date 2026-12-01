@@ -4,7 +4,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { DonutPicker, ExposureBar, LineKey, Trend, type Slice } from "../../components/charts";
 import { InsightsHeader } from "../../components/InsightsHeader";
-import { MissingRates } from "../../components/MissingRates";
+import { RateCaption, RateNotes } from "../../components/MissingRates";
 import { Between, Card, Chip, Columns, Grid, HScroll, Inline, Screen, T } from "../../components/ui";
 import {
   categorySpendForRange,
@@ -14,6 +14,7 @@ import {
   netWorth,
   netWorthTrendFor,
 } from "../../data/reports";
+import { currenciesInUse, manualCurrencies } from "../../data/rates";
 import { monthShort, monthYear, shortDate, type Messages } from "../../i18n";
 import { useData } from "../../lib/hooks";
 import { useT } from "../../lib/i18n";
@@ -79,7 +80,8 @@ function useTrends(months: number, t: Messages) {
       expense: mtd.map((p) => p.expense),
       netWorth: mtdData.netWorth,
       missing: mtdData.missing,
-      netWorthMissing: mtdData.netWorthMissing,
+      estimated: mtdData.estimated,
+      hasFuture: mtdData.hasFuture,
       slots,
       axis: [0, 7, 14, 21, 28].filter((i) => i < slots).map((i): [number, string] => [i, i === 0 ? shortDate(dayOf(0), t) : String(i + 1)]),
       inOutTitle: upTo,
@@ -96,9 +98,10 @@ function useTrends(months: number, t: Messages) {
   return {
     income: monthly.map((m) => m.income),
     expense: monthly.map((m) => m.expense),
-    netWorth: nwMonthly?.points.map((p) => p.value) ?? [],
+    netWorth: nwMonthly ?? { values: [], missing: [], estimated: false },
     missing: monthlyData?.missing ?? [],
-    netWorthMissing: nwMonthly?.missing ?? [],
+    estimated: monthlyData?.estimated ?? false,
+    hasFuture: false,
     slots: months,
     axis: monthly.flatMap((m, i): [number, string][] => ((months - 1 - i) % step === 0 ? [[i, monthShort(m.month, t)]] : [])),
     inOutTitle: (i: number) => monthYear(month(i), t),
@@ -115,16 +118,19 @@ export default function Analytics() {
   const [range, setRange] = useState<Range>("month");
   const [picked, setPicked] = useState<number | null>(null);
   const { from, to, months } = bounds(range);
-  const nw = useData(netWorth);
+  const nw = useData((d) => netWorth(d));
   const base = nw.baseCurrency;
   const totals = useData((d) => incomeExpenseForRange(d, from, to), [from, to]);
-  const { entries: spend, missing: spendMissing } = useData((d) => categorySpendForRange(d, from, to), [from, to]);
+  const { entries: spend, missing: spendMissing, estimated: spendEstimated } = useData((d) => categorySpendForRange(d, from, to), [from, to]);
   const trends = useTrends(months, t);
   // A missing rate could change these, so they're shown only without one.
   const flows = totals.missing.length === 0 && totals.income !== null && totals.expense !== null ? { income: totals.income, expense: totals.expense } : null;
   const saved = flows && flows.income > 0 ? ((flows.income - flows.expense) / flows.income) * 100 : null;
   const figure = (n: number | null) => (n === null ? "—" : fmtShort(Math.round(n), base));
-  const missing = mergeMissing(totals.missing, spendMissing, nw.missing, trends.missing, trends.netWorthMissing);
+  const missing = mergeMissing(totals.missing, spendMissing, nw.missing, trends.missing, trends.netWorth.missing);
+  const estimated = totals.estimated || spendEstimated || trends.estimated || trends.netWorth.estimated;
+  const used = useData((d) => currenciesInUse(d).length);
+  const manual = useData((d) => manualCurrencies(d));
 
   // Six slices at most; the rest share one.
   const top = spend.slice(0, spend.length > 6 ? 5 : 6);
@@ -171,9 +177,9 @@ export default function Analytics() {
       color: EXPOSURE_COLORS[i % EXPOSURE_COLORS.length],
     }));
 
-  const values = trends.netWorth;
+  const { values } = trends.netWorth;
   const first = values[0] ?? 0;
-  const change = trends.netWorthMissing.length === 0 && values.length > 1 && first !== 0 ? ((values[values.length - 1] - first) / Math.abs(first)) * 100 : null;
+  const change = trends.netWorth.missing.length === 0 && values.length > 1 && first !== 0 ? ((values[values.length - 1] - first) / Math.abs(first)) * 100 : null;
   const net = flows ? flows.income - flows.expense : null;
   const pace = flows ? flows.expense / months : null;
   const lasts = pace !== null && pace > 0 && nw.totalBase !== null && nw.missing.length === 0 ? runway(nw.totalBase / pace, t) : null;
@@ -296,6 +302,13 @@ export default function Analytics() {
           height={twoColumns ? 180 : undefined}
         />
       )}
+      {values.length > 0 && (used > 1 || trends.hasFuture) ? (
+        <View style={{ gap: 8, marginTop: 12 }}>
+          {used > 1 ? <RateCaption>{t.rates.weekly}</RateCaption> : null}
+          {manual.length > 0 ? <RateCaption>{t.rates.manualFromToday(manual)}</RateCaption> : null}
+          {trends.hasFuture ? <RateCaption>{t.analytics.noFuture}</RateCaption> : null}
+        </View>
+      ) : null}
     </>
   );
   const currencies = (
@@ -325,7 +338,7 @@ export default function Analytics() {
       <Screen tabs>
         <InsightsHeader segment="analytics" />
         {ranges}
-        <MissingRates currencies={missing} style={{ marginBottom: 24 }} />
+        <RateNotes missing={missing} estimated={estimated} style={{ marginBottom: 24 }} />
         <Grid columns={4} style={{ marginBottom: 24 }}>
           <Kpi label={t.common.moneyIn} value={figure(totals.income)} color={c.positiveText} large />
           <Kpi label={t.common.moneyOut} value={figure(totals.expense)} large />
@@ -354,7 +367,7 @@ export default function Analytics() {
     <Screen tabs edges={["top"]}>
       <InsightsHeader segment="analytics" />
       {ranges}
-      <MissingRates currencies={missing} style={{ marginBottom: 16 }} />
+      <RateNotes missing={missing} estimated={estimated} style={{ marginBottom: 16 }} />
 
       <View style={{ flexDirection: "row", gap: 8, marginBottom: 16 }}>
         <Kpi label={t.common.moneyIn} value={figure(totals.income)} color={c.positiveText} />

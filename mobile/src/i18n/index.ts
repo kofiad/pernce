@@ -1,4 +1,4 @@
-import { CURRENCIES, FEATURED_CURRENCIES } from "@pernce/core";
+import { CURRENCIES, FEATURED_CURRENCIES, toLocalISODate } from "@pernce/core";
 import type { Language } from "../data/preferences";
 import { en, type Messages } from "./en";
 import { fr } from "./fr";
@@ -95,8 +95,10 @@ const parseISODate = (iso: string) => new Date(`${iso}T00:00:00`);
 
 /** The date field: "Today, Sep 14" / "Yesterday, Sep 13" / "Sep 10". */
 export function dateLabel(iso: string, t: Messages, now = new Date()) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
   const d = parseISODate(iso);
+  // Not a date, or not one yet: shown as typed. Formatting one that can't be
+  // (2026-13-45) throws, and 2026-02-31 would read "Mar 3".
+  if (toLocalISODate(d) !== iso) return iso;
   const rel = relativeDay(d, t, now);
   return rel ? `${rel}, ${shortDate(d, t, now)}` : shortDate(d, t, now);
 }

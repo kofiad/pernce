@@ -19,6 +19,7 @@ import { useFocusRing, useLayout } from "../lib/layout";
 import { startPwa } from "../lib/pwa";
 import { syncApp, syncEnabled } from "../lib/syncFeature";
 import { applyAppearance, useTheme } from "../lib/theme";
+import { useRateHistory } from "../lib/useRateHistory";
 
 // Personal build only: loading it here also registers the background task
 // before the first render (lib/syncApp.ts).
@@ -81,6 +82,7 @@ function App() {
   const navTheme = c.scheme === "light" ? DefaultTheme : DarkTheme;
   const { nav, wide } = useLayout();
   useFocusRing(c.brand);
+  useRateHistory();
   // Wide screens draw sheets as dialogs over the page they came from
   // (Screen, W09), so that page has to stay on screen under them.
   const modal = wide

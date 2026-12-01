@@ -55,13 +55,34 @@ release pages are not public.
 
 ### Fixed
 
+- **Past amounts were converted at today's exchange rates**, so history
+  changed whenever rates did, and net worth never showed what a currency had
+  gained or lost. Anything dated before today now uses the market rate from
+  then (the latest Monday or month end), in every chart, total, budget and
+  transaction. Past months will show different numbers. Your balances and
+  today's total don't change.
+  - Net worth over time is worked out from what each account held, so it
+    includes currency movements and what transfers cost. So does Home's
+    change this month, which used to be money in less money out.
+  - The app downloads past rates in the background (about 0.6 MB, back to
+    March 2024) if you use more than one currency. The dates are the same
+    for everyone, so they say nothing about your transactions. Until a rate
+    arrives, or before March 2024, the nearest one is used and marked as an
+    estimate.
+  - A manual rate applies from today; the past uses market rates. The net
+    worth chart says so, because it can jump.
+  - For `@pernce/core`: `convertAmount()` replaces `toBaseCurrency()` and
+    needs a date, report rows carry one, rates come from a `RateSource`
+    (`fixedRates()` makes one from a map), and `netWorthTrend()` is gone.
+- Typing a date that can't exist (2026-13-45) into a transaction crashed
+  the screen.
 - **A currency with no exchange rate was counted as if it were US dollars**
   (with no rate, 1,000,000 NGN counted as $1,000,000). It's now left out of
   totals, with a note naming it and a link to set a rate. If nothing can be
   converted the total is "unavailable", not zero. Percentages, budget
   statuses and other figures it could change are hidden; a budget already
-  over still says so. For `@pernce/core`, `toBaseCurrency()` can now return
-  null, and the report functions return what they leave out (`missing`).
+  over still says so. For `@pernce/core`, a conversion can now be null,
+  and the report functions return what they leave out (`missing`).
 - **Sync: changes from another device that couldn't be applied were skipped
   for good.** They're now kept and tried again. After this update each
   device downloads everything once more, to recover skipped changes the

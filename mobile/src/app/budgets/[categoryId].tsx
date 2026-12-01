@@ -2,7 +2,7 @@ import { resolveColor } from "@pernce/core";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { MissingRates } from "../../components/MissingRates";
+import { RateNotes } from "../../components/MissingRates";
 import { TransactionRow } from "../../components/TransactionRow";
 import {
   Avatar,
@@ -96,7 +96,7 @@ export default function BudgetDetail() {
           </T>
         ) : null}
       </Between>
-      <MissingRates currencies={budget.missing} style={{ marginTop: 12 }} />
+      <RateNotes missing={budget.missing} estimated={budget.estimated} style={{ marginTop: 12 }} />
     </Card>
   ) : (
     <Card inset style={[s.hero, wide ? { padding: 32 } : { marginBottom: 8 }]}>

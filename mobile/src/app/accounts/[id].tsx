@@ -1,4 +1,4 @@
-import { fromMinor, toBaseCurrency } from "@pernce/core";
+import { fromMinor, convertAmount } from "@pernce/core";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -62,14 +62,14 @@ export default function AccountDetail() {
   const typeLabel = t.accountTypes[account.type] ?? account.type;
   const edit = () => router.push({ pathname: "/account-form", params: { id: account.id } });
   const shown = rows.slice(0, limit);
-  const rateToBase = toBaseCurrency(1, account.currency, base, rates);
+  const rateToBase = convertAmount(1, account.currency, base, null, rates)?.value ?? null;
   const archive = () => {
     setAccountArchived(db, account.id, !account.archived);
     setConfirm(false);
   };
   const add = () => router.push({ pathname: "/transaction", params: { accountId: account.id } });
   const transfer = () => router.push({ pathname: "/transaction", params: { accountId: account.id, type: "transfer" } });
-  const balanceInBase = toBaseCurrency(fromMinor(account.balance, account.currency), account.currency, base, rates);
+  const balanceInBase = convertAmount(fromMinor(account.balance, account.currency), account.currency, base, null, rates)?.value ?? null;
   const converted =
     account.currency !== base && balanceInBase !== null && rateToBase !== null
       ? `≈ ${fmtMajor(balanceInBase, base)} · 1 ${account.currency} = ${currencyPrefix(base)}${fmtRate(rateToBase)}`

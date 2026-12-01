@@ -1,10 +1,24 @@
-import { and, eq } from "drizzle-orm";
-import { CURRENCIES, FX_API_URLS, FX_SOURCE, VOLATILE_CURRENCIES, parseUsdQuotes, type RatesToUsd } from "@pernce/core";
-import { fxRates, rateOverrides } from "../db/schema";
+import { and, asc, eq } from "drizzle-orm";
+import {
+  CURRENCIES,
+  FX_API_URLS,
+  FX_SOURCE,
+  MAX_RATE_AGE_DAYS,
+  VOLATILE_CURRENCIES,
+  addDays,
+  daysBetween,
+  parseUsdQuotes,
+  rateDateFor,
+  toLocalISODate,
+  type Rate,
+  type RateSource,
+} from "@pernce/core";
+import { accounts, budgets, fxHistory, fxRates, rateOverrides, transactions } from "../db/schema";
 import { notifyChange } from "./changes";
-import type { DB } from "./db";
+import { allGroups, totalChanges, type DB } from "./db";
 import { newId } from "./ids";
 import { newRowStamps, stamp } from "./meta";
+import { baseCurrencyOf } from "./profile";
 
 const CODES = CURRENCIES.map((c) => c.code);
 
@@ -13,19 +27,125 @@ function parseRate(s: string): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-/** { currency -> 1 unit in USD } for core's report functions: fetched
- * rates, with the user's overrides on top. USD is always 1. */
-export function getRatesMap(db: DB): RatesToUsd {
-  const map: RatesToUsd = { USD: 1 };
+type RateMap = Map<string, number>;
+/** currency -> rate date -> rate; null where there is none for that date. */
+export type RateHistory = Map<string, Map<string, number | null>>;
+
+/** Which rate applies on a date:
+ *
+ * - Today, later, or now (null): today's. A manual rate wins.
+ * - Before today: the market rate of the latest rate date on or before it
+ *   (core rateDateFor). If that date has no rate, the one before it, up to
+ *   MAX_RATE_AGE_DAYS back. Manual rates don't apply: only today's is known,
+ *   so changing it would change the past.
+ * - Before today with none of those, or while one isn't downloaded yet: an
+ *   estimate. The nearest past rate, else today's market rate, else the
+ *   manual one.
+ * - Otherwise there's no rate. */
+export function createRateSource(opts: { today: string; market: RateMap; manual: RateMap; history: RateHistory }): RateSource {
+  const { today, market, manual, history } = opts;
+  const found = new Map<string, Rate | null>();
+
+  function past(currency: string, date: string): Rate | null {
+    const saved = history.get(currency);
+    for (let d = rateDateFor(date); d !== null && daysBetween(d, date) <= MAX_RATE_AGE_DAYS; d = rateDateFor(addDays(d, -1))) {
+      const rate = saved?.get(d);
+      // Not downloaded: an older one may do for now, but only as an estimate.
+      if (rate === undefined) break;
+      if (rate !== null) return { rateToUsd: rate, estimated: false };
+    }
+    let nearest: { rate: number; days: number } | null = null;
+    for (const [d, rate] of saved ?? []) {
+      const days = Math.abs(daysBetween(d, date));
+      // Oldest first, so of two as near, the earlier one.
+      if (rate !== null && (nearest === null || days < nearest.days)) nearest = { rate, days };
+    }
+    const rateToUsd = nearest?.rate ?? market.get(currency) ?? manual.get(currency);
+    return rateToUsd === undefined ? null : { rateToUsd, estimated: true };
+  }
+
+  return {
+    on(currency, date) {
+      if (date === null || date >= today) {
+        const rateToUsd = manual.get(currency) ?? market.get(currency);
+        return rateToUsd === undefined ? null : { rateToUsd, estimated: false };
+      }
+      const key = `${currency} ${date}`;
+      let rate = found.get(key);
+      if (rate === undefined) {
+        rate = past(currency, date);
+        found.set(key, rate);
+      }
+      return rate;
+    },
+  };
+}
+
+const sourceCache = new WeakMap<object, { changes: number; today: string; source: RateSource }>();
+
+/** Every conversion's rates (createRateSource). A screen asks for them many
+ * times per refresh, so they're kept until anything is written or the day
+ * changes. */
+export function getRates(db: DB, now: Date = new Date()): RateSource {
+  const today = toLocalISODate(now);
+  const changes = totalChanges(db);
+  const hit = sourceCache.get(db);
+  if (hit && hit.changes === changes && hit.today === today) return hit.source;
+
+  const market: RateMap = new Map();
   for (const r of db.select().from(fxRates).all()) {
     const n = parseRate(r.rateToUsd);
-    if (n) map[r.currency] = n;
+    if (n) market.set(r.currency, n);
   }
+  const manual: RateMap = new Map();
   for (const r of db.select().from(rateOverrides).where(eq(rateOverrides.deleted, false)).all()) {
     const n = parseRate(r.rateToUsd);
-    if (n) map[r.currency] = n;
+    if (n) manual.set(r.currency, n);
   }
-  return map;
+  const source = createRateSource({ today, market, manual, history: rateHistory(db) });
+  if (changes !== undefined) sourceCache.set(db, { changes, today, source });
+  return source;
+}
+
+/** Saved past rates, oldest first. */
+export function rateHistory(db: DB): RateHistory {
+  const history: RateHistory = new Map();
+  const rows = allGroups((limit, offset) =>
+    db
+      .select({ currency: fxHistory.currency, date: fxHistory.date, rateToUsd: fxHistory.rateToUsd })
+      .from(fxHistory)
+      .orderBy(asc(fxHistory.currency), asc(fxHistory.date))
+      .limit(limit)
+      .offset(offset)
+      .all(),
+  );
+  for (const r of rows) {
+    let dates = history.get(r.currency);
+    if (!dates) history.set(r.currency, (dates = new Map()));
+    dates.set(r.date, r.rateToUsd === null ? null : parseRate(r.rateToUsd));
+  }
+  return history;
+}
+
+/** Every currency something could be converted from or to, sorted. */
+export function currenciesInUse(db: DB): string[] {
+  const used = new Set([baseCurrencyOf(db)]);
+  const add = (rows: { c: string | null }[]) => rows.forEach((r) => r.c && used.add(r.c));
+  add(db.selectDistinct({ c: accounts.currency }).from(accounts).where(eq(accounts.deleted, false)).all());
+  add(db.selectDistinct({ c: budgets.currency }).from(budgets).where(eq(budgets.deleted, false)).all());
+  add(db.selectDistinct({ c: transactions.currency }).from(transactions).where(eq(transactions.deleted, false)).all());
+  return [...used].sort();
+}
+
+/** Currencies in use with a manual rate, which applies from today: past
+ * values use market rates, so a chart can jump between the two. */
+export function manualCurrencies(db: DB): string[] {
+  const used = currenciesInUse(db);
+  if (used.length < 2) return [];
+  return listRates(db)
+    .filter((r) => r.override && used.includes(r.currency))
+    .map((r) => r.currency)
+    .sort();
 }
 
 export type RateInfo = {

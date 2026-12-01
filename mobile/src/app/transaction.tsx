@@ -1,4 +1,5 @@
 import {
+  convertAmount,
   currencyDecimals,
   fromMinor,
   mergeMissing,
@@ -6,15 +7,15 @@ import {
   parseAmountInput,
   resolveColor,
   roundToCurrency,
-  toBaseCurrency,
   toLocalISODate,
+  type Converted,
   type TransactionType,
 } from "@pernce/core";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { AccountPicker, AmountField, CategoryRail, DateField } from "../components/inputs";
-import { MissingRates } from "../components/MissingRates";
+import { RateNotes } from "../components/MissingRates";
 import {
   Actions,
   Badge,
@@ -40,7 +41,7 @@ import { listAccounts } from "../data/accounts";
 import { budgetsForMonth } from "../data/budgets";
 import { listCategories } from "../data/categories";
 import { getMeta, setMeta } from "../data/meta";
-import { createTransaction, deleteTransaction, getTransaction, updateTransaction, type TransactionDraft } from "../data/transactions";
+import { createTransaction, deleteTransaction, getTransaction, isISODate, type TransactionDraft, updateTransaction } from "../data/transactions";
 import { db } from "../db/client";
 import { translateError } from "../i18n";
 import { useData, useLookups } from "../lib/hooks";
@@ -114,11 +115,11 @@ export default function TransactionScreen() {
     );
   }
 
+  // The rates to show. A date still being typed isn't one yet.
+  const rateDate = isISODate(date) ? date : null;
   // Cross-currency: whichever side the user didn't type is derived.
   const market =
-    crossCurrency && source && dest && source.currency in rates && dest.currency in rates
-      ? toBaseCurrency(1, source.currency, dest.currency, rates)
-      : null;
+    crossCurrency && source && dest ? (convertAmount(1, source.currency, dest.currency, rateDate, rates)?.value ?? null) : null;
   const parsedReceived = dest ? parseAmountInput(received, dest.currency) : null;
   const impliedRate =
     fxMode === "received" && parsedReceived?.error === null && major > 0 && dest ? fromMinor(parsedReceived.minor, dest.currency) / major : null;
@@ -133,19 +134,22 @@ export default function TransactionScreen() {
   // Null when a missing rate leaves it unknown; the note says which.
   let projected: number | null = null;
   let previewMissing: string[] = [];
+  let previewEstimated = false;
   if (budget) {
-    const adding = toBaseCurrency(major, currency, budget.currency, rates);
-    let replacing: number | null = 0;
+    const adding = convertAmount(major, currency, budget.currency, rateDate, rates);
+    let replacing: Converted | null = { value: 0, estimated: false };
     // When editing, this transaction is already in the month's spend.
     if (existing && existing.type === "expense" && existing.categoryId === categoryId && existing.occurredAt.slice(0, 7) === date.slice(0, 7)) {
-      replacing = toBaseCurrency(fromMinor(existing.amount, existing.currency), existing.currency, budget.currency, rates);
+      // At its saved date's rate, which is how the spend counts it.
+      replacing = convertAmount(fromMinor(existing.amount, existing.currency), existing.currency, budget.currency, existing.occurredAt, rates);
     }
     previewMissing = mergeMissing(budget.missing, adding === null ? [currency] : []);
-    if (adding !== null && replacing !== null && budget.missing.length === 0) projected = budget.spent + adding - replacing;
+    previewEstimated = budget.estimated || !!adding?.estimated;
+    if (adding && replacing && budget.missing.length === 0) projected = budget.spent + adding.value - replacing.value;
   }
   const budgetLimit = budget ? budget.spent + budget.remaining : 0;
   const projectedPct = budgetLimit > 0 && projected !== null ? (projected / budgetLimit) * 100 : 0;
-  const inBase = currency === base || major <= 0 ? null : toBaseCurrency(major, currency, base, rates);
+  const inBase = currency === base || major <= 0 ? null : convertAmount(major, currency, base, rateDate, rates);
   const balanceNow = source ? source.balance + (existing?.type === "expense" && existing.accountId === source.id ? existing.amount : 0) : 0;
   const limitText = budget ? fmtShort(budgetLimit, budget.currency).replace(`${budget.currency} `, "") : "";
 
@@ -246,7 +250,9 @@ export default function TransactionScreen() {
           />
           {inBase !== null ? (
             <Badge
-              label={t.transaction.atTodaysRate(`≈ ${fmtMajor(inBase, base)} ${base}`)}
+              label={(inBase.estimated ? t.transaction.atEstimatedRate : rateDate !== null && rateDate < toLocalISODate() ? t.transaction.atRateThen : t.transaction.atTodaysRate)(
+                `≈ ${fmtMajor(inBase.value, base)} ${base}`,
+              )}
               style={{ marginTop: 6, alignSelf: "center" }}
             />
           ) : null}
@@ -413,7 +419,7 @@ export default function TransactionScreen() {
               <ProgressBar pct={projectedPct} color={projectedPct >= 100 ? c.negative : resolveColor(category?.color ?? "primary")} />
             </>
           ) : null}
-          <MissingRates currencies={previewMissing} />
+          <RateNotes missing={previewMissing} estimated={previewEstimated} />
           <Between style={{ marginTop: budget ? 12 : 0 }}>
             <T variant="bodySm" numberOfLines={1} style={{ flexShrink: 1 }}>
               {source.name}

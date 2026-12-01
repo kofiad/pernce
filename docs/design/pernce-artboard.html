@@ -755,7 +755,7 @@ const homeBody = (banner = '', bellHtml = bell(false), o = {}) => `
   <div class="row" style="margin:8px 0 24px"><div class="h-sm">Ama</div><span class="rs" style="gap:8px">${bellHtml}<span aria-label="Settings">${av(C.primary, 'A', 'sm')}</span></span></div>${banner}
   <div class="cap mute">Total net worth</div>
   <div class="${o.total ? 'h-lg' : 'd-md'} num" style="margin:4px 0 ${o.note ? 12 : 6}px">${o.total || '$18,444.82'}</div>
-  ${o.note ? rateNote(o.note, 'margin-bottom:20px') : `<div class="rs" style="gap:8px;margin-bottom:20px"><span class="rs pos smb" style="gap:4px">${I('up', 'xs')}+$482.10 (2.7%)</span><span class="cap mute">this month</span></div>`}
+  ${o.note ? rateNote(o.note, 'margin-bottom:20px') : `<div class="rs" style="gap:8px;margin-bottom:20px"><span class="rs pos smb" style="gap:4px">${I('up', 'xs')}+$482.10 (2.7%)</span><span class="cap mute">this month${o.est ? ' · estimated' : ''}</span></div>`}
   <div class="hs" style="margin-bottom:24px">${CUR.map(c => chip(`<span class="stone">${c[0]}</span> ${c[1]}`)).join('')}</div>
   <div class="qa" style="margin-bottom:8px">${[['plus','Add'],['swap','Transfer'],['pie','Budgets'],['bar','Trends']].map(q => `<div><span class="ib">${I(q[0])}</span>${q[1]}</div>`).join('')}</div>
   <div class="row" style="margin:28px 0 12px"><h2 class="bb">Accounts</h2><span class="link sm rs" style="gap:2px">See all${I('cr', 'xs')}</span></div>
@@ -795,6 +795,10 @@ ms('Tabs', 'M05g', 'Home — missing exchange rate', 'mobile/src/components/Miss
 ms('Tabs', 'M05h', 'Home — total unavailable', 'mobile/src/components/MissingRates.tsx',
   'Nothing can be converted to the base currency (it has no rate, say). The total is unknown, so it isn\'t shown as zero.',
   () => phone(homeBody('', bell(false), {total: 'Total unavailable', note: 'CAD, GHS, USD, XOF'}), {tab: 'Home'}));
+
+ms('Tabs', 'M05i', 'Home — estimated change', 'mobile/src/app/(tabs)/index.tsx',
+  'The change is today\'s net worth less what it was at the end of last month, so it includes currency movements. Last month\'s rates haven\'t been downloaded yet, so the nearest ones stand in and the caption says "estimated". The total itself always uses today\'s rates.',
+  () => phone(homeBody('', bell(false), {est: true}), {tab: 'Home'}));
 
 ms('Tabs', 'M06', 'Accounts', 'mobile/src/app/(tabs)/accounts.tsx',
   'Grouped by account type. Non-base balances show their converted value underneath. Every tab header ends in a gear that opens Settings (M06, M07, M08, M09, M10); Home\'s avatar does the same job.',
@@ -876,19 +880,20 @@ ms('Tabs', 'M09a', 'Budget detail', 'mobile/src/app/budgets/[categoryId].tsx',
   <div class="col" style="gap:12px;margin-top:20px">${btn('Show more', 's')}</div>`));
 
 /* M10 / M10a share one body; `at` is the scrubbed day (M10a). */
-function analytics(at, sel = null) {
+const rateCap = t => `<div class="rs cap mute" style="gap:6px;align-items:flex-start;margin-top:8px"><span style="display:flex">${I('info', 'xs')}</span><span>${t}</span></div>`;
+function analytics(at, sel = null, o = {}) {
   const last = MTD_NW.length - 1, net = MTD_IN[last] - MTD_OUT[last], chg = (MTD_NW[last] - MTD_NW[0]) / MTD_NW[0] * 100;
   const day = i => `${i + 1} Sep`, upTo = i => i ? `1–${i + 1} Sep` : '1 Sep';
   return phone(`
   ${insh(1)}
-  <div class="hs" style="margin-bottom:16px">${chip('This month', true)}${chip('Last 3 months')}${chip('Last 6 months')}${chip('This year')}</div>
+  <div class="hs" style="margin-bottom:16px">${chip('This month', true)}${chip('Last 3 months')}${chip('Last 6 months')}${chip('This year')}</div>${o.rates ? `<div style="margin:-8px 0 16px">${rateCap('Some past amounts use estimated rates.')}</div>` : ''}
   <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px">${[['Money in','$2,140','pos'],['Money out','$1,487',''],['Saved','30.5%','']].map(k => `<div class="card kpi" style="padding:14px"><div class="cap">${k[0]}</div><div class="bb num ${k[2]}">${k[1]}</div></div>`).join('')}</div>
   <div class="card" style="margin-bottom:16px"><h3 class="bb" style="margin-bottom:16px">Where your money went</h3><div class="rs" style="gap:20px;align-items:center">${donut(SPEND, 120, 14, sel)}${legend(null, sel)}</div></div>
   <div class="card" style="margin-bottom:16px"><div class="row"><h3 class="bb">Money in vs money out</h3><span class="smb num ${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : '−'}$${Math.round(Math.abs(net)).toLocaleString('en-US')} net</span></div><div class="cap mute" style="margin:2px 0 12px">Running total, 1–14 Sep</div>
     ${trend(310, {series: [{n: 'In', c: C.primary, v: MTD_IN}, {n: 'Out', c: 'var(--stone)', v: MTD_OUT}], slots: 30, axis: SEP_AXIS, at, title: upTo, extra: i => [[(MTD_IN[i] >= MTD_OUT[i] ? '+' : '') + money(MTD_IN[i] - MTD_OUT[i]), 'Net']]})}
     <div class="rs cap mute" style="gap:16px;margin-top:8px"><span class="rs" style="gap:6px"><i class="lkey" style="background:${C.primary}"></i>In</span><span class="rs" style="gap:6px"><i class="lkey" style="background:var(--stone)"></i>Out</span></div></div>
   <div class="card" style="margin-bottom:16px"><div class="row"><h3 class="bb">Net worth</h3><span class="smb num ${chg >= 0 ? 'pos' : 'neg'}">${chg >= 0 ? '+' : '−'}${Math.abs(chg).toFixed(1)}%</span></div><div class="cap mute" style="margin:2px 0 12px">Daily, 1–14 Sep</div>
-    ${trend(310, {series: [{n: 'Net worth', c: C.primary, v: MTD_NW}], fit: true, slots: 30, axis: SEP_AXIS, title: day})}</div>
+    ${trend(310, {series: [{n: 'Net worth', c: C.primary, v: MTD_NW}], fit: true, slots: 30, axis: SEP_AXIS, title: day})}${rateCap('Past values use weekly market rates.')}${o.rates ? rateCap('GHS: your manual rate applies from today, so the line can jump. Past values use market rates.') + rateCap('Doesn’t include transactions dated after today.') : ''}</div>
   <div class="card" style="margin-bottom:16px"><h3 class="bb" style="margin-bottom:4px">Currencies you hold</h3><div class="cap mute" style="margin-bottom:14px">Share of your net worth in each currency</div>${exposure()}</div>
   <div class="card"><h3 class="bb" style="margin-bottom:4px">Monthly pace</h3><div class="h-md num" style="margin:6px 0">$1,487 <span class="sm mute">/ month</span></div><p class="sm mute">At this pace your current balance would still last 5+ years.</p></div>`, {tab: 'Insights'});
 }
@@ -903,6 +908,10 @@ ms('Tabs', 'M10a', 'Insights — Trends, scrubbing', 'mobile/src/app/(tabs)/insi
 ms('Tabs', 'M10b', 'Insights — Trends, slice picked', 'mobile/src/app/(tabs)/insights.tsx',
   'Tap a slice or its legend row: the other slices and rows dim, and the hole shows the category, what it took in the range and its share. Tap the hole (View) to open its spending in Activity (M07b); tap the same slice, row or anywhere else on the card to let go. A selection haptic ticks on each pick. Other (several categories) and Uncategorized have no View.',
   () => analytics(undefined, 1));
+
+ms('Tabs', 'M10c', 'Insights — Trends, notes about rates', 'mobile/src/components/MissingRates.tsx',
+  'Every caption that can show. Above the figures: some past amounts have no rate from then yet, so the nearest one stands in. Under Net worth: weekly rates (with more than one currency), a manual rate (it applies from today, so the line can jump there), and transactions dated after today (This month only: longer ranges end on the total, which includes them).',
+  () => analytics(undefined, null, {rates: true}));
 
 /* The look pickers shared by accounts, categories, budgets and the profile.
    colourRow: the preset swatches, then .sw.custom (opens M22a); a custom
@@ -1480,7 +1489,7 @@ const repoCard = () => `<div class="card repo p32"><div class="rs" style="margin
   <div>${LP.repo.map(([d, t]) => `<div class="li"><span class="mono smb" style="width:72px">${d}/</span><span class="mute">${t}</span></div>`).join('')}</div>
   <div class="rs" style="gap:8px;margin-top:20px;flex-wrap:wrap"><span class="badge">TypeScript</span><span class="badge">Apache-2.0</span><span class="badge mono">v2026.11.2</span></div></div>`;
 const LPN = [
-  ['The Pernce app', 'Your accounts, transactions and budgets stay on your device unless you export or share them. The app gets exchange rates from jsDelivr or, as a backup, currency-api.pages.dev. Those services can see your IP address, but aren’t sent your financial data.'],
+  ['The Pernce app', 'Your accounts, transactions and budgets stay on your device unless you export or share them. The app gets exchange rates from jsDelivr or, as a backup, currency-api.pages.dev. If you use more than one currency, it also downloads past rates from them. Each list covers many currencies, and the set of dates is the same for everyone, never chosen from your transactions. Those services can see your IP address and which dates’ rates the app downloads, but aren’t sent your financial data.'],
   ['Analytics', 'pernce.com doesn’t use analytics, and neither does the app. Cloudflare Web Analytics was on for pernce.com until 29 November 2026. We may be able to see any stats it collected for up to six months.'],
   ['Hosting', 'Cloudflare hosts pernce.com, including the app. It handles your IP address and other request details to deliver and protect the site.'],
 ];
