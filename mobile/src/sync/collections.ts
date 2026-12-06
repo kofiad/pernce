@@ -64,7 +64,12 @@ const currency = (r: Raw, k: string) => {
 
 const createdAt = (r: Raw) => ({ createdAt: str(r, "createdAt") });
 
-/** Every amount in a payload, and the field holding its currency. */
+/** Every amount in a payload, and the field holding its currency.
+ *
+ * In a 3-decimal currency, money() takes a number for an older build's
+ * hundredths and multiplies it by 10. So toPayload must send every amount in
+ * such a row as text, never a number; a test pushes and reads back every
+ * currency to hold it to that. A new amount field goes here too. */
 const MONEY_FIELDS: Record<string, "currency" | "transferCurrency"> = {
   openingBalance: "currency",
   amount: "currency",

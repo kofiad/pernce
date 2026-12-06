@@ -6,6 +6,7 @@ import {
   amountDecimals,
   currencyDecimals,
   decimalToMinor,
+  dropShownFraction,
   fromLegacyMinor,
   fromMinor,
   minorToDecimal,
@@ -190,4 +191,16 @@ test("money: half-way amounts round with Math.round (towards +infinity), on the 
   assert.equal(roundToCurrency(2.675, "USD"), 2.68);
   assert.equal(roundToCurrency(1234.567, "USD"), 1234.57);
   assert.equal(roundToCurrency(-1234.567, "USD"), -1234.57);
+});
+
+test("money: editing a computed whole-unit amount drops the cents nobody typed", () => {
+  assert.equal(dropShownFraction("11479.80", "1479.80", "JPY"), "11479");
+  assert.equal(dropShownFraction("147.80", "1479.80", "JPY"), "147");
+  // A fraction the user changed stays, for parseAmountInput to refuse.
+  assert.equal(dropShownFraction("1479.8", "1479.80", "JPY"), "1479.8");
+  assert.equal(dropShownFraction("1479.85", "1479.80", "JPY"), "1479.85");
+  // Nothing shown with a fraction, or not a whole-unit currency: unchanged.
+  assert.equal(dropShownFraction("15000", "1500", "JPY"), "15000");
+  assert.equal(dropShownFraction("12.34", "1.34", "USD"), "12.34");
+  assert.equal(parseAmountInput(dropShownFraction("11479.80", "1479.80", "JPY"), "JPY").minor, 1147900);
 });

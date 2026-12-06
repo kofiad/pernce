@@ -68,7 +68,10 @@ release pages are not public.
     currency) still shows them ("¥100.55"), and editing it keeps them if you
     don't change the amount. A decimal point typed into a new amount is now
     an error. Before, it was dropped as you typed, so 100.55 became 10,055.
-    Totals converted into these currencies show whole units.
+    Totals converted into these currencies show whole units, and so does a
+    budget's spending once spending in another currency is converted into it.
+    Editing a received amount worked out from a rate drops the cents you
+    didn't type, rather than refusing them.
   - All others keep 2 decimals, XOF and XAF included.
   - **Don't go back to an older version: it would show KWD 1.234 as 12.34.**
     To read old data, import a backup made before the update into an older
@@ -82,7 +85,10 @@ release pages are not public.
     `roundMoney()` is gone (transfers round to the currency's stored
     decimals), `wholeUnits()` and `amountDecimals()` say how to show an
     amount, `parseAmountInput()` takes `keep`, and `minorToDecimal()` and
-    `decimalToMinor()` convert exactly.
+    `decimalToMinor()` convert exactly. `formatMoney()` and
+    `formatMoneyWithCode()` now use the same decimals as `formatAmount()`:
+    none for whole-unit currencies unless there are cents ("¥1,500"), 3 for
+    the 3-decimal ones. `dropShownFraction()` is new.
 
 ### Fixed
 

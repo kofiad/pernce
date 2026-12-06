@@ -166,6 +166,44 @@ test("amounts are typed with the currency's decimals, a point in yen is an error
   expect(errors).toEqual([]);
 });
 
+test("editing a received amount worked out from a rate drops the cents nobody typed", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route(/currency-api/, fx);
+  await page.setViewportSize({ width: 390, height: 900 });
+  await save(page, oldDatabase(OLD));
+  await page.goto("/app/");
+  await expect(visible(page, "−JPY 1,479.80")).toBeVisible();
+
+  await page.goto("/app/transaction?type=transfer&accountId=kwd");
+  await page.getByRole("button", { name: "To account" }).filter({ visible: true }).first().click();
+  await visible(page, "JPY wallet").click();
+  const sent = page.getByLabel("Amount sent").filter({ visible: true }).first();
+  await expect(page.getByRole("button", { name: "To account" }).filter({ visible: true }).first()).toContainText("JPY wallet");
+  await page.waitForTimeout(500); // the account sheet closing
+  await sent.fill("1.234");
+  await expect(sent).toHaveValue("1.234");
+  await page.getByText("Edit", { exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("textbox", { name: "Exchange rate" }).filter({ visible: true }).first().fill("123.45");
+  // 1.234 x 123.45 = 152.3373: worked out, so it keeps its cents.
+  const received = page.getByLabel("Amount received").filter({ visible: true }).first();
+  await expect(received).toHaveValue("152.34");
+  await page.screenshot({ path: test.info().outputPath("transfer-rate.png"), fullPage: true });
+
+  // Typed over, it's a typed amount: whole yen, not refused for ".34".
+  await received.fill("1152.34");
+  await expect(received).toHaveValue("1152");
+  await page.screenshot({ path: test.info().outputPath("transfer-edited.png"), fullPage: true });
+  await page.getByRole("button", { name: /^(Add|Save) / }).last().click();
+  await expect(page.getByText("JPY has no decimal places")).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  await page.goto("/app/accounts");
+  // -1479.80 + 1152, and 1.230 - 1.234 dinars.
+  await expect(visible(page, "−JPY 327.80")).toBeVisible();
+  await expect(visible(page, "−KWD 0.004")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("an amount too large to convert stops the update, and the saved data isn't touched", async ({ page }) => {
   const before = oldDatabase({
     accounts: [

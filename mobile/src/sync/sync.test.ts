@@ -231,6 +231,21 @@ test("a row in a 3-decimal currency travels as exact text, which older builds re
   }
 });
 
+test("whatever this build pushes reads back unchanged, in every currency", async () => {
+  // A number in a 3-decimal currency is read as an older build's hundredths
+  // and multiplied by 10, so toPayload must never send one (collections.ts).
+  const db = await createTestDb();
+  setupProfile(db, { baseCurrency: "USD" });
+  const account = COLLECTION_BY_NAME.get("account")!;
+  const { cfaCentimes: _c, openingBalance: _o, ...raw } = accountIn("USD", 0);
+  for (const { code } of CURRENCIES) {
+    for (const openingBalance of [0, 1, -1_005, 123_456_789]) {
+      const pushed = toPayload({ id: "a", updatedAt: "x", deleted: false, ...raw, currency: code, openingBalance });
+      assert.equal(account.parse(db, pushed).openingBalance, openingBalance, `${code} ${openingBalance}`);
+    }
+  }
+});
+
 test("older records are converted as they're read, without rounding; text is read exactly and strictly", async () => {
   const db = await createTestDb();
   setupProfile(db, { baseCurrency: "USD" });

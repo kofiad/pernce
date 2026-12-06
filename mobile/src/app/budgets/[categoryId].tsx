@@ -23,7 +23,7 @@ import {
 import { budgetExpenses, budgetFor, periodOf } from "../../data/budgets";
 import { budgetLook } from "../../data/look";
 import { monthYear } from "../../i18n";
-import { healthOf, spentText, statusLabel } from "../../lib/budgetHealth";
+import { budgetFigure, healthOf, spentText, statusLabel } from "../../lib/budgetHealth";
 import { useData, useLookups } from "../../lib/hooks";
 import { useT } from "../../lib/i18n";
 import { useLayout } from "../../lib/layout";
@@ -81,7 +81,7 @@ export default function BudgetDetail() {
       <View style={s.hero}>
         {wide ? null : <Avatar color={look.color} icon={look.icon} size="lg" />}
         <T variant="display" num numberOfLines={1} style={wide ? null : { marginTop: 10 }}>
-          {spentText(fmtMajor(budget.spent, budget.currency), budget, t)}
+          {spentText(fmtMajor(budget.spent, budget.currency, budgetFigure(budget)), budget, t)}
         </T>
         <T variant="bodySm" color={c.stone} num align="center">
           {t.budgets.spentOf(fmtMajor(budget.spent + budget.remaining, budget.currency, { exact: true }))}

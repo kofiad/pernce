@@ -129,6 +129,20 @@ export function sanitizeAmountInput(
   return `${sign}${cleaned.slice(0, dot)}.${fraction}`;
 }
 
+/** For an amount field that showed a computed amount (`shown`, such as a
+ * transfer's received side worked out from a rate) and is now being edited
+ * into `text`: the edit makes it a typed amount, which in a whole-unit
+ * currency (JPY) must be whole. If the fraction is still the one that was
+ * shown, it's dropped ("1479.80" edited to "11479.80" gives "11479"), so the
+ * edit isn't refused for cents nobody typed. A fraction the user changed is
+ * left for parseAmountInput to refuse. */
+export function dropShownFraction(text: string, shown: string, currency: string): string {
+  if (!wholeUnits(currency)) return text;
+  const fraction = (s: string) => (s.includes(".") ? s.slice(s.indexOf(".")) : null);
+  const was = fraction(shown);
+  return was !== null && fraction(text) === was ? text.slice(0, text.indexOf(".")) : text;
+}
+
 /** Parses a finished amount field into integer minor units. Returns an
  * error message instead of throwing so forms can show it inline. Rejects
  * more decimal places than the currency has rather than rounding them away

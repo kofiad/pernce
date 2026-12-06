@@ -1,6 +1,7 @@
 import {
   convertAmount,
   currencyDecimals,
+  dropShownFraction,
   fromMinor,
   mergeMissing,
   minorToInput,
@@ -47,6 +48,7 @@ import { translateError } from "../i18n";
 import { useData, useLookups } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 import { useLayout } from "../lib/layout";
+import { budgetFigure } from "../lib/budgetHealth";
 import { fmtMajor, fmtMinor, fmtShort } from "../lib/money";
 import { useTheme } from "../lib/theme";
 import { showAlert } from "../lib/alert";
@@ -160,6 +162,9 @@ export default function TransactionScreen() {
     previewEstimated = budget.estimated || !!adding?.estimated || !!replacing?.estimated;
     if (adding && replacing && budget.missing.length === 0) projected = budget.spent + adding.value - replacing.value;
   }
+  // Exact unless something in it was converted (budgetFigure).
+  const projectedExact =
+    !!budget && budgetFigure(budget).exact && currency === budget.currency && (!existing || existing.currency === budget.currency);
   const budgetLimit = budget ? budget.spent + budget.remaining : 0;
   const projectedPct = budgetLimit > 0 && projected !== null ? (projected / budgetLimit) * 100 : 0;
   const inBase = currency === base || major <= 0 ? null : convertAmount(major, currency, base, rateDate, rates);
@@ -329,7 +334,9 @@ export default function TransactionScreen() {
                 label={t.transaction.amountReceived}
                 value={fxMode === "rate" ? (derivedReceived ?? "") : received}
                 onChange={(text) => {
-                  setReceived(text);
+                  // Editing the amount worked out from the rate makes it a
+                  // typed one: in a whole-unit currency, whole.
+                  setReceived(fxMode === "rate" && derivedReceived ? dropShownFraction(text, derivedReceived, dest.currency) : text);
                   setFxMode("received");
                   clear("received");
                 }}
@@ -426,7 +433,7 @@ export default function TransactionScreen() {
                   {category?.name ?? t.common.category}
                 </T>
                 <T variant="bodySm" num>
-                  {fmtShort(budget.spent, budget.currency)} → {fmtShort(projected, budget.currency).replace(`${budget.currency} `, "")} / {limitText}
+                  {fmtShort(budget.spent, budget.currency, budgetFigure(budget))} → {fmtShort(projected, budget.currency, { exact: projectedExact }).replace(`${budget.currency} `, "")} / {limitText}
                 </T>
               </Between>
               <ProgressBar pct={projectedPct} color={projectedPct >= 100 ? c.negative : resolveColor(category?.color ?? "primary")} />

@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { en } from "../i18n/en";
-import { healthOf, statusLabel, summarize } from "./budgetHealth";
+import { budgetFigure, healthOf, statusLabel, summarize } from "./budgetHealth";
 
-const budget = (pct: number, missing: string[] = []) => ({
+const budget = (pct: number, missing: string[] = [], { currency = "USD", convertedFrom = [] as string[], remaining = 500 - pct * 5 } = {}) => ({
   pct,
   over: pct > 100,
   missing,
-  remaining: 500 - pct * 5,
-  currency: "USD",
+  remaining,
+  currency,
+  convertedFrom,
 });
 
 test("budget health with every rate", () => {
@@ -25,4 +26,13 @@ test("with a missing rate, only what more spending can't undo is told", () => {
   assert.match(statusLabel(budget(77, ["NGN"]), en), /up to/);
   assert.doesNotMatch(statusLabel(budget(77), en), /up to/);
   assert.equal(summarize([budget(77, ["NGN"]), budget(50, ["NGN"])], en).state, "near");
+});
+
+test("a yen budget shows cents only while nothing was converted into it", () => {
+  assert.deepEqual(budgetFigure({ convertedFrom: [] }), { exact: true });
+  assert.deepEqual(budgetFigure({ convertedFrom: ["USD"] }), { exact: false });
+  assert.match(statusLabel(budget(50, [], { currency: "JPY", remaining: 49.45 }), en), /JPY 49\.45/);
+  assert.match(statusLabel(budget(50, [], { currency: "JPY", remaining: 50 }), en), /JPY 50(?![.\d])/);
+  const converted = statusLabel(budget(50, [], { currency: "JPY", remaining: 49.45, convertedFrom: ["USD"] }), en);
+  assert.match(converted, /JPY 49(?![.\d])/);
 });
