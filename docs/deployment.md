@@ -3,7 +3,7 @@
 How the server and the web apps are hosted. Both hosts run the same Hono app
 from `web/`. The Vercel side (the personal instance) and the public store web app at
 pernce.com (Cloudflare) are live; the API Worker for api.pernce.com is built
-and tested but **not deployed yet**. For status, free-plan measurements and the owner's checklist see
+and tested but **not deployed until sync goes public** ([roadmap.md](roadmap.md)). For status, free-plan measurements and the owner's checklist see
 [web-deployment.md](web-deployment.md); for local development see
 [development.md](development.md).
 

@@ -12,7 +12,7 @@ import { listCategories } from "../data/categories";
 import { monthRange, spendRows } from "../data/reports";
 import { db } from "../db/client";
 import { monthYear, translateError } from "../i18n";
-import { spentText } from "../lib/budgetHealth";
+import { budgetFigure, spentText } from "../lib/budgetHealth";
 import { useData, useLookups } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 import { fmtShort } from "../lib/money";
@@ -45,7 +45,8 @@ export default function BudgetForm() {
   const budgeted = new Set(budgets.map((b) => b.categoryId));
   const available = existing ? categories : categories.filter((x) => !budgeted.has(x.id));
 
-  const parsed = parseAmountInput(amount, currency);
+  // A limit from before keeps its cents while untouched.
+  const parsed = parseAmountInput(amount, currency, { keep: existing ? { minor: existing.amount, currency: existing.currency } : null });
   const limit = parsed.error === null ? fromMinor(parsed.minor, currency) : 0;
   const category = categories.find((x) => x.id === categoryId);
   const look = budgetLook({ color, icon }, category);
@@ -127,7 +128,7 @@ export default function BudgetForm() {
               {category.name}
             </T>
             <T variant="bodySm" num>
-              {spentText(fmtShort(progress.spent, currency), progress, t)} / {fmtShort(limit, currency)}
+              {spentText(fmtShort(progress.spent, currency, budgetFigure(progress)), progress, t)} / {fmtShort(limit, currency, { exact: true })}
             </T>
           </Between>
           <ProgressBar pct={limit > 0 ? progress.pct : 0} color={progress.over ? c.negative : resolveColor(look.color)} />

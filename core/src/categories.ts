@@ -15,7 +15,7 @@ function defineCategories<const T extends readonly DefaultCategory[]>(categories
 }
 
 /** Default category set, shared by every user. Colors are token names
- * from tokens.ts / globals.css (pernce_design.md accents).
+ * from tokens.ts (pernce_design.md accents).
  *
  * Expense categories are split into essentials (needs you can't easily skip)
  * and discretionary spend (wants you can cut back on), so budgets and

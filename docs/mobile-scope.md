@@ -3,15 +3,16 @@
 > **Status: historical planning document** (written Oct 2026, before the web
 > app moved onto the mobile codebase). It describes a Next.js/Postgres web app
 > that no longer exists. For how things work today see `README.md`,
-> `docs/sync.md` and `mobile/README.md`.
+> `docs/sync.md` and `mobile/README.md`. The paid sync it plans is dropped:
+> Pernce is free ([roadmap.md](roadmap.md)).
 >
 > **What exists today**
 >
 > - The web app is the Expo app's web build (`mobile/`), not a separate
 >   Next.js app. Two builds: the personal one (with sync) is exported into
 >   `web/public/` and served by the Vercel server; the store one (offline-only)
->   is exported into `web/public-store/` and configured to be served at
->   pernce.com by a Cloudflare Workers static-assets Worker, not deployed yet.
+>   is exported into `web/public-store/` and served at pernce.com/app by a
+>   Cloudflare Worker, with a landing page at pernce.com.
 > - `web/` is one Hono app (API only: sync, `/api/fx`, crons) on SQLite via
 >   Drizzle. It runs on Vercel with Turso/libSQL (the personal instance) and
 >   on Cloudflare Workers with D1 (built and tested, not deployed). There is no
@@ -46,7 +47,10 @@ be a paid add-on, released once people using the offline app want it
   corrupting balances.
 - Each currency uses its own precision: two decimals for all of them,
   XOF and XAF included (ISO 4217 gives the CFA francs none, but people
-  track centimes; until 2026.10.5 the app stored whole francs).
+  track centimes; before 2026.11.0 the app stored whole francs).
+  _No longer so: ISO's 3-decimal currencies have 3, and its whole-unit ones
+  (JPY...) are typed and shown in whole units while keeping their stored
+  cents; XOF and XAF still have two._
 - The mobile app follows `docs/design/pernce_design.md` (same tokens, colors and
   category icons).
 

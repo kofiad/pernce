@@ -1,7 +1,7 @@
 /** Free, keyless exchange rate API (updated daily), CDN hosted, with a
  * mirror. https://github.com/fawazahmed0/exchange-api
- * The web app's daily cron and the mobile app's direct fetch both use
- * these, so they agree on the source and on how to read it. */
+ * The app fetches these itself. The server's daily cron does too, for
+ * /api/fx, so both agree on the source and on how to read it. */
 export const FX_API_URLS = [
   "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json",
   "https://latest.currency-api.pages.dev/v1/currencies/usd.json",

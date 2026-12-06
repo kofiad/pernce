@@ -33,6 +33,9 @@ release pages are not public.
 
 ### Changed
 
+- `docs/roadmap.md` says what's frozen: paid sync, sync v2, the public API
+  Worker and store releases. Fixes continue, and so does sync in the
+  personal build. The other docs are brought up to date.
 - The app's logo is now the brand mark (the icon's P and coins) everywhere it
   shows: onboarding, the lock screen, and the web sidebar and rail. It used
   to be a green tile with a plain letter P.
@@ -52,6 +55,40 @@ release pages are not public.
   assets (`web/cloudflare/site-worker.ts`); missing files under `/app` are a
   plain 404 instead of `index.html` (fixes the known difference noted in
   `docs/web-deployment.md`).
+
+- **Breaking: currencies follow their ISO 4217 decimals, and nothing is
+  rounded. Update every device before editing on any of them.**
+  - BHD, IQD, JOD, KWD, LYD, OMR and TND have 3 decimals. Each device
+    converts its own data once, multiplying by 10, so nothing is lost. If an
+    amount is too large to convert exactly, the update stops and changes
+    nothing.
+  - BIF, CLP, DJF, GNF, ISK, JPY, KMF, KRW, PYG, RWF, UGX, VND, VUV and XPF
+    are typed and shown in whole units ("¥1,500"), but their stored cents
+    stay. An amount that has cents (typed before, or converted from another
+    currency) still shows them ("¥100.55"), and editing it keeps them if you
+    don't change the amount. A decimal point typed into a new amount is now
+    an error. Before, it was dropped as you typed, so 100.55 became 10,055.
+    Totals converted into these currencies show whole units, and so does a
+    budget's spending once spending in another currency is converted into it.
+    Editing a received amount worked out from a rate drops the cents you
+    didn't type, rather than refusing them.
+  - All others keep 2 decimals, XOF and XAF included.
+  - **Don't go back to an older version: it would show KWD 1.234 as 12.34.**
+    To read old data, import a backup made before the update into an older
+    version with an empty database and sync off.
+  - Sync: older versions refuse rows in the 3-decimal currencies rather than
+    misread them, and get them once they're updated. Their own edits are
+    converted on the way in.
+  - Backups are now version 3, which older versions refuse. Versions 1 and 2
+    still import, converted.
+  - For `@pernce/core`: `fromLegacyMinor()` replaces `legacyMinorFactor()`,
+    `roundMoney()` is gone (transfers round to the currency's stored
+    decimals), `wholeUnits()` and `amountDecimals()` say how to show an
+    amount, `parseAmountInput()` takes `keep`, and `minorToDecimal()` and
+    `decimalToMinor()` convert exactly. `formatMoney()` and
+    `formatMoneyWithCode()` now use the same decimals as `formatAmount()`:
+    none for whole-unit currencies unless there are cents ("¥1,500"), 3 for
+    the 3-decimal ones. `dropShownFraction()` is new.
 
 ### Fixed
 

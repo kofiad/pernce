@@ -1,6 +1,7 @@
 import {
   convertAmount,
   currencyDecimals,
+  dropShownFraction,
   fromMinor,
   mergeMissing,
   minorToInput,
@@ -47,6 +48,7 @@ import { translateError } from "../i18n";
 import { useData, useLookups } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 import { useLayout } from "../lib/layout";
+import { budgetFigure } from "../lib/budgetHealth";
 import { fmtMajor, fmtMinor, fmtShort } from "../lib/money";
 import { useTheme } from "../lib/theme";
 import { showAlert } from "../lib/alert";
@@ -100,7 +102,13 @@ export default function TransactionScreen() {
   const dest = accounts.find((a) => a.id === toId);
   const currency = source?.currency ?? base;
   const crossCurrency = type === "transfer" && !!dest && !!source && dest.currency !== source.currency;
-  const parsedAmount = parseAmountInput(amount, currency);
+  // Editing: an amount from before keeps its cents while it's untouched,
+  // even in a whole-unit currency (core parseAmountInput).
+  const keepAmount = existing ? { minor: existing.amount, currency: existing.currency } : null;
+  const keepReceived =
+    existing?.transferAmount != null && existing.transferCurrency ? { minor: existing.transferAmount, currency: existing.transferCurrency } : null;
+  const keepFee = existing ? { minor: existing.fee, currency: existing.currency } : null;
+  const parsedAmount = parseAmountInput(amount, currency, { keep: keepAmount });
   const major = parsedAmount.error === null ? fromMinor(parsedAmount.minor, currency) : 0;
   const hasErrors = Object.values(errors).some(Boolean);
 
@@ -120,7 +128,7 @@ export default function TransactionScreen() {
   // Cross-currency: whichever side the user didn't type is derived.
   const market =
     crossCurrency && source && dest ? (convertAmount(1, source.currency, dest.currency, rateDate, rates)?.value ?? null) : null;
-  const parsedReceived = dest ? parseAmountInput(received, dest.currency) : null;
+  const parsedReceived = dest ? parseAmountInput(received, dest.currency, { keep: keepReceived }) : null;
   const impliedRate =
     fxMode === "received" && parsedReceived?.error === null && major > 0 && dest ? fromMinor(parsedReceived.minor, dest.currency) / major : null;
   const derivedReceived =
@@ -154,16 +162,19 @@ export default function TransactionScreen() {
     previewEstimated = budget.estimated || !!adding?.estimated || !!replacing?.estimated;
     if (adding && replacing && budget.missing.length === 0) projected = budget.spent + adding.value - replacing.value;
   }
+  // Exact unless something in it was converted (budgetFigure).
+  const projectedExact =
+    !!budget && budgetFigure(budget).exact && currency === budget.currency && (!existing || existing.currency === budget.currency);
   const budgetLimit = budget ? budget.spent + budget.remaining : 0;
   const projectedPct = budgetLimit > 0 && projected !== null ? (projected / budgetLimit) * 100 : 0;
   const inBase = currency === base || major <= 0 ? null : convertAmount(major, currency, base, rateDate, rates);
   const balanceNow = source ? source.balance + (existing?.type === "expense" && existing.accountId === source.id ? existing.amount : 0) : 0;
-  const limitText = budget ? fmtShort(budgetLimit, budget.currency).replace(`${budget.currency} `, "") : "";
+  const limitText = budget ? fmtShort(budgetLimit, budget.currency, { exact: true }).replace(`${budget.currency} `, "") : "";
 
   function save() {
     const next: Record<string, string | null> = {};
     if (!accountId || !source) next.account = t.common.chooseAccountDot;
-    const a = parseAmountInput(amount, currency);
+    const a = parseAmountInput(amount, currency, { keep: keepAmount });
     if (a.error !== null) next.amount = translateError(a.error, t);
     let transferAmount: number | null = null;
     let exchangeRate: number | null = null;
@@ -172,7 +183,7 @@ export default function TransactionScreen() {
       if (!toId) next.to = t.common.chooseAccountDot;
       if (crossCurrency && dest) {
         if (fxMode === "received") {
-          const r = parseAmountInput(received, dest.currency);
+          const r = parseAmountInput(received, dest.currency, { keep: keepReceived });
           if (r.error !== null) next.received = translateError(r.error, t);
           else transferAmount = r.minor;
         } else {
@@ -182,7 +193,7 @@ export default function TransactionScreen() {
         }
       }
       if (fee.trim()) {
-        const f = parseAmountInput(fee, currency, { allowZero: true });
+        const f = parseAmountInput(fee, currency, { allowZero: true, keep: keepFee });
         if (f.error !== null) next.fee = translateError(f.error, t);
         else feeMinor = f.minor;
       }
@@ -323,7 +334,9 @@ export default function TransactionScreen() {
                 label={t.transaction.amountReceived}
                 value={fxMode === "rate" ? (derivedReceived ?? "") : received}
                 onChange={(text) => {
-                  setReceived(text);
+                  // Editing the amount worked out from the rate makes it a
+                  // typed one: in a whole-unit currency, whole.
+                  setReceived(fxMode === "rate" && derivedReceived ? dropShownFraction(text, derivedReceived, dest.currency) : text);
                   setFxMode("received");
                   clear("received");
                 }}
@@ -420,7 +433,7 @@ export default function TransactionScreen() {
                   {category?.name ?? t.common.category}
                 </T>
                 <T variant="bodySm" num>
-                  {fmtShort(budget.spent, budget.currency)} → {fmtShort(projected, budget.currency).replace(`${budget.currency} `, "")} / {limitText}
+                  {fmtShort(budget.spent, budget.currency, budgetFigure(budget))} → {fmtShort(projected, budget.currency, { exact: projectedExact }).replace(`${budget.currency} `, "")} / {limitText}
                 </T>
               </Between>
               <ProgressBar pct={projectedPct} color={projectedPct >= 100 ? c.negative : resolveColor(category?.color ?? "primary")} />

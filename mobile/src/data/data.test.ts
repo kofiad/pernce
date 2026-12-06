@@ -467,6 +467,69 @@ test("XOF/XAF saved as whole francs become centimes: the database and old backup
   check(fresh);
 });
 
+test("backups: version 3 is exact; 1 and 2 are converted, and nothing is rounded", async () => {
+  const db = await createTestDb();
+  setupProfile(db, { baseCurrency: "USD" });
+  // ¥1,500 and KWD 1.234; yen keep their cents in storage.
+  const jpy = createAccount(db, { name: "Yen", type: "cash", currency: "JPY", color: "primary", openingBalance: 1500_00 });
+  const kwd = createAccount(db, { name: "Dinar", type: "cash", currency: "KWD", color: "primary", openingBalance: 1_234 });
+  createTransaction(db, { type: "transfer", accountId: jpy, transferAccountId: kwd, amount: 500_00, transferAmount: 1_005, fee: 3_55, occurredAt: "2026-09-01" });
+  const v3 = JSON.parse(JSON.stringify(exportBackup(db)));
+  assert.equal(v3.version, 3);
+  const fresh = async () => {
+    const f = await createTestDb();
+    setupProfile(f, { baseCurrency: "USD" });
+    return f;
+  };
+  const copy = await fresh();
+  assert.deepEqual(importBackup(copy, v3).adjusted, []);
+  assert.deepEqual([balance(copy, jpy), balance(copy, kwd)], [996_45, 2_239]);
+
+  const old = {
+    format: "pernce-mobile-backup",
+    accounts: [
+      { id: "jpy", name: "Yen", type: "cash", currency: "JPY", openingBalance: -10_50 },
+      { id: "kwd", name: "Dinar", type: "cash", currency: "KWD", openingBalance: 1_23 },
+      { id: "xof", name: "Wave", type: "cash", currency: "XOF", openingBalance: 5000 },
+    ],
+    categories: [{ id: "food", name: "Old food", kind: "expense", color: "stone", icon: "more" }],
+    transactions: [
+      { id: "t1", type: "expense", accountId: "jpy", amount: 20, currency: "JPY", occurredAt: "2026-09-01" },
+      { id: "t2", type: "transfer", accountId: "kwd", transferAccountId: "jpy", amount: 1_00, transferAmount: 500_49, fee: 5, currency: "KWD", occurredAt: "2026-09-02" },
+      { id: "t3", type: "expense", accountId: "jpy", amount: 300_00, currency: "JPY", occurredAt: "2026-09-03" },
+    ],
+    budgets: [{ id: "b", categoryId: "food", period: "2026-09-01", amount: 30, currency: "JPY" }],
+  };
+  for (const [version, wave] of [[2, 5000], [1, 5000_00]] as const) {
+    const f = await fresh();
+    const report = importBackup(f, { ...old, version });
+    assert.deepEqual(report.skipped, []);
+    assert.deepEqual(report.adjusted, [], "nothing is rounded");
+    // Yen as they were, to the cent; dinars x 10.
+    assert.deepEqual([balance(f, "jpy"), balance(f, "kwd"), balance(f, "xof")], [-10_50 - 20 + 500_49 - 300_00, 1_230 - 1_000 - 50, wave]);
+    assert.equal(f.select().from(schema.budgets).where(eq(schema.budgets.id, "b")).get()?.amount, 30);
+  }
+  const f = await fresh();
+  assert.throws(() => importBackup(f, { ...old, version: 4 }), /Unsupported backup version 4/);
+  const huge = { ...old, version: 2, accounts: [{ id: "kwd", name: "Dinar", type: "cash", currency: "KWD", openingBalance: 900719925474100 }] };
+  assert.throws(() => importBackup(f, huge), /too large/);
+  assert.equal(listAccounts(f).length, 0, "nothing was imported");
+});
+
+test("CSV import keeps yen cents as they are; only what's beyond the stored decimals is rounded", async () => {
+  const db = await createTestDb();
+  setupProfile(db, { baseCurrency: "USD" });
+  const jpy = createAccount(db, { name: "Yen", type: "cash", currency: "JPY", color: "primary", openingBalance: 0 });
+  const csv = "date,type,account,amount\n2026-09-01,expense,Yen,100.55\n2026-09-02,expense,Yen,0.2\n2026-09-03,expense,Yen,300\n2026-09-04,expense,Yen,1.006\n";
+  const report = importTransactionsCsv(db, csv);
+  assert.equal(report.counts.transactions, 4);
+  assert.deepEqual(report.skipped, []);
+  assert.equal(report.adjusted.length, 1, report.adjusted.join("; "));
+  assert.equal(report.adjusted[0], "Row 5 amount: 1.006 JPY rounded to 1.01 JPY");
+  assert.equal(balance(db, jpy), -(100_55 + 20 + 300_00 + 1_01));
+  assert.match(exportTransactionsCsv(db), /,300\.00,JPY,/);
+});
+
 test("web backup import: balances become opening balances, XOF rounded and reported", async () => {
   const db = await createTestDb();
   setupProfile(db, { baseCurrency: "USD" });

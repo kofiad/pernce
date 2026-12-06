@@ -36,6 +36,13 @@
       "when": 1796018984483,
       "tag": "0004_bouncy_smasher",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796558297703,
+      "tag": "0005_iso_decimals",
+      "breakpoints": true
     }
   ]
 }

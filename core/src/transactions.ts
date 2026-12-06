@@ -1,4 +1,4 @@
-import { roundMoney } from "./money";
+import { roundToCurrency } from "./money";
 
 export type TransactionType = "income" | "expense" | "transfer";
 
@@ -36,8 +36,7 @@ export type AccountRef = { id: string; currency: string };
 
 export type ResolveOptions = {
   /** Rounds a transfer's derived amount received (amount x rate) in the
-   * destination currency. Defaults to cents; both apps pass
-   * roundToCurrency so it follows the destination's precision. */
+   * destination currency. Defaults to that currency's precision. */
   round?: (n: number, currency: string) => number;
 };
 
@@ -56,7 +55,7 @@ export function needsTransferDestination(input: Pick<TransactionInput, "type" | 
  * and destination accounts, then settles the transfer-only fields.
  *
  * The transaction's currency must match the source account's currency. An
- * account's balance is a running *native-currency* total and balanceDeltas
+ * account's balance is a *native-currency* total and balanceDeltas
  * adds/subtracts verbatim with no FX conversion, so a mismatched currency
  * wouldn't fail, it would just silently post the wrong-currency amount into
  * the balance. For the same reason the destination's side of a transfer is
@@ -71,7 +70,7 @@ export function resolveTransactionInput(
   input: TransactionInput,
   source: AccountRef | null | undefined,
   dest: AccountRef | null | undefined,
-  { round = roundMoney }: ResolveOptions = {},
+  { round = roundToCurrency }: ResolveOptions = {},
 ): ResolvedTransaction {
   if (!source) throw new Error("Account not found");
   if (source.currency !== input.currency) {
@@ -142,9 +141,8 @@ export type BalanceDelta = { accountId: string; delta: number };
  * subtracts `amount + fee` from the source and adds `transferAmount`
  * (already in the destination's currency) to the destination.
  *
- * The web app applies these to its stored running balances (negated to
- * reverse a transaction); the mobile app sums them over the ledger to
- * derive balances, which is what keeps them correct across sync. */
+ * The app sums them over the ledger to derive balances, which are never
+ * stored. That's what keeps them correct across sync. */
 export function balanceDeltas(
   t: Pick<ResolvedTransaction, "type" | "accountId" | "transferAccountId" | "amount" | "fee" | "transferAmount">,
 ): BalanceDelta[] {

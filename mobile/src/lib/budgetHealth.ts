@@ -6,6 +6,14 @@ export type Health = "ok" | "near" | "over" | "unknown";
 
 type Progress = Pick<BudgetWithProgress, "over" | "pct" | "missing">;
 
+/** How to show a budget's spent and remaining (fmtShort / fmtMajor `exact`):
+ * exact, so a whole-unit currency (JPY) shows cents if there are any, unless
+ * spend in other currencies was converted in, which makes them estimates
+ * shown in whole units. The limit is a stored amount, so always exact. */
+export function budgetFigure(b: Pick<BudgetWithProgress, "convertedFrom">) {
+  return { exact: b.convertedFrom.length === 0 };
+}
+
 /** Over the limit, past 70% of it, or on track. The artboard draws 70%
  * itself as on track and 77% as near the limit. With spending that has no
  * exchange rate, what's known is the least that was spent, and more can only
@@ -22,11 +30,11 @@ export function spentText(amount: string, b: Pick<BudgetWithProgress, "missing">
 /** A budget's status line: "Over by $90", "Near limit · $45 left" (with a
  * missing rate, "up to $45"), "On track · $90 left", "Can't tell: no
  * exchange rate". */
-export function statusLabel(b: Progress & Pick<BudgetWithProgress, "remaining" | "currency">, t: Messages) {
+export function statusLabel(b: Progress & Pick<BudgetWithProgress, "remaining" | "currency" | "convertedFrom">, t: Messages) {
   const state = healthOf(b);
-  const left = fmtShort(b.remaining, b.currency);
+  const left = fmtShort(b.remaining, b.currency, budgetFigure(b));
   return state === "over"
-    ? t.budgets.overBy(spentText(fmtShort(-b.remaining, b.currency), b, t))
+    ? t.budgets.overBy(spentText(fmtShort(-b.remaining, b.currency, budgetFigure(b)), b, t))
     : state === "unknown"
       ? t.budgets.cantTell
       : state === "near"

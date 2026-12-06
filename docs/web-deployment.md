@@ -1,6 +1,7 @@
 # Web deployment status and Cloudflare plan
 
-_Last updated: 2026-11-22 (landing page at pernce.com/, app at /app: built and tested, not yet deployed)_
+_Last updated: 2026-12-06. [roadmap.md](roadmap.md) says what's planned,
+including the public API Worker._
 
 ## Current status
 
@@ -12,19 +13,18 @@ _Last updated: 2026-11-22 (landing page at pernce.com/, app at /app: built and t
   against "Vercel notes"** (the Production deployment of the Hono server
   hasn't been verified yet).
 - **Public site and web app, live: Cloudflare Workers static assets** at
-  <https://pernce.com> (Worker `pernce-app`, deployed 2026-11-22). The
-  deployed version still serves the offline-only store web build at `/`.
-  The next deploy (see "Landing page deploy" below) puts a landing page at
-  `/` and moves the app to `/app/` (`web/wrangler.app.jsonc`,
-  `web/cloudflare/site-worker.ts`). The domain is
+  <https://pernce.com> (Worker `pernce-app`): the landing page at `/`, the
+  offline-only store web build at `/app/` and the privacy notice at
+  `/privacy` (`web/wrangler.app.jsonc`, `web/cloudflare/site-worker.ts`).
+  `www.pernce.com` redirects there. Checked live on 2026-11-29. The domain is
   registered at Porkbun with its nameservers on Cloudflare. Redeploy with
   `pnpm run build:store-app` then `pnpm --filter @pernce/web
   deploy:store-app` (checklist below).
 - **Public API Worker, built, tested and measured, not deployed**: the same
   Hono app on Workers with D1 for <https://api.pernce.com>
-  (`web/wrangler.jsonc`). Waits until sync goes public (the store app ships
-  offline-only; sync is held back as a paid add-on; see `mobile/README.md`,
-  "Sync", and `docs/sync.md`). Two things must be settled first: scrypt over the free plan's CPU
+  (`web/wrangler.jsonc`). **Deployed when sync goes public**
+  ([roadmap.md](roadmap.md)); until then the store app ships offline-only
+  (`mobile/README.md`, "Sync", and `docs/sync.md`). Two things must be settled first: scrypt over the free plan's CPU
   limit and the rate limiters (below).
 
 The web app is installable as an iPhone PWA (Share, Add to Home Screen),
@@ -180,6 +180,23 @@ place it is chosen. Without `SMTP_USER`/`SMTP_PASSWORD` the Worker answers
 sign-up and reset with 503 (it is never "development"; set `NODE_ENV=
 development` in `.dev.vars` to print codes to the dev log).
 
+## Never roll back past the ISO decimals change
+
+Once the deploy that gives the 3-decimal currencies (BHD, IQD, JOD, KWD,
+LYD, OMR, TND) their third decimal (mobile migration 0005, `CHANGELOG.md`)
+is live, **never roll either host back to an older build**: no Vercel
+Instant Rollback or redeploy of an older deployment of `pernce`, and no
+`wrangler rollback` or older `deploy:store-app` for pernce.com. Each
+browser converts its own database when it opens the new app, and an older
+app reads the converted amounts in the old precision: KWD 1.234 shows as
+12.34. If someone then edits such a row, the older app saves and syncs the
+wrong amount, and newer builds read it as an old value and multiply it by
+10 again, so the error reaches every device. Fix problems with a newer
+deploy instead. To read data from before the change, use an older app on
+its own, with an empty database and sync off, and import a version 2 backup
+made before the update. Nothing else changed in storage: whole-unit
+currencies like JPY keep their cents.
+
 ## Vercel notes
 
 - `web/vercel.json` sets `"framework": "hono"`, which overrides the
@@ -326,7 +343,8 @@ Cloudflare adds, so check the live pages after each deploy (step 4 below).
 
 ### Landing page deploy (owner)
 
-Nothing here has been run. In this order, from `web/`:
+The first one is done; repeat this for each deploy. In this order, from the
+repo root:
 
 1. `pnpm run build:store-app` and `pnpm run test:site` (the same run as CI).
 2. `pnpm --filter @pernce/web build:store-worker` (dry run, no login).
@@ -353,12 +371,13 @@ Nothing here has been run. In this order, from `web/`:
 
 ## Owner checklist
 
-All external steps are yours; nothing here has been run. Do 1 to 6 now for
-the public web app; 7 onwards only when sync goes public.
+All external steps are yours. 1 to 5 are done: pernce.com and its `www`
+redirect are live. They're kept for reference, and 4 is how to redeploy. 6
+is worth repeating after a deploy. 7 onwards waits until sync goes public
+([roadmap.md](roadmap.md)).
 
 1. **Cloudflare account and nameservers.** `pernce.com` is registered at
-   Porkbun, and nothing is serving it today. Use your *personal* Cloudflare
-   account: add the site to it (Free plan, "Add a domain"), let Cloudflare
+   Porkbun. Use your *personal* Cloudflare account: add the site to it (Free plan, "Add a domain"), let Cloudflare
    scan or clear the DNS records, then in Porkbun (Domain Management →
    Authoritative Nameservers) replace the nameservers with the two Cloudflare
    gives you. Wait until the zone shows Active (propagation can take a few
@@ -387,7 +406,7 @@ the public web app; 7 onwards only when sync goes public.
    Home Screen. The public app has its own origin, so its data is separate
    from the `pernce.vercel.app` web app's.
 
-Later, when sync goes public:
+Frozen; only if sync goes public:
 
 7. **Settle the two blockers** above: the CPU cost of scrypt on the free
    plan (decide among the options; measure on Cloudflare) and rate limiting

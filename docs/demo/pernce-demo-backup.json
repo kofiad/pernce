@@ -1,6 +1,6 @@
 {
   "format": "pernce-mobile-backup",
-  "version": 2,
+  "version": 3,
   "money": "integer minor units per currency",
   "exportedAt": "2026-11-20T12:00:00.000Z",
   "profile": {

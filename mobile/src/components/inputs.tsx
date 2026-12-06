@@ -2,6 +2,7 @@ import {
   currencyDecimals,
   sanitizeAmountInput,
   toLocalISODate,
+  wholeUnits,
 } from "@pernce/core";
 import { useMemo, useState, type ComponentRef, type ReactNode, type Ref } from "react";
 import { FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
@@ -70,9 +71,10 @@ export function AmountField({
   const { c } = useTheme();
   const t = useT();
   const [focused, setFocused] = useState(false);
-  const decimals = currencyDecimals(currency);
-  const placeholder = decimals === 0 ? "0" : `0.${"0".repeat(decimals)}`;
-  const keyboardType = allowNegative ? "numbers-and-punctuation" : decimals === 0 ? "number-pad" : "decimal-pad";
+  // Whole-unit currencies (JPY) are typed without decimals: no point key.
+  const whole = wholeUnits(currency);
+  const placeholder = whole ? "0" : `0.${"0".repeat(currencyDecimals(currency))}`;
+  const keyboardType = allowNegative ? "numbers-and-punctuation" : whole ? "number-pad" : "decimal-pad";
   const sanitize = (input: string) => onChange(sanitizeAmountInput(input, currency, { allowNegative }));
   const prefix = currencyPrefix(currency);
 

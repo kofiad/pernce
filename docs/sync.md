@@ -6,6 +6,8 @@ for itself. This page describes how it works today. The wire types and
 limits live in `core/src/sync.ts`; the server in `web/src/sync/` and
 `web/src/routes/sync.ts`; the client in `mobile/src/sync/`.
 
+Sync is going public, free, with a relay server ([roadmap.md](roadmap.md)).
+
 Sync exists only in the **personal build** (`APP_VARIANT=personal`,
 `mobile/app.config.ts`). The store build ships offline-only and doesn't link
 sync's native modules; app code reaches sync only through `syncApp()` in
@@ -224,6 +226,18 @@ Code: `web/src/sync/records.ts`, `mobile/src/sync/engine.ts`,
 **The record.** Each synced table has an envelope in plaintext (`id`,
 HLC, tombstone flag; `collection`, `keyVersion` and a server sequence number
 on the server) and every other column in the encrypted JSON payload.
+
+**Amounts** (`mobile/src/sync/collections.ts`). If either currency in a row
+has 3 decimals (core `precisionChanged`: they had 2 until 2026.11.2), every
+amount in the payload is an exact decimal string ("1.234"). Otherwise
+they're whole numbers of minor units, and `cfaCentimes` says XOF and XAF
+ones are in centimes. Builds up to 2026.11.2 accept only whole numbers, so
+they refuse the strings instead of misreading them, and fetch those rows
+again after updating. A number in a 3-decimal currency was written by such
+a build, in hundredths. It's converted on the way in by core
+`fromLegacyMinor()` (x 10, never rounded), which gives exactly what mobile
+migration 0005 gives, without a new HLC, so every device gets the same row.
+Whole-unit currencies (JPY...) are still stored and sent in hundredths.
 
 **HLC.** `"<13-digit wall ms>-<4 hex counter>-<node id>"`, which sorts in time
 order with a plain string compare. A device's next timestamp is the larger of

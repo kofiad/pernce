@@ -482,6 +482,7 @@ the SIL Open Font License.
 - Display sizes and headings are weight 500 with negative tracking that grows with size. Body is 400 or 600, never 500, except `row-title`.
 - React Native needs one font family per weight (`FONT` in `mobile/src/lib/theme.ts`); don't set `fontWeight` on Inter.
 - Amounts in another currency show their converted value underneath in `--stone` ("≈ $47.58").
+- Decimals follow the currency: 2 for most ("$1,500.00", "XOF 850,000.00"), 3 for BHD, IQD, JOD, KWD, LYD, OMR and TND ("KWD 1.230"). Whole-unit currencies (JPY, KRW, VND and the rest of ISO 4217's zero-decimal list) show none ("JPY 1,500"), except an amount that has cents, which keeps them ("JPY 980.55"). Totals and values converted into a whole-unit currency always show whole units ("−JPY 865"). An amount field in a whole-unit currency has the placeholder "0" and a number pad without a decimal key.
 
 ## Layout
 

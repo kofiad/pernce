@@ -29,7 +29,7 @@ import { budgetLook } from "../../data/look";
 import { lastRatesFetch, marketRatesMatter } from "../../data/rates";
 import { netWorth, netWorthChange } from "../../data/reports";
 import { listTransactions } from "../../data/transactions";
-import { healthOf, spentText, summarize } from "../../lib/budgetHealth";
+import { budgetFigure, healthOf, spentText, summarize } from "../../lib/budgetHealth";
 import { useData, useLookups, useProfile } from "../../lib/hooks";
 import { ratesDay } from "../../i18n";
 import { useT } from "../../lib/i18n";
@@ -145,7 +145,7 @@ export default function Home() {
           </T>
           <T variant={wide ? "bodySm" : "caption"} color={b.over ? c.negativeText : c.mute} num>
             {b.over
-              ? t.home.overBy(spentText(fmtShort(-b.remaining, b.currency), b, t))
+              ? t.home.overBy(spentText(fmtShort(-b.remaining, b.currency, budgetFigure(b)), b, t))
               : healthOf(b) === "unknown"
                 ? t.budgets.cantTell
                 : spentText(`${Math.round(b.pct)}%`, b, t)}

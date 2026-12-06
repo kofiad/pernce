@@ -5,7 +5,7 @@ import {
   isColorValue,
   currencyDecimals,
   fromMinor,
-  legacyMinorFactor,
+  fromLegacyMinor,
   toCSV,
   toMinor,
 } from "@pernce/core";
@@ -39,9 +39,13 @@ import { isISODate, resolveDraft, type TransactionDraft } from "./transactions";
 export const BACKUP_FORMAT = "pernce-mobile-backup";
 /** What backups were called before the rename to Pernce; still imported. */
 const LEGACY_BACKUP_FORMAT = "perance-mobile-backup";
-/** 2 since XOF/XAF have 2 decimals; version 1 files hold whole francs
- * (still imported, scaled by core legacyMinorFactor). */
-export const BACKUP_VERSION = 2;
+/** Which decimals the amounts are in. Older ones still import, converted by
+ * core fromLegacyMinor, which never rounds:
+ * - 3: each currency's stored decimals (core currencyDecimals): 3 for the
+ *   3-decimal currencies, 2 for every other one.
+ * - 2: two in every currency.
+ * - 1: two, except that XOF and XAF have none. */
+export const BACKUP_VERSION = 3;
 
 /* ------------------------------------------------------------------ */
 /* Export                                                              */
@@ -196,7 +200,7 @@ export function importBackup(db: DB, json: unknown): ImportReport {
   if (!isObj(json)) throw new Error("This file isn't a Pernce backup");
   let report: ImportReport;
   if (json.format === BACKUP_FORMAT || json.format === LEGACY_BACKUP_FORMAT) {
-    if (json.version !== BACKUP_VERSION && json.version !== 1) throw new Error(`Unsupported backup version ${String(json.version)}`);
+    if (json.version !== BACKUP_VERSION && json.version !== 2 && json.version !== 1) throw new Error(`Unsupported backup version ${String(json.version)}`);
     report = db.transaction((tx) => importRows(tx, json, "mobile-backup"));
   } else if (Array.isArray(json.accounts) && Array.isArray(json.transactions)) {
     report = db.transaction((tx) => importRows(tx, json, "web-backup"));
@@ -214,7 +218,8 @@ function importRows(db: DB, json: Record<string, unknown>, kind: "mobile-backup"
   /** Minor units from a mobile backup, in today's precision. */
   const stored = (value: unknown, currency: string, label: string) => {
     const minor = minorReported(value, currency, label, adjusted);
-    return minor === null || json.version !== 1 ? minor : minor * legacyMinorFactor(currency);
+    if (minor === null || json.version === BACKUP_VERSION) return minor;
+    return fromLegacyMinor(minor, currency, json.version === 1 ? "whole-cfa" : "two-decimals");
   };
 
   // --- Categories: matched by id, then by name + kind (so a backup's

@@ -32,6 +32,7 @@ test("csv: toCSV neutralizes spreadsheet formulas by prefixing a quote", () => {
     assert.equal(line.replace(/^"|"$/g, ""), `'${evil}`, evil);
   }
   assert.equal(toCSV([{ note: "a=b" }], ["note"]), "note\na=b");
+  assert.equal(toCSV([{ n: -1.5 }], ["n"]), "n\n-1.5", "a negative number isn't text");
   assert.equal(toCSV([{ note: "=1,2" }], ["note"]), "note\n\"'=1,2\"");
 });
 

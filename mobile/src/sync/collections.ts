@@ -1,4 +1,12 @@
-import { CURRENCIES, legacyMinorFactor, type SyncCollection } from "@pernce/core";
+import {
+  CURRENCIES,
+  currencyDecimals,
+  decimalToMinor,
+  fromLegacyMinor,
+  minorToDecimal,
+  precisionChanged,
+  type SyncCollection,
+} from "@pernce/core";
 import { accounts, budgets, categories, profile, rateOverrides, transactions } from "../db/schema";
 import { validateAccountInput } from "../data/accounts";
 import { assertPeriod } from "../data/budgets";
@@ -56,11 +64,33 @@ const currency = (r: Raw, k: string) => {
 
 const createdAt = (r: Raw) => ({ createdAt: str(r, "createdAt") });
 
-/** Payloads from builds before XOF and XAF had 2 decimals hold whole
- * francs; toPayload marks newer ones. Reads the amount at `k` in today's
- * minor units of `cur`. */
-const money = (r: Raw, k: string, cur: string | null) => (r.cfaCentimes === true ? 1 : legacyMinorFactor(cur)) * int(r, k);
-const moneyOrNull = (r: Raw, k: string, cur: string | null) => (r[k] === null || r[k] === undefined ? null : money(r, k, cur));
+/** Every amount in a payload, and the field holding its currency.
+ *
+ * In a 3-decimal currency, money() takes a number for an older build's
+ * hundredths and multiplies it by 10. So toPayload must send every amount in
+ * such a row as text, never a number; a test pushes and reads back every
+ * currency to hold it to that. A new amount field goes here too. */
+const MONEY_FIELDS: Record<string, "currency" | "transferCurrency"> = {
+  openingBalance: "currency",
+  amount: "currency",
+  fee: "currency",
+  transferAmount: "transferCurrency",
+};
+
+/** Reads the amount at `k` in today's minor units of `cur`:
+ * - Text is an exact decimal. toPayload writes that for every amount in a
+ *   row with a 3-decimal currency.
+ * - A number is minor units. In a 3-decimal currency that means an older
+ *   build wrote it, in hundredths, so it's multiplied by 10. Before XOF and
+ *   XAF had 2 decimals it's whole francs (`cfaCentimes` marks later ones).
+ *   Nothing is rounded. */
+function money(r: Raw, k: keyof typeof MONEY_FIELDS, cur: string | null): number {
+  const v = r[k];
+  if (typeof v === "string") return decimalToMinor(v, cur ?? "");
+  return fromLegacyMinor(int(r, k), cur, r.cfaCentimes === true ? "two-decimals" : "whole-cfa");
+}
+const moneyOrNull = (r: Raw, k: keyof typeof MONEY_FIELDS, cur: string | null) =>
+  r[k] === null || r[k] === undefined ? null : money(r, k, cur);
 
 const CODES = new Set<string>(CURRENCIES.map((c) => c.code));
 
@@ -181,8 +211,21 @@ export const COLLECTIONS: CollectionDef[] = [
 export const COLLECTION_BY_NAME = new Map(COLLECTIONS.map((d) => [d.collection, d]));
 
 /** What goes into a record's ciphertext. `cfaCentimes` says its XOF/XAF
- * amounts are already in centimes (see `money`). */
+ * amounts are already in centimes (see `money`).
+ *
+ * If either currency has 3 decimals, every amount is an exact decimal
+ * string. Builds from before that take only whole numbers, so they reject
+ * the row, which is safe. Given a number, they would read KWD 1.234 as
+ * 12.34. */
 export function toPayload(row: Record<string, unknown>): Record<string, unknown> {
   const { id: _id, updatedAt: _updatedAt, deleted: _deleted, ...rest } = row;
-  return { ...rest, cfaCentimes: true };
+  const payload: Record<string, unknown> = { ...rest, cfaCentimes: true };
+  const changed = [row.currency, row.transferCurrency].some((c) => typeof c === "string" && precisionChanged(c));
+  if (changed) {
+    for (const [field, key] of Object.entries(MONEY_FIELDS)) {
+      const value = row[field];
+      if (typeof value === "number") payload[field] = minorToDecimal(value, currencyDecimals(String(row[key])));
+    }
+  }
+  return payload;
 }
