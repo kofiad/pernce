@@ -4,6 +4,15 @@ Status: **feature proposal, paused** (2026-11-27). Revised after four
 reviews; decisions D1 to D10 are settled (section 10). Nothing here is
 built yet. `docs/sync.md` still describes the code as it is.
 
+**Update 2026-12-06:** Pernce is now fully free, and sync goes in every
+build. The server becomes a **relay**: it holds undelivered changes, not
+every record. Encrypted backups to the user's iCloud or Google Drive are
+added. `docs/whatsapp-research.md` replaces section 3 with research from
+WhatsApp's primary whitepapers. Its section 6 lists what changes here:
+history handoff to new devices, batches instead of stored records, device
+list expiry, monthly rotation, no `recover/pull`, no scrypt. Where the two
+disagree, the research doc's section 7 is newer.
+
 ## 1. Summary
 
 Sync today asks for the same password on every device. The password does
