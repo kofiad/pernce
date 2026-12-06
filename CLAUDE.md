@@ -89,7 +89,10 @@ typecheck, web `build`, web tests, `db:verify`, `db:verify:d1`, `build:worker`,
   Client `mobile/src/sync/` does pull/merge
   (last-writer-wins on HLC)/push. Wire types live in `core/src/sync.ts`.
   Design: `docs/sync.md`. **The store app ships
-  offline-only** (sync will be a paid add-on); sync is wired in only in the
+  offline-only for now.** Planned (2026-12): Pernce is fully free, sync goes
+  in every build and the server becomes a relay with backups in the user's
+  iCloud or Google Drive (`docs/whatsapp-research.md`, `docs/sync-v2-plan.md`).
+  Today sync is wired in only in the
   personal build (`APP_VARIANT=personal`, `mobile/app.config.ts`). The store
   build doesn't link sync's native modules, so app code reaches the wiring
   only through `syncApp()` in `mobile/src/lib/syncFeature.ts` (ESLint
