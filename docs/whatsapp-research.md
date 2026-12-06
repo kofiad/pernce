@@ -453,7 +453,7 @@ device online, or a backup, to catch up. Section 9 records this trade-off.
 | Signal sessions, Double Ratchet, X3DH, one-time pre-keys | **Skip** | These protect conversations between *different* people. All of one user's devices share the same data and keep it at rest, so per-message forward secrecy protects nothing: a stolen device has the whole ledger anyway. Device-to-device secrets go through `sealTo` (X25519 sealed boxes) in the v2 envelopes. |
 | Client fan-out, one ciphertext per device | **Skip**: encrypt each change once with the shared data key | All devices hold the same keyring. WhatsApp's app-state sync also encrypts once under a shared key. Fan-out would multiply relay storage by the number of devices. |
 | **History bundle through a blob, deleted after download** | **Copy** (new: needed by relay-only) | It's how a new or long-offline device catches up without a server-side copy. |
-| App-state keys shared device to device, rotated on removal and **monthly** | **Copy rotation on removal (v2); add monthly rotation** | Under relay-only, nothing old stays on the server to re-encrypt, so rotation is cheap and catch-up re-encryption isn't needed. |
+| App-state keys shared device to device, rotated on removal and **monthly** | **Copy rotation on removal (v2); add monthly rotation** | Under relay-only, nothing older than 30 days stays on the server, so catch-up re-encryption isn't needed. Devices keep retired key versions for at least 30 days so they can still read kept batches. |
 | HMAC'd indexes and random padding | **Later** (hardening) | Hides record kinds and sizes from the server. v2 records keep plaintext ids. Under relay-only, batches can be padded to size buckets cheaply. |
 | PatchMAC plus LtHash state digest | **Adapt**: a per-device hash chain over batches now, a state digest later | A relay can drop or reorder batches. Each batch carries its sender's sequence number and the hash of that sender's previous batch, all inside the ciphertext, so receivers detect gaps. An LtHash-style digest stays in hardening (v2 phase 6). |
 | Key transparency (AKD) | **Skip** | KT protects lookups of *other people's* keys. Pernce has no contacts, and devices verify each other by QR code and the signed list. |
@@ -461,7 +461,7 @@ device online, or a backup, to catch up. Section 9 records this trade-off.
 | Encrypted backups in the user's iCloud or Drive | **Copy** | Free storage for us, paid for by the user's existing quota. Section 7.4. |
 | 64-digit backup key | **Copy as the existing recovery key** | One secret for the user: the 52-character recovery key opens both sync recovery and backups. |
 | Password plus HSM vault plus OPAQUE | **Skip** | It needs an HSM fleet, and even WhatsApp's has been criticised (4.3). Without a rate limiter, a password-protected file in the cloud can be attacked offline. |
-| Passkey-protected backups | **Adapt**: PRF output alone, no server key | WhatsApp combines PRF with a `ServerCipherKey`. Pernce would have to store and serve that, and it adds little: PRF output is already 256 bits from the platform authenticator, and the passkey is synced by iCloud Keychain or Google Password Manager. |
+| Passkey-protected backups | **Adapt**: PRF output alone, no server key | WhatsApp combines PRF with a `ServerCipherKey`, so that neither the passkey nor the server alone opens a backup. Pernce would have to build an authenticated key service for that. Without it, the passkey and the file sit with the same provider, which 7.4 accepts because passkey stores are end-to-end encrypted, and records as a residual risk. |
 | Encapsulation key → backup root key → per-file keys | **Copy** | Lets the protection method change (add a passkey, new recovery key) without re-encrypting the backup. |
 | First-party backup storage | **Skip** | It's exactly the cost relay-only avoids. |
 | Exclude the app from device-level backups | **Copy as advice, decide per platform** | Today the SQLite database is in the plaintext iOS/Android device backup (unless iCloud Advanced Data Protection is on). |
@@ -477,16 +477,18 @@ once its phases restart.
 | Table | Holds | Deleted when |
 |---|---|---|
 | `sync_accounts` | email (verified), account public key, key version, list version, created, reset time | Account deleted |
-| `sync_devices` | the signed list bytes and signature; per device: public keys, name, platform, last seen, push token, **delivery cursor** (last acknowledged batch seq) | Device removed |
+| `sync_devices` | the signed list bytes and signature; per device: public keys, name, platform, last seen (written at most daily), push token | Device removed |
 | `sync_envelopes` | per device and key version, the two-part envelope (v2 4.1) | Superseded or device removed |
 | `sync_transitions` | signed key transitions (v2 4.1) | Start over |
-| `sync_batches` | account, server `seq`, key version, sending device, ciphertext (≤ 64 KiB), created | **When every current device has acknowledged it, or after 30 days** |
+| `sync_batches` | account, server `seq`, key version, sending device, ciphertext (≤ 64 KiB), created | **After 30 days**, whether or not anyone has read it (7.2) |
 | `sync_handoffs` | a history snapshot for one device: blob reference, size, SHA-256, expiry | **When the target acknowledges it, or after 7 days** |
 | `email_tokens` | as today | Expiry |
 
 There is no `sync_records` table and no per-user quota of stored history.
-What's left per user is a handful of rows plus the changes still in
-flight.
+What's left per user is a handful of rows plus the last 30 days of
+changes. The server keeps **no per-device delivery cursor**: each device
+stores its own cursor and sends it with every pull, so reads cost no
+writes.
 
 ### 7.2 A change, end to end
 
@@ -498,13 +500,47 @@ flight.
    longer sees ids, HLCs or tombstones.
 2. The server stores it under the next account `seq` and sends a silent
    push to the other devices (7.5).
-3. Each device pulls batches after its cursor, checks the sender's hash
-   chain, merges with last-writer-wins on HLC (unchanged), and
-   **acknowledges** the highest seq it applied.
-4. The server deletes batches at or below the minimum cursor of the current
-   devices. A daily cron deletes anything older than 30 days.
+3. Each device pulls batches after its own locally stored cursor, checks
+   each sender's hash chain (below), merges with last-writer-wins on HLC
+   (unchanged), and advances its local cursor to the highest seq it
+   applied. A pull writes nothing on the server.
+4. A daily cron deletes batches older than 30 days. **Batches are not
+   deleted earlier, even once every device has read them**, because the
+   window also covers restores: a device restored from a backup made at
+   seq S pulls every batch after S (7.3, 7.4). If batches were deleted on
+   acknowledgement, a single-device user's batches would vanish within
+   seconds, and losing the phone would lose everything since the last
+   backup, however recent. The cost is storage, and 30 days of batches is
+   still small next to a full copy (section 8).
 5. A device whose cursor is below the oldest batch still kept gets
    `410 cursor_expired` and catches up through a handoff (7.3).
+
+**Hash chains.** Each batch carries, inside the ciphertext, its sender's
+`deviceSeq` and the hash of that sender's previous batch. Hashes are over
+the batch *plaintext*, so they don't depend on the nonce. A receiver keeps
+the latest `(deviceSeq, hash)` per sender and checks each batch against it:
+
+- **It extends the chain** (`deviceSeq` + 1, matching previous hash):
+  apply it.
+- **It repeats the latest one** (same `deviceSeq`, same hash): skip it.
+  This is the normal result of a retry. A sender that didn't get the
+  server's answer posts the batch again, and both copies get a `seq`. The
+  outbox keeps the sealed batch until the server confirms it, and sends one
+  batch at a time, so a retry sends the same plaintext, never a new
+  `deviceSeq`, and never lands after a later batch.
+- **Anything else** is a gap, a reordering, a fork or a replay by the
+  relay. The receiver stops applying at that batch and doesn't advance its
+  cursor past it. It retries on the next sync, in case the relay is still
+  catching up. If the same gap is still there after a day, the Sync screen
+  shows an error, and the device asks a peer for a handoff (7.3), whose
+  snapshot and hash-chain map replace its own.
+
+Handoff
+snapshots and backups (7.3, 7.4) carry the same per-sender map, taken at
+their seq S, so a device that joins from a snapshot or a restore can check
+the first batches after S. A sender's chain starts at `deviceSeq` 1 with an
+all-zero hash; a sender that is no longer in the device list can send no
+new batches, so its chain simply ends.
 
 ### 7.3 Catching up: new devices and long-offline ones
 
@@ -514,17 +550,22 @@ As WhatsApp's history sync (3.5):
    a **handoff request** instead, which any device answers on its next
    sync, in the background too.
 2. A device that holds the data pulls up to the current `seq` S, exports
-   its whole state (the same content as a backup, 7.4), compresses it,
-   encrypts it under a fresh random key, uploads the blob, and seals
-   `{blobRef, sha256, key, S}` to the target's `boxPub`.
+   its whole state (the same content as a backup, 7.4, including the
+   per-sender hash-chain map at S), compresses it, encrypts it under a
+   fresh random key, uploads the blob, and seals `{blobRef, sha256, key, S}`
+   to the target's `boxPub`.
 3. The target downloads it, checks the hash, imports, sets its cursor to S,
    acknowledges (and the server deletes the blob), then pulls batches after
-   S.
+   S. Those batches are still there: S was the newest seq when the
+   snapshot was taken, batches live 30 days, and a handoff expires after 7.
 4. If no other device answers, the target can **restore from its iCloud or
-   Drive backup** (7.4) and then pull whatever batches are still kept. LWW
-   on HLC merges the overlap correctly. Changes made only on devices that
-   are gone, after the last backup and older than 30 days, are lost. The
-   UI has to say so plainly.
+   Drive backup** (7.4), set its cursor to the seq S recorded in the
+   backup, and pull every batch after S. LWW on HLC merges any overlap
+   correctly. Because batches are kept for 30 days whatever has read them
+   (7.2), **nothing is lost when the backup is younger than 30 days**. When
+   it's older, the changes between the backup and the oldest kept batch are
+   lost if no device holding them survives, and the UI has to say so
+   plainly before restoring.
 
 Blob storage: R2 (free tier: 10 GB stored, free egress), or D1 rows in
 chunks if R2 isn't wanted. Snapshots are small: an estimated 1 to 5 MB
@@ -533,8 +574,11 @@ compressed for a ledger of 10,000 transactions.
 ### 7.4 Encrypted backups
 
 - **Content**: the existing `exportBackup()` JSON (`mobile/src/data/backup.ts`,
-  `BACKUP_VERSION` 2), compressed, plus a header. The same function feeds
-  handoffs (7.3), so restore, handoff and import share one code path.
+  `BACKUP_VERSION` 2), compressed, plus a header. When sync is on, the
+  encrypted part also records the sync account id, the last applied `seq`
+  S and the per-sender hash-chain map at S (7.2), so a restore knows where
+  to resume pulling. The same function feeds handoffs (7.3), so restore,
+  handoff and import share one code path.
 - **Encryption**: a random **backup root key** encrypts the content with
   chunked XChaCha20-Poly1305 (a STREAM construction with a final-chunk
   flag, so truncation is detected), using `@noble/ciphers`, which runs in
@@ -545,6 +589,21 @@ compressed for a ledger of 10,000 transactions.
     It's the same 52-character key as sync recovery, shown once and
     confirmed when backups are turned on;
   - a **passkey**: `HKDF(PRF(credential, salt), "pernce-backup-passkey-v1")`.
+- **Passkey trade-off.** Without WhatsApp's `ServerCipherKey`, the passkey
+  and the backup file sit with the same provider: iCloud Keychain and
+  iCloud Drive, or Google Password Manager and Drive. That's acceptable
+  because the passkey store is end-to-end encrypted and the file store
+  isn't relied on: Apple or Google alone can read the file but not the
+  passkey (iCloud Keychain is end-to-end encrypted even without Advanced
+  Data Protection; Google Password Manager passkeys are end-to-end
+  encrypted under the screen lock or a Password Manager PIN). An account
+  thief needs the account **and** a trusted device's passcode or that PIN
+  to join the passkey store. Against that attacker, the server key adds a
+  third factor, but Pernce would have to build an authenticated key
+  service to hold it, and in a relay-only design the attacker with a
+  trusted device usually holds the app's data already. Decision: passkey
+  alone, with this residual risk written in the user-facing backup help.
+  Users who want more turn the passkey off and keep only the recovery key.
 - **No password option** (section 4.3).
 - **Where it goes**:
   - iOS: the app's **iCloud Drive container** (`react-native-cloud-storage`,
@@ -560,9 +619,15 @@ compressed for a ledger of 10,000 transactions.
   background task, plus "Back up now". It keeps **two generations**:
   `pernce-backup.bin` and `pernce-backup.prev.bin`, writing the new file
   then rotating, so a failed write never leaves zero good backups.
-- **Restore**: on a fresh install with no local data, look for a backup,
-  ask for the passkey or recovery key, import, and then offer to link to
-  sync.
+- **Restore**: on a fresh install with no local data, look for a backup
+  and ask for the passkey or recovery key. If the backup records a sync
+  account, restore and sync are **one flow**, not an offer for later: the
+  app links to a surviving device (QR code), or else recovers the sync
+  account with email and the recovery key (7.7), then pulls every batch
+  after the backup's `seq` (7.3). If the user skips this step, the app says
+  plainly that changes made on other devices after the backup will be lost
+  once the 30-day window passes. If the backup has no sync account, it
+  just imports.
 - **The existing backup reminder** (`backupReminder.ts`) counts a cloud
   backup as a backup.
 - **Device-level backups**: decide per platform whether to exclude the
@@ -581,8 +646,14 @@ free plan, with 100,000 requests a day for **all** users, it allows about
 - Sync on open, on foreground, after an edit (debounced) and on push, with
   a foreground poll of 60 s as a fallback. The web app, which has no push,
   polls every 60 s only while visible.
+- **Silent push is best-effort.** iOS throttles background pushes
+  (`content-available`) at its own discretion and doesn't deliver them to
+  an app the user has force-quit; Android may defer them under Doze. Push
+  shortens the delay when it works, and correctness never depends on it.
 - Rough estimate: 20 to 40 requests per active device per day, so about
   2,500 to 5,000 active devices a day within the free plan's request limit.
+  If push is mostly not delivered, the foreground poll dominates: a device
+  open 30 minutes a day polls 30 times, which stays inside that range.
   Measure after deploying.
 
 ### 7.6 Authentication without scrypt
@@ -599,7 +670,10 @@ verification.
   recovery key) to get the data back, then recover the sync account with
   email plus the recovery key (v2 4.6). There's nothing to "pull
   everything" from: `recover/pull` goes away, and the recovered device
-  becomes the source for handoffs.
+  becomes the source for handoffs. The recovered keyring must include
+  every key version still used by a kept batch (up to 30 days back, so up
+  to two versions with monthly rotation, more after device removals),
+  otherwise the batches after the backup's seq can't be decrypted.
 - **Every device lost, no backup**: the data is gone. The server never had
   it. Turning on sync should strongly prompt the user to turn on backups
   too.
@@ -617,43 +691,67 @@ The Workers figures come from `docs/web-deployment.md` (read 2026-11-18).
 |---|---|---|---|
 | Worker requests | 100,000/day | ~20–40 per active device per day (7.5) | Same, plus fast polling |
 | Worker CPU | 10 ms/request | Ed25519 verify, batch insert: fits | scrypt endpoints don't fit |
-| D1 storage | 5 GB/account, 500 MB/database | ~10–200 KB per user in flight → roughly 25k+ users per 500 MB database | 1–10 MB per user → 50–500 users per database |
-| D1 rows written | ~100,000/day | ~3 writes per batch (insert, ack, delete) | 1 per record |
+| D1 storage | 5 GB/account, 500 MB/database | 30 days of batches: ~50 KB–1 MB per user (3–10 batches a day of ~0.5–3 KB) → roughly 500–10,000 users per 500 MB database | 1–10 MB per user → 50–500 users per database |
+| D1 rows written | ~100,000/day (index updates count too) | ~6 per batch: insert plus 2 index entries, and the same again when the cron deletes it. Pulls write nothing (7.1). ~30 per device sending 5 batches a day | 1 per record plus indexes |
+| D1 rows read | ~5M/day | Pulls read only new batches by `(account, seq)` index: small | Same |
 | R2 (handoffs) | ~10 GB, ~1M writes/month | Short-lived, a few MB each | Not used |
 | Expo push | Free | One call per batch | — |
 | Email (SMTP) | Provider's free tier | Sign-up, recovery, notices | Same |
 
-The limit that binds first is **requests per day**, not storage. Relay-only
-mainly removes the storage ceiling and the per-user quota. The
-fallback, if Pernce outgrows the free plan, is Workers Paid at about $5 a
-month (10M requests). It's worth writing down as the known cliff.
+Two daily limits bind at about the same point: **requests** (2,500 to
+5,000 active devices, 7.5) and **D1 rows written** (100,000 / ~30 ≈ 3,300
+devices that each send 5 batches a day). Storage binds later, except in
+the worst case (1 MB per user against the 5 GB account limit, about 5,000
+users), where it binds at about the same point. Relay-only
+mainly removes the per-user history quota and keeps storage per user
+roughly flat as a ledger grows. Ways to push the write ceiling out, in
+order of cost:
+
+1. Don't write on reads: no server-side cursors, `last seen` at most
+   daily (already in 7.1).
+2. A longer client debounce (for example 10 s instead of 2 s), so a burst
+   of edits becomes one batch.
+3. Drop the `created` index: the cron deletes by `seq` range, using a tiny
+   table that records the first `seq` of each day (one write a day). That
+   takes a batch from ~6 rows written to ~4.
+
+The fallback, if Pernce outgrows the free plan, is Workers Paid at about
+$5 a month (10M requests, 50M D1 rows written). It's worth writing down as
+the known cliff.
 
 ## 9. Open questions and risks
 
 1. **Relay-only loses data that a full copy would keep.** A user with one
    device and no backup who loses the phone loses everything, as on
-   WhatsApp without a backup. A device away longer than 30 days needs a
-   peer or a backup. Mitigation: prompt for backups when sync is turned on,
-   show backup status on the Sync screen, and keep the 30-day window
-   configurable. *Possible later step:* a small compacted snapshot per
+   WhatsApp without a backup. With a backup, nothing is lost as long as the
+   backup is younger than the 30-day batch window (7.3). A device away
+   longer than 30 days needs a peer or a backup. Mitigation: prompt for
+   backups when sync is turned on, show backup status on the Sync screen,
+   and keep the 30-day window configurable. *Possible later step:* a small compacted snapshot per
    user, as WhatsApp's Base Roller does for app state, if handoffs prove
    unreliable.
 2. **Concurrent handoff and edits**: the snapshot is taken at a known
    `seq` S, and later batches are pulled after S. Every batch must be
    idempotent under LWW, which it already is.
-3. **Garbage collection with a dead device**: a removed device's cursor no
-   longer counts. A device that is linked but never returns holds batches
-   until the 30-day TTL. v2's decision D4 (no automatic removal; email
-   after 90 idle days) still applies.
-4. **Google OAuth app**: a Google Cloud project with a consent screen
+3. **Dead devices**: garbage collection is a plain 30-day TTL, so a device
+   that is linked but never returns holds nothing back. v2's decision D4
+   (no automatic removal; email after 90 idle days) still applies to the
+   device list.
+4. **Withheld batches**: the hash chains (7.2) detect a missing or
+   reordered batch only once a later batch from the same sender arrives.
+   A relay that holds back a sender's newest batches goes unnoticed until
+   that sender writes again. A state digest (hardening, v2 phase 6) or
+   peers comparing their latest `deviceSeq` per sender when they meet in a
+   handoff would close it; until then it's an accepted risk.
+5. **Google OAuth app**: a Google Cloud project with a consent screen
    (Pernce branding, privacy policy URL) for Android and web. Owner
    action.
-5. **Passkey prerequisites**: associated domains (`apple-app-site-association`
+6. **Passkey prerequisites**: associated domains (`apple-app-site-association`
    and `assetlinks.json` served from pernce.com), iOS 18+ or Android 14+ for
    PRF, and a recovery-key fallback everywhere.
-6. **Privacy policy**: new processors appear: Cloudflare (sync relay),
+7. **Privacy policy**: new processors appear: Cloudflare (sync relay),
    Apple or Google (backups), Expo (push). `web/site/privacy.html` has to
    say so before sync goes public.
-7. **Metadata**: batch sizes, timing, device count and push tokens are
+8. **Metadata**: batch sizes, timing, device count and push tokens are
    visible to the server. Padding batches to size buckets is cheap and
    comes with hardening.
