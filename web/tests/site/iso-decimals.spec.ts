@@ -2,12 +2,13 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 
-// The update that gives currencies their own decimals (mobile migration
-// 0006), on the web: the saved database of the version before, opened by
-// this build. The migration's own rules are tested in
-// mobile/src/db/isoDecimals.test.ts.
+// The update that gives currencies their ISO decimals without rounding
+// anything (mobile migration 0005), on the web: the saved database of the
+// version before, opened by this build. 3-decimal currencies gain a digit;
+// yen keep their cents but are shown and typed in whole units. The
+// migration's own rules are tested in mobile/src/db/isoDecimals.test.ts.
 test.use({ serviceWorkers: "block" });
 
 type Rows = {
@@ -64,94 +65,105 @@ const saved = (page: Page) =>
 
 const visible = (page: Page, text: string | RegExp) => page.getByText(text).filter({ visible: true }).first();
 
+/** Today's rates: 1 USD = 150 JPY = 0.3 KWD. Past (dated) ones never load. */
+const fx = (route: Route) =>
+  /\d{4}-\d{2}-\d{2}/.test(route.request().url())
+    ? route.abort()
+    : route.fulfill({ contentType: "application/json", body: JSON.stringify({ date: new Date().toISOString().slice(0, 10), usd: { jpy: 150, kwd: 0.3 } }) });
+
+/** The base currency is JPY (fixtures/old-database.mjs). */
+const OLD = {
+  accounts: [
+    { id: "jpy", currency: "JPY", opening: 1500_75 },
+    { id: "kwd", currency: "KWD", opening: 1_23 },
+  ],
+  expenses: [
+    { id: "ramen", account: "jpy", currency: "JPY", amount: 980_55, note: "Ramen" },
+    { id: "taxi", account: "jpy", currency: "JPY", amount: 2000_00, note: "Taxi" },
+    { id: "gone", account: "jpy", currency: "JPY", amount: 5_55, note: "Deleted before", deleted: 1 as const },
+  ],
+};
+
 for (const [name, width] of [["wide", 1280], ["phone", 390]] as const) {
-  test(`${name}: the update rounds yen, shows what changed once, and keeps the originals`, async ({ page }) => {
+  test(`${name}: nothing is rounded; yen show cents only when they have some, converted totals in whole yen`, async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.route(/currency-api/, (route) => route.abort());
+    await page.route(/currency-api/, fx);
     await page.setViewportSize({ width, height: 900 });
-    await save(
-      page,
-      oldDatabase({
-        accounts: [
-          { id: "jpy", currency: "JPY", opening: 1500_75 },
-          { id: "kwd", currency: "KWD", opening: 1_23 },
-        ],
-        expenses: [
-          { id: "ramen", account: "jpy", currency: "JPY", amount: 980_55, note: "Ramen" },
-          { id: "gone", account: "jpy", currency: "JPY", amount: 5_55, note: "Deleted before", deleted: 1 },
-        ],
-      }),
-    );
+    await save(page, oldDatabase(OLD));
 
     await page.goto("/app/");
-    await expect(visible(page, "Some amounts were rounded")).toBeVisible();
-    // 1500.75 - 980.55 = 520.20, and 1501 - 981 = 520.
-    await expect(visible(page, "JPY 520.20 → 520")).toBeVisible();
-    await expect(visible(page, "JPY 1,500.75 → 1,501")).toBeVisible();
-    await expect(visible(page, "JPY 980.55 → 981")).toBeVisible();
-    await expect(visible(page, "Ramen · Sep 14 · JPY wallet")).toBeVisible();
-    await expect(visible(page, "2 rounded amounts")).toBeVisible();
-    await expect(page.getByText("Deleted before")).toHaveCount(0);
-    await expect(page.getByRole("tab")).toHaveCount(0);
-
-    const download = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export original amounts" }).click();
-    const file = await download;
-    expect(file.suggestedFilename()).toMatch(/^pernce-original-amounts-.*\.csv$/);
-    const csv = readFileSync(await file.path(), "utf8");
-    expect(csv.split("\n")).toHaveLength(4);
-    expect(csv).toContain("transaction,ramen,amount,2026-09-14,Ramen,JPY wallet,JPY,980.55,98055,981,no");
-    expect(csv).toContain("5.55,555,6,yes");
-
-    await page.getByRole("button", { name: "Continue" }).click();
     await expect(visible(page, "Total net worth")).toBeVisible();
-    await expect(visible(page, "JPY 520")).toBeVisible();
+    await expect(page.getByText(/rounded/i)).toHaveCount(0);
+    // 1500.75 - 980.55 - 2000 = -1479.80, to the cent.
+    await expect(visible(page, "−JPY 1,479.80")).toBeVisible();
     await expect(visible(page, "KWD 1.230")).toBeVisible();
+    // KWD 1.230 is $4.10, so ¥615: the total is ¥-864.80, shown in whole yen.
+    await expect(visible(page, /^−JPY 865$/)).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath(`home-${name}.png`), fullPage: true });
+
+    // The expenses are from September: the account lists them all.
+    await page.goto("/app/accounts/jpy");
+    await expect(visible(page, "−JPY 980.55")).toBeVisible();
+    await expect(visible(page, /^−JPY 2,000$/)).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath(`account-${name}.png`), fullPage: true });
     await page.waitForTimeout(1500);
 
-    // Once: not after a reload, and the amounts aren't converted again.
-    await page.goto("/app/");
-    await expect(visible(page, "JPY 520")).toBeVisible();
+    // The amounts aren't converted again after a reload.
+    await page.goto("/app/accounts");
+    await expect(visible(page, "−JPY 1,479.80")).toBeVisible();
     await expect(visible(page, "KWD 1.230")).toBeVisible();
-    await page.goto("/app/data");
-    await visible(page, "Rounded amounts").click();
-    await expect(visible(page, "JPY 980.55 → 981")).toBeVisible();
     expect(errors).toEqual([]);
   });
 }
 
-test("amounts are typed with the currency's decimals, and a point in yen is an error", async ({ page }) => {
-  await page.route(/currency-api/, (route) => route.abort());
+test("amounts are typed with the currency's decimals, a point in yen is an error, and an old amount is kept while untouched", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route(/currency-api/, fx);
   await page.setViewportSize({ width: 390, height: 900 });
-  await save(
-    page,
-    oldDatabase({
-      accounts: [
-        { id: "jpy", currency: "JPY", opening: 5000_00 },
-        { id: "kwd", currency: "KWD", opening: 5_00 },
-      ],
-    }),
-  );
-  // Nothing was rounded, so there's nothing to review.
+  await save(page, oldDatabase(OLD));
   await page.goto("/app/");
-  await expect(visible(page, "JPY 5,000")).toBeVisible();
+  await expect(visible(page, "−JPY 1,479.80")).toBeVisible();
 
+  // A new yen amount: whole yen only.
   await page.goto("/app/transaction?type=expense&accountId=jpy");
   const amount = page.getByLabel("Amount").filter({ visible: true }).first();
+  await expect(amount).toHaveAttribute("placeholder", "0");
   await amount.pressSequentially("100.55");
   await expect(amount).toHaveValue("100.55");
-  await page.getByRole("button", { name: /^(Add|Save) / }).last().click();
+  const save_ = page.getByRole("button", { name: /^(Add|Save) / }).last();
+  await save_.click();
+  await expect(visible(page, "JPY has no decimal places")).toBeVisible();
+  await amount.fill("100");
+  await save_.click();
+  await expect(visible(page, "−JPY 1,579.80")).toBeVisible();
+  await page.waitForTimeout(1500);
+
+  // Editing the old ramen: its 980.55 stays while the amount isn't touched.
+  await page.goto("/app/transaction?id=ramen");
+  const edit = page.getByLabel("Amount").filter({ visible: true }).first();
+  await expect(edit).toHaveValue("980.55");
+  await page.getByRole("textbox", { name: "What was it for?" }).filter({ visible: true }).first().fill("Ramen, edited");
+  await page.getByRole("button", { name: /^Save/ }).last().click();
+  await expect(visible(page, "−JPY 1,579.80")).toBeVisible();
+  await page.waitForTimeout(1500);
+  await page.goto("/app/transaction?id=ramen");
+  await expect(edit).toHaveValue("980.55");
+  await edit.fill("980.5");
+  await page.getByRole("button", { name: /^Save/ }).last().click();
   await expect(visible(page, "JPY has no decimal places")).toBeVisible();
 
+  // Dinars take three decimals.
   await page.goto("/app/transaction?type=expense&accountId=kwd");
   await page.getByLabel("Amount").filter({ visible: true }).first().pressSequentially("1.234");
   await page.getByRole("button", { name: /^(Add|Save) / }).last().click();
-  await expect(visible(page, "Balance KWD 3.766")).toBeVisible();
+  await expect(visible(page, "Balance −KWD 0.004")).toBeVisible();
   await page.waitForTimeout(1500);
   await page.goto("/app/accounts");
-  await expect(visible(page, "KWD 3.766")).toBeVisible();
-  await expect(visible(page, "JPY 5,000")).toBeVisible();
+  await expect(visible(page, "−KWD 0.004")).toBeVisible();
+  await expect(visible(page, "−JPY 1,579.80")).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test("an amount too large to convert stops the update, and the saved data isn't touched", async ({ page }) => {

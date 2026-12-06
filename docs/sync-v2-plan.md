@@ -1,7 +1,7 @@
 # Sync v2: linked devices instead of a shared password
 
-Status: **feature proposal, frozen** (paused 2026-11-27; see
-[roadmap.md](roadmap.md)). Revised after four
+Status: **feature proposal**, going ahead as refined by
+`docs/whatsapp-research.md` (see [roadmap.md](roadmap.md)). Revised after four
 reviews; decisions D1 to D10 are settled (section 10). Nothing here is
 built yet. `docs/sync.md` still describes the code as it is.
 

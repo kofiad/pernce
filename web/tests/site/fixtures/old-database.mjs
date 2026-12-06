@@ -1,12 +1,12 @@
-// Writes a database as the app saved it after migrations 0000 to 0005 (before
-// currencies got their own decimals), for iso-decimals.spec.ts:
+// Writes a database as the app saved it after migrations 0000 to 0004 (before
+// the 3-decimal currencies got their third decimal), for iso-decimals.spec.ts:
 //   node old-database.mjs <file> '{"accounts": [...], "expenses": [...]}'
 // Its own process because web's @types/node is too old to know node:sqlite.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-const BEFORE = 6;
+const BEFORE = 5;
 const HLC = "1790000000000-0000-old";
 const drizzle = join(import.meta.dirname, "../../../../mobile/drizzle");
 const [file, rows] = process.argv.slice(2);

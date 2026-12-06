@@ -6,7 +6,6 @@ import {
   currencyDecimals,
   fromMinor,
   fromLegacyMinor,
-  minorToDecimal,
   toCSV,
   toMinor,
 } from "@pernce/core";
@@ -17,8 +16,6 @@ import {
   fxHistory,
   fxRates,
   meta,
-  precisionBalances,
-  precisionChanges,
   profile,
   rateOverrides,
   syncOversized,
@@ -43,8 +40,9 @@ export const BACKUP_FORMAT = "pernce-mobile-backup";
 /** What backups were called before the rename to Pernce; still imported. */
 const LEGACY_BACKUP_FORMAT = "perance-mobile-backup";
 /** Which decimals the amounts are in. Older ones still import, converted by
- * core fromLegacyMinor:
- * - 3: each currency's own (core currencyDecimals).
+ * core fromLegacyMinor, which never rounds:
+ * - 3: each currency's stored decimals (core currencyDecimals): 3 for the
+ *   3-decimal currencies, 2 for every other one.
  * - 2: two in every currency.
  * - 1: two, except that XOF and XAF have none. */
 export const BACKUP_VERSION = 3;
@@ -217,16 +215,11 @@ function importRows(db: DB, json: Record<string, unknown>, kind: "mobile-backup"
   const web = kind === "web-backup";
   const report = emptyReport(kind);
   const { adjusted, skipped } = report;
-  /** Minor units from a mobile backup, in today's precision. `positive`:
-   * it can't be zero. */
-  const stored = (value: unknown, currency: string, label: string, positive = false) => {
+  /** Minor units from a mobile backup, in today's precision. */
+  const stored = (value: unknown, currency: string, label: string) => {
     const minor = minorReported(value, currency, label, adjusted);
     if (minor === null || json.version === BACKUP_VERSION) return minor;
-    const converted = fromLegacyMinor(minor, currency, json.version === 1 ? "whole-cfa" : "two-decimals", { positive });
-    if (currencyDecimals(currency) === 0 && converted * 100 !== minor) {
-      adjusted.push(`${label}: ${minorToDecimal(minor, 2)} ${currency} rounded to ${minorToDecimal(converted, 0)} ${currency}`);
-    }
-    return converted;
+    return fromLegacyMinor(minor, currency, json.version === 1 ? "whole-cfa" : "two-decimals");
   };
 
   // --- Categories: matched by id, then by name + kind (so a backup's
@@ -373,9 +366,9 @@ function importRows(db: DB, json: Record<string, unknown>, kind: "mobile-backup"
       continue;
     }
 
-    const toMinorAmount = (v: unknown, cur: string, what: string, positive = false) =>
-      web ? majorToMinorReported(v, cur, `${label} ${what}`, adjusted) : stored(v, cur, `${label} ${what}`, positive);
-    const amount = toMinorAmount(t.amount, txCurrency, "amount", true);
+    const toMinorAmount = (v: unknown, cur: string, what: string) =>
+      web ? majorToMinorReported(v, cur, `${label} ${what}`, adjusted) : stored(v, cur, `${label} ${what}`);
+    const amount = toMinorAmount(t.amount, txCurrency, "amount");
     if (amount === null || amount <= 0) {
       skipped.push(`${label}: amount must be a positive number`);
       continue;
@@ -390,7 +383,7 @@ function importRows(db: DB, json: Record<string, unknown>, kind: "mobile-backup"
           ? destCurrency === txCurrency
             ? amount
             : null
-          : toMinorAmount(t.transferAmount, destCurrency, "amount received", true);
+          : toMinorAmount(t.transferAmount, destCurrency, "amount received");
     }
     const rate = t.exchangeRate === null || t.exchangeRate === undefined ? null : Number(t.exchangeRate);
 
@@ -473,7 +466,7 @@ function importRows(db: DB, json: Record<string, unknown>, kind: "mobile-backup"
     }
     const amount = web
       ? majorToMinorReported(b.amount, currency, `${label} (${cat.name})`, adjusted)
-      : stored(b.amount, currency, `${label} (${cat.name})`, true);
+      : stored(b.amount, currency, `${label} (${cat.name})`);
     if (amount === null || amount <= 0) {
       skipped.push(`${label} (${cat.name}): amount must be a positive number`);
       continue;
@@ -678,8 +671,6 @@ export function deleteAllLocalData(db: DB) {
       profile,
       syncQuarantine,
       syncOversized,
-      precisionChanges,
-      precisionBalances,
       meta,
     ]) {
       tx.delete(table).run();

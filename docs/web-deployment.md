@@ -1,6 +1,6 @@
 # Web deployment status and Cloudflare plan
 
-_Last updated: 2026-11-30. [roadmap.md](roadmap.md) says what's frozen,
+_Last updated: 2026-12-06. [roadmap.md](roadmap.md) says what's planned,
 including the public API Worker._
 
 ## Current status
@@ -22,9 +22,9 @@ including the public API Worker._
   deploy:store-app` (checklist below).
 - **Public API Worker, built, tested and measured, not deployed**: the same
   Hono app on Workers with D1 for <https://api.pernce.com>
-  (`web/wrangler.jsonc`). **Frozen** ([roadmap.md](roadmap.md)): it would
-  only be needed if sync went public (the store app ships offline-only; see
-  `mobile/README.md`, "Sync", and `docs/sync.md`). Two things must be settled first: scrypt over the free plan's CPU
+  (`web/wrangler.jsonc`). **Deployed when sync goes public**
+  ([roadmap.md](roadmap.md)); until then the store app ships offline-only
+  (`mobile/README.md`, "Sync", and `docs/sync.md`). Two things must be settled first: scrypt over the free plan's CPU
   limit and the rate limiters (below).
 
 The web app is installable as an iPhone PWA (Share, Add to Home Screen),
@@ -182,18 +182,20 @@ development` in `.dev.vars` to print codes to the dev log).
 
 ## Never roll back past the ISO decimals change
 
-Once the deploy that gives currencies their ISO 4217 decimals (mobile
-migration 0006, `CHANGELOG.md`) is live, **never roll either host back to
-an older build**: no Vercel Instant Rollback or redeploy of an older
-deployment of `pernce`, and no `wrangler rollback` or older
-`deploy:store-app` for pernce.com. Each browser converts its own database
-when it opens the new app, and an older app reads the converted amounts in
-the old precision: ¥100 shows as ¥1, and 1.234 KWD as 12.34. If someone then
-edits such a row, the older app saves and syncs the wrong amount, and newer
-builds read it as an old value and round it again, so the loss reaches
-every device. Fix problems with a newer deploy instead. To read data from
-before the change, use an older app on its own, with an empty database and
-sync off, and import a version 2 backup made before the update.
+Once the deploy that gives the 3-decimal currencies (BHD, IQD, JOD, KWD,
+LYD, OMR, TND) their third decimal (mobile migration 0005, `CHANGELOG.md`)
+is live, **never roll either host back to an older build**: no Vercel
+Instant Rollback or redeploy of an older deployment of `pernce`, and no
+`wrangler rollback` or older `deploy:store-app` for pernce.com. Each
+browser converts its own database when it opens the new app, and an older
+app reads the converted amounts in the old precision: KWD 1.234 shows as
+12.34. If someone then edits such a row, the older app saves and syncs the
+wrong amount, and newer builds read it as an old value and multiply it by
+10 again, so the error reaches every device. Fix problems with a newer
+deploy instead. To read data from before the change, use an older app on
+its own, with an empty database and sync off, and import a version 2 backup
+made before the update. Nothing else changed in storage: whole-unit
+currencies like JPY keep their cents.
 
 ## Vercel notes
 
@@ -371,7 +373,7 @@ repo root:
 
 All external steps are yours. 1 to 5 are done: pernce.com and its `www`
 redirect are live. They're kept for reference, and 4 is how to redeploy. 6
-is worth repeating after a deploy. 7 onwards is frozen
+is worth repeating after a deploy. 7 onwards waits until sync goes public
 ([roadmap.md](roadmap.md)).
 
 1. **Cloudflare account and nameservers.** `pernce.com` is registered at

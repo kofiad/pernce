@@ -298,24 +298,6 @@ export const fr: Messages = {
       "Les navigateurs peuvent supprimer les données des sites. Exportez régulièrement une sauvegarde et conservez le fichier ailleurs. Sur iPhone ou iPad, ajoutez aussi Pernce à l’écran d’accueil. Cela ne remplace pas une sauvegarde.",
   },
 
-  rounding: {
-    title: "Montants arrondis",
-    heading: "Certains montants ont été arrondis",
-    body: "Certaines devises, comme le yen, n’ont pas de décimales : les montants dans ces devises ont été arrondis à l’unité. C’est irréversible. Vérifiez-les et modifiez ceux qui doivent être différents.",
-    balances: "Soldes modifiés sur cet appareil",
-    balancesBody: "Tels qu’ils étaient juste après la mise à jour. Vos autres appareils peuvent différer jusqu’à la synchronisation.",
-    count: (n: number) => `${n} ${s(n, "montant arrondi", "montants arrondis")}`,
-    more: (n: number) => `…et ${n} de plus. Le fichier les contient tous.`,
-    fields: { openingBalance: "Solde initial", amount: "Montant", fee: "Frais", transferAmount: "Montant reçu" } as Record<string, string>,
-    budget: "Budget",
-    gone: "N’est plus dans Pernce",
-    change: (currency: string, before: string, after: string) => `${currency} ${before} → ${after}`,
-    exportCsv: "Exporter les montants d’origine",
-    continue: "Continuer",
-    review: "Vérifier",
-    fromSync: "Un autre appareil a envoyé des montants avec des décimales que leur devise n’a pas. Vérifiez-les.",
-  },
-
   onboarding: {
     stepOf: "2 sur 2",
     appLock: "Verrouillage",

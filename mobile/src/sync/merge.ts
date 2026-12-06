@@ -3,8 +3,7 @@ import type { SyncCollection } from "@pernce/core";
 import { accounts, budgets, categories, profile, rateOverrides, transactions } from "../db/schema";
 import type { DB } from "../data/db";
 import { observeHlc, stamp } from "../data/meta";
-import { recordRounding } from "../data/precision";
-import { COLLECTIONS, COLLECTION_BY_NAME, roundedByParse, type CollectionDef } from "./collections";
+import { COLLECTIONS, COLLECTION_BY_NAME, type CollectionDef } from "./collections";
 
 /** Merging pulled records into the local database (docs/sync.md). The server can't read records, so every device merges on its own,
  * and the rules are deterministic so every device ends up with the same
@@ -94,7 +93,6 @@ function applyOne(db: DB, r: IncomingRecord): string | null {
     .values({ id: r.id, ...row } as never)
     .onConflictDoUpdate({ target: t.id, set: row as never })
     .run();
-  recordRounding(db, { collection: r.collection, rowId: r.id, deleted }, roundedByParse(r.payload));
   return null;
 }
 

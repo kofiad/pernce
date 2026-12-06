@@ -3,8 +3,8 @@
 > **Status: historical planning document** (written Oct 2026, before the web
 > app moved onto the mobile codebase). It describes a Next.js/Postgres web app
 > that no longer exists. For how things work today see `README.md`,
-> `docs/sync.md` and `mobile/README.md`. The paid sync and store releases it
-> plans are **frozen**: see [roadmap.md](roadmap.md).
+> `docs/sync.md` and `mobile/README.md`. The paid sync it plans is dropped:
+> Pernce is free ([roadmap.md](roadmap.md)).
 >
 > **What exists today**
 >
@@ -48,8 +48,9 @@ be a paid add-on, released once people using the offline app want it
 - Each currency uses its own precision: two decimals for all of them,
   XOF and XAF included (ISO 4217 gives the CFA francs none, but people
   track centimes; before 2026.11.0 the app stored whole francs).
-  _No longer so: currencies have their ISO 4217 decimals, except that XOF
-  and XAF still have two._
+  _No longer so: ISO's 3-decimal currencies have 3, and its whole-unit ones
+  (JPY...) are typed and shown in whole units while keeping their stored
+  cents; XOF and XAF still have two._
 - The mobile app follows `docs/design/pernce_design.md` (same tokens, colors and
   category icons).
 

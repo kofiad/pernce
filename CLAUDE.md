@@ -70,8 +70,11 @@ typecheck, web `build`, web tests, `db:verify`, `db:verify:d1`, `build:worker`,
 ## Architecture
 
 - **Money**: amounts are stored as integer minor units in each currency's
-  decimals (core `currencyDecimals`: ISO 4217, except that XOF and XAF keep
-  2; `toMinor`/`fromMinor`); convert only at UI edges. Currency conversion
+  stored decimals (core `currencyDecimals`: 3 for ISO's 3-decimal
+  currencies, 2 for every other, XOF/XAF and whole-unit ones like JPY
+  included; `toMinor`/`fromMinor`); convert only at UI edges. Whole-unit
+  currencies (core `wholeUnits`) are typed and shown in whole units but keep
+  their stored cents: nothing is ever rounded away. Currency conversion
   and reports use floats, for display only. Changing a currency's decimals
   means migrating stored data, sync and backups: see `mobile/README.md`,
   "Data rules".
@@ -134,9 +137,9 @@ typecheck, web `build`, web tests, `db:verify`, `db:verify:d1`, `build:worker`,
   `docs/web-deployment.md`.
 - Keep `mobile/src/data/` and `mobile/src/sync/` free of React Native/Expo
   imports — their tests run in plain Node.
-- **Roadmap**: `docs/roadmap.md` says what's frozen (paid sync, sync v2, the
-  public API Worker, store launches). Don't build on those without a new
-  decision from the user; fixes are fine.
+- **Roadmap**: `docs/roadmap.md` decides what's going ahead: Pernce is
+  free, sync goes public through a relay server with backups in the user's
+  iCloud or Google Drive, and nothing paid is planned.
 - **Design**: `docs/design/` (`pernce_design.md`, `pernce-artboard.html`)
   is the single source of truth for all design in the repo — colors, type,
   spacing, component shapes — for the app on every platform. Code ports it

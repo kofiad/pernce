@@ -1,23 +1,44 @@
-/** Decimal places per currency: ISO 4217's (SIX list one, 2026-09-17), with
- * one exception. ISO gives the CFA francs (XOF, XAF) none, but people track
- * fractional francs (fees, interest, conversions), so they keep 2. Anything
- * not listed uses 2.
+/** Currencies with no minor unit in ISO 4217 (SIX list one, 2026-09-17),
+ * other than the CFA francs (XOF, XAF): people track fractional francs
+ * (fees, interest, conversions), so those keep 2 decimals throughout. */
+const WHOLE_UNIT_CURRENCIES = new Set(["BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "VND", "VUV", "XPF"]);
+
+/** Currencies with 3 decimals in ISO 4217. */
+const THREE_DECIMAL_CURRENCIES = new Set(["BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"]);
+
+/** Decimal places money is stored in: 3 for the 3-decimal currencies, 2 for
+ * every other one, whole-unit currencies included. Those still keep cents,
+ * so nothing typed or converted before is ever rounded away; they're only
+ * shown and typed in whole units (wholeUnits). Anything not listed uses 2.
  *
  * Money is stored as integer minor units in this precision (toMinor), so
  * changing a currency's means converting everything already stored, as
- * mobile migration 0006 did. */
-const CURRENCY_DECIMALS: Record<string, number> = Object.fromEntries([
-  ...["BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"].map((c) => [c, 3]),
-  ...["BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "VND", "VUV", "XPF"].map((c) => [c, 0]),
-]);
-
+ * mobile migration 0005 did for the 3-decimal ones. */
 export function currencyDecimals(currency: string): number {
-  return CURRENCY_DECIMALS[currency] ?? 2;
+  return THREE_DECIMAL_CURRENCIES.has(currency) ? 3 : 2;
 }
 
-/** Whether `currency` had 2 decimals until 2026.11.2 and doesn't now. */
+/** Whether amounts in `currency` are typed and shown in whole units (JPY,
+ * KRW, ...). Their stored cents stay: an amount from before, or a converted
+ * one, that has a fraction still shows it (amountDecimals). */
+export function wholeUnits(currency: string): boolean {
+  return WHOLE_UNIT_CURRENCIES.has(currency);
+}
+
+/** How many decimals to show `amount` (major units) with: the currency's,
+ * except that a whole-unit currency shows none when the cents are zero.
+ * `exact: false` is for converted or derived figures, which are estimates:
+ * a whole-unit currency then shows none at all, rounded. */
+export function amountDecimals(amount: number, currency: string, { exact = true }: { exact?: boolean } = {}): number {
+  if (!wholeUnits(currency)) return currencyDecimals(currency);
+  if (!exact) return 0;
+  return Math.round(Math.abs(amount) * 100) % 100 === 0 ? 0 : 2;
+}
+
+/** Whether `currency` had 2 decimals until 2026.11.2 and has more now, so
+ * its stored amounts were converted. */
 export function precisionChanged(currency: string | null): boolean {
-  return currency !== null && currency in CURRENCY_DECIMALS;
+  return currency !== null && THREE_DECIMAL_CURRENCIES.has(currency);
 }
 
 /** How older data holds its amounts:
@@ -25,33 +46,18 @@ export function precisionChanged(currency: string | null): boolean {
  * - "whole-cfa": the same, except that before 2026.11.0 XOF and XAF had none. */
 export type LegacyMoney = "two-decimals" | "whole-cfa";
 
-/** Converts an amount stored by an older version to today's minor units.
- * 3-decimal currencies gain a digit. 0-decimal ones lose two: rounded to
- * the nearest unit, halves away from zero. `positive` is for amounts that
- * can't be zero (a transaction's, what a transfer received, a budget's):
- * anything above zero stays at least 1.
+/** Converts an amount stored by an older version to today's minor units:
+ * 3-decimal currencies gain a digit (x 10), XOF and XAF from before they had
+ * centimes x 100, everything else is unchanged. Nothing is ever rounded.
  *
  * Every device converts its own copy, and the copies must match, so this is
- * exact integer arithmetic, the same as mobile migration 0006's SQL. Not
- * Math.round: it rounds negative halves the other way. Throws if the amount
- * can't be held exactly. */
-export function fromLegacyMinor(
-  minor: number,
-  currency: string | null,
-  legacy: LegacyMoney,
-  { positive = false }: { positive?: boolean } = {},
-): number {
+ * exact integer arithmetic, the same as mobile migration 0005's SQL. Throws
+ * if the amount can't be held exactly. */
+export function fromLegacyMinor(minor: number, currency: string | null, legacy: LegacyMoney): number {
   if (!Number.isSafeInteger(minor)) throw new Error("This amount is too large");
   let out = minor;
   if (legacy === "whole-cfa" && (currency === "XOF" || currency === "XAF")) out = minor * 100;
-  else if (currency !== null && currencyDecimals(currency) === 3) out = minor * 10;
-  else if (currency !== null && currencyDecimals(currency) === 0) {
-    const abs = Math.abs(minor);
-    const rest = abs % 100;
-    const units = (abs - rest) / 100 + (rest >= 50 ? 1 : 0);
-    out = minor < 0 ? -units : units;
-    if (positive && minor > 0 && out === 0) out = 1;
-  }
+  else if (precisionChanged(currency)) out = minor * 10;
   if (!Number.isSafeInteger(out)) throw new Error("This amount is too large");
   return out === 0 ? 0 : out;
 }
@@ -78,8 +84,8 @@ export function decimalToMinor(text: string, currency: string): number {
   return m[1] && minor !== 0 ? -minor : minor;
 }
 
-/** Rounds to the currency's own precision, e.g. 1234.567 XOF -> 1234.57,
- * 1234.567 JPY -> 1235. */
+/** Rounds to the precision the currency is stored in, e.g. 1234.567 XOF ->
+ * 1234.57, 1234.567 JPY -> 1234.57 (a converted amount keeps its cents). */
 export function roundToCurrency(n: number, currency: string) {
   return fromMinor(toMinor(n, currency), currency);
 }
@@ -105,9 +111,10 @@ export function fromMinor(minor: number, currency: string): number {
  * currencyDecimals(currency) places, commas dropped. Used on
  * every keystroke, so it trims rather than rejects.
  *
- * Except that a currency with no decimals keeps what's after the point, for
- * parseAmountInput to reject. Dropping the point as it's typed would run
- * the digits together: 100.55 would become 10055. */
+ * A whole-unit currency (JPY) keeps what's after the point too, for
+ * parseAmountInput to reject, unless it's an untouched amount from before.
+ * Dropping the point as it's typed would run the digits together: 100.55
+ * would become 10055. */
 export function sanitizeAmountInput(
   text: string,
   currency: string,
@@ -118,18 +125,29 @@ export function sanitizeAmountInput(
   const cleaned = text.replace(/[^0-9.]/g, "");
   const dot = cleaned.indexOf(".");
   if (dot === -1) return sign + cleaned;
-  const fraction = cleaned.slice(dot + 1).replace(/\./g, "").slice(0, decimals || 2);
+  const fraction = cleaned.slice(dot + 1).replace(/\./g, "").slice(0, decimals);
   return `${sign}${cleaned.slice(0, dot)}.${fraction}`;
 }
 
 /** Parses a finished amount field into integer minor units. Returns an
  * error message instead of throwing so forms can show it inline. Rejects
  * more decimal places than the currency has rather than rounding them away
- * silently. */
+ * silently, and any fraction at all in a whole-unit currency ("100.00" is
+ * fine), unless it's the untouched amount the field was filled with (`keep`). */
 export function parseAmountInput(
   text: string,
   currency: string,
-  { allowZero = false, allowNegative = false }: { allowZero?: boolean; allowNegative?: boolean } = {},
+  {
+    allowZero = false,
+    allowNegative = false,
+    keep,
+  }: {
+    allowZero?: boolean;
+    allowNegative?: boolean;
+    /** The stored amount the field was filled with, when editing. If the
+     * field still shows it, a whole-unit amount from before keeps its cents. */
+    keep?: { minor: number; currency: string } | null;
+  } = {},
 ): { minor: number; error: null } | { minor: null; error: string } {
   const trimmed = text.trim().replace(/,/g, "");
   if (trimmed === "") return { minor: null, error: "Enter an amount" };
@@ -137,12 +155,9 @@ export function parseAmountInput(
   if (!pattern.test(trimmed) || !/\d/.test(trimmed)) return { minor: null, error: "Not a valid amount" };
   const decimals = currencyDecimals(currency);
   const fraction = trimmed.split(".")[1] ?? "";
-  if (fraction.length > decimals) {
-    return {
-      minor: null,
-      error: decimals === 0 ? `${currency} has no decimal places` : `${currency} allows at most ${decimals} decimal places`,
-    };
-  }
+  const kept = keep?.currency === currency && trimmed === minorToInput(keep.minor, currency);
+  if (wholeUnits(currency) && /[1-9]/.test(fraction) && !kept) return { minor: null, error: `${currency} has no decimal places` };
+  if (fraction.length > decimals) return { minor: null, error: `${currency} allows at most ${decimals} decimal places` };
   const minor = toMinor(trimmed, currency);
   if (minor === 0 && !allowZero) return { minor: null, error: "Amount must be a positive number" };
   if (minor < 0 && !allowNegative) return { minor: null, error: "Amount must be a positive number" };
@@ -150,9 +165,8 @@ export function parseAmountInput(
 }
 
 /** Minor units back to the plain string an amount field shows when editing
- * (no grouping, no symbol), e.g. 123450 USD -> "1234.5", 1500 JPY -> "1500". */
+ * (no grouping, no symbol), e.g. 123450 USD -> "1234.5", 150000 JPY ->
+ * "1500", 150055 JPY -> "1500.55". */
 export function minorToInput(minor: number, currency: string): string {
-  const decimals = currencyDecimals(currency);
-  const s = fromMinor(minor, currency).toFixed(decimals);
-  return decimals === 0 ? s : s.replace(/\.?0+$/, "");
+  return minorToDecimal(minor, currencyDecimals(currency)).replace(/\.?0+$/, "");
 }

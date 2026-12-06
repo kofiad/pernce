@@ -1,15 +1,22 @@
-import { currencyDecimals, formatMoneyCompact, fromMinor } from "@pernce/core";
+import { amountDecimals, formatMoneyCompact, fromMinor } from "@pernce/core";
 
 /** One-character symbols the artboard writes before the number ("$18,444.82");
  * every other currency is written as its code ("GHS 4,250.00", "XOF 850,000.00"). */
 const SYMBOL: Record<string, string> = { USD: "$", EUR: "€", GBP: "£" };
 
-type Opts = { signDisplay?: "auto" | "always" | "exceptZero" };
+type Opts = {
+  signDisplay?: "auto" | "always" | "exceptZero";
+  /** The amount is a stored one (or a sum of them in their own currency),
+   * not converted or estimated. Only matters for whole-unit currencies
+   * (JPY): exact amounts show their cents if they have any ("¥100.55"),
+   * others are rounded to whole units (core amountDecimals). */
+  exact?: boolean;
+};
 
-/** Artboard money format: "$3,120.40", "−GHS 42.50", "+$450.00". Negatives
- * use a true minus sign (−). */
-export function fmtMajor(amount: number, currency: string, { signDisplay = "auto" }: Opts = {}) {
-  const decimals = currencyDecimals(currency);
+/** Artboard money format: "$3,120.40", "−GHS 42.50", "+$450.00", "¥1,500".
+ * Negatives use a true minus sign (−). */
+export function fmtMajor(amount: number, currency: string, { signDisplay = "auto", exact = false }: Opts = {}) {
+  const decimals = amountDecimals(amount, currency, { exact });
   const n = Math.abs(amount).toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
   const symbol = SYMBOL[currency];
   const body = symbol ? `${symbol}${n}` : `${currency} ${n}`;
@@ -20,9 +27,9 @@ export function fmtMajor(amount: number, currency: string, { signDisplay = "auto
   return body;
 }
 
-/** Display edge for stored minor units. */
-export function fmtMinor(minor: number, currency: string, opts?: Opts) {
-  return fmtMajor(fromMinor(minor, currency), currency, opts);
+/** Display edge for stored minor units, which are exact. */
+export function fmtMinor(minor: number, currency: string, opts?: Omit<Opts, "exact">) {
+  return fmtMajor(fromMinor(minor, currency), currency, { ...opts, exact: true });
 }
 
 export const fmtCompact = formatMoneyCompact;
@@ -47,9 +54,10 @@ export function currencyPrefix(currency: string) {
 }
 
 /** The artboard's holdings chips: the code sits beside the chip's amount,
- * so only a symbol is kept ("$16,533.55", "850,000", "1,275.00"). */
+ * so only a symbol is kept ("$16,533.55", "850,000", "1,275.00"). Each is
+ * a sum of balances in their own currency, so exact. */
 export function fmtBare(amount: number, currency: string) {
-  const s = fmtMajor(amount, currency);
+  const s = fmtMajor(amount, currency, { exact: true });
   return SYMBOL[currency] ? s : s.replace(`${currency} `, "");
 }
 

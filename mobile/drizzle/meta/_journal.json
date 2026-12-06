@@ -40,15 +40,8 @@
     {
       "idx": 5,
       "version": "6",
-      "when": 1796021745945,
-      "tag": "0005_gifted_iron_lad",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "6",
-      "when": 1796021746277,
-      "tag": "0006_iso_decimals",
+      "when": 1796558297703,
+      "tag": "0005_iso_decimals",
       "breakpoints": true
     }
   ]

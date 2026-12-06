@@ -1,4 +1,4 @@
-import { currencyDecimals } from "./money";
+import { amountDecimals } from "./money";
 
 /** "YYYY-MM-DD" for the calendar date `d` falls on in local time. Not
  * toISOString(), which converts to UTC first: anywhere east of UTC, local
@@ -8,10 +8,10 @@ export function toLocalISODate(d: Date = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** An amount in the currency's own precision (currencyDecimals), which is
- * how it's stored. */
+/** An amount with the decimals amountDecimals gives: the currency's, or for
+ * a whole-unit one (JPY) none unless it has cents. */
 export function formatAmount(amount: number, currency: string, { signDisplay }: { signDisplay?: "auto" | "always" | "exceptZero" } = {}) {
-  const decimals = currencyDecimals(currency);
+  const decimals = amountDecimals(amount, currency);
   try {
     return new Intl.NumberFormat("en-US", {
       style: "currency",
@@ -36,7 +36,7 @@ export function formatMoney(amount: number | string, currency: string) {
  * would be ambiguous, e.g. "$" for both USD and CAD). */
 export function formatMoneyWithCode(amount: number | string, currency: string) {
   const n = typeof amount === "string" ? Number(amount) : amount;
-  const decimals = currencyDecimals(currency);
+  const decimals = amountDecimals(n, currency);
   return `${currency} ${n.toLocaleString("en-US", {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,

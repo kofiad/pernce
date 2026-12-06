@@ -26,8 +26,8 @@ import {
  * a number to raise when the rules for pulled records change, and the
  * currencies it accepts. 2: rejected records are kept (quarantine.ts), so
  * the ones older builds skipped are fetched once more. 3: amounts can be
- * decimal text, and currencies have their ISO decimals (listed here, so a
- * change to those counts too). */
+ * decimal text, and 3-decimal currencies store 3 (each currency's stored
+ * decimals are listed here, so a change to those counts too). */
 const COMPATIBILITY_SIGNATURE = `3:${CURRENCIES.map((c) => c.code + currencyDecimals(c.code)).join(",")}`;
 
 /** Databases whose quarantine has been retried since the app started. */

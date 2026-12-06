@@ -64,42 +64,28 @@ const currency = (r: Raw, k: string) => {
 
 const createdAt = (r: Raw) => ({ createdAt: str(r, "createdAt") });
 
-/** Every amount in a payload: which currency it's in, and whether it must
- * be more than zero. */
-const MONEY_FIELDS: Record<string, { currency: "currency" | "transferCurrency"; positive: boolean }> = {
-  openingBalance: { currency: "currency", positive: false },
-  amount: { currency: "currency", positive: true },
-  fee: { currency: "currency", positive: false },
-  transferAmount: { currency: "transferCurrency", positive: true },
+/** Every amount in a payload, and the field holding its currency. */
+const MONEY_FIELDS: Record<string, "currency" | "transferCurrency"> = {
+  openingBalance: "currency",
+  amount: "currency",
+  fee: "currency",
+  transferAmount: "transferCurrency",
 };
 
 /** Reads the amount at `k` in today's minor units of `cur`:
  * - Text is an exact decimal. toPayload writes that for every amount in a
- *   row with a currency whose decimals changed.
- * - A number is minor units. In those currencies that means an older build
- *   wrote it, in hundredths, so it's converted. Before XOF and XAF had 2
- *   decimals it's whole francs (`cfaCentimes` marks later ones). */
+ *   row with a 3-decimal currency.
+ * - A number is minor units. In a 3-decimal currency that means an older
+ *   build wrote it, in hundredths, so it's multiplied by 10. Before XOF and
+ *   XAF had 2 decimals it's whole francs (`cfaCentimes` marks later ones).
+ *   Nothing is rounded. */
 function money(r: Raw, k: keyof typeof MONEY_FIELDS, cur: string | null): number {
   const v = r[k];
   if (typeof v === "string") return decimalToMinor(v, cur ?? "");
-  return fromLegacyMinor(int(r, k), cur, r.cfaCentimes === true ? "two-decimals" : "whole-cfa", MONEY_FIELDS[k]);
+  return fromLegacyMinor(int(r, k), cur, r.cfaCentimes === true ? "two-decimals" : "whole-cfa");
 }
 const moneyOrNull = (r: Raw, k: keyof typeof MONEY_FIELDS, cur: string | null) =>
   r[k] === null || r[k] === undefined ? null : money(r, k, cur);
-
-/** What reading a payload from an older build rounded: amounts in
- * hundredths of a currency that has no decimals now. Only says what was
- * lost; merge.ts records it, if the row is saved. `raw` has been parsed. */
-export function roundedByParse(raw: unknown) {
-  const r = object(raw);
-  return Object.entries(MONEY_FIELDS).flatMap(([field, { currency: key, positive }]) => {
-    const oldValue = r[field];
-    const cur = r[key];
-    if (typeof oldValue !== "number" || typeof cur !== "string" || currencyDecimals(cur) !== 0) return [];
-    const newValue = fromLegacyMinor(oldValue, cur, "two-decimals", { positive });
-    return newValue * 100 === oldValue ? [] : [{ field, currency: cur, oldValue, newValue }];
-  });
-}
 
 const CODES = new Set<string>(CURRENCIES.map((c) => c.code));
 
@@ -222,15 +208,16 @@ export const COLLECTION_BY_NAME = new Map(COLLECTIONS.map((d) => [d.collection, 
 /** What goes into a record's ciphertext. `cfaCentimes` says its XOF/XAF
  * amounts are already in centimes (see `money`).
  *
- * If either currency's decimals changed, every amount is an exact decimal
+ * If either currency has 3 decimals, every amount is an exact decimal
  * string. Builds from before that take only whole numbers, so they reject
- * the row, which is safe. Given a number, they would read 100 yen as 1. */
+ * the row, which is safe. Given a number, they would read KWD 1.234 as
+ * 12.34. */
 export function toPayload(row: Record<string, unknown>): Record<string, unknown> {
   const { id: _id, updatedAt: _updatedAt, deleted: _deleted, ...rest } = row;
   const payload: Record<string, unknown> = { ...rest, cfaCentimes: true };
   const changed = [row.currency, row.transferCurrency].some((c) => typeof c === "string" && precisionChanged(c));
   if (changed) {
-    for (const [field, { currency: key }] of Object.entries(MONEY_FIELDS)) {
+    for (const [field, key] of Object.entries(MONEY_FIELDS)) {
       const value = row[field];
       if (typeof value === "number") payload[field] = minorToDecimal(value, currencyDecimals(String(row[key])));
     }

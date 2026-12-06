@@ -38,7 +38,12 @@ export default function AccountForm() {
   const [error, setError] = useState<string | null>(null);
 
   function save() {
-    const parsed = parseAmountInput(opening.trim() === "" ? "0" : opening, currency, { allowZero: true, allowNegative: true });
+    const parsed = parseAmountInput(opening.trim() === "" ? "0" : opening, currency, {
+      allowZero: true,
+      allowNegative: true,
+      // An opening balance from before keeps its cents while untouched.
+      keep: existing ? { minor: existing.openingBalance, currency: existing.currency } : null,
+    });
     if (parsed.error !== null) return setError(translateError(parsed.error, t));
     try {
       const input = { name, type, institution, currency, color, icon, openingBalance: parsed.minor };

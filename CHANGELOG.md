@@ -56,33 +56,33 @@ release pages are not public.
   plain 404 instead of `index.html` (fixes the known difference noted in
   `docs/web-deployment.md`).
 
-- **Breaking: currencies now have their own decimals (ISO 4217). Export a
-  backup on every device before updating, then update them all before
-  editing anything.** BHD, IQD, JOD, KWD, LYD, OMR and TND have 3. BIF, CLP,
-  DJF, GNF, ISK, JPY, KMF, KRW, PYG, RWF, UGX, VND, VUV and XPF have none.
-  All others keep 2, XOF and XAF included.
-  - Each device converts its own data once. Nothing is lost in the 3-decimal
-    currencies. **In the ones with none, amounts are rounded to whole
-    numbers (halves away from zero), which can't be undone.** A transaction,
-    an amount received or a budget above zero stays at least 1. Each amount
-    is rounded by itself, so balances can change too.
-  - If anything was rounded, the app lists it once after the update, with
-    the balances that changed on that device and a file of the original
-    amounts. The list stays in Your data.
-  - If an amount is too large to convert exactly, the update stops and
-    changes nothing.
-  - **Don't go back to an older version: it would show ¥100 as ¥1.** To read
-    old data, import a backup made before the update into an older version
-    with an empty database and sync off.
-  - Sync: older versions refuse rows in these currencies rather than misread
-    them, and get them when they're updated. Their own edits are converted
-    (and rounded). What sync rounds is added to the list, and the
-    notification bell says so.
+- **Breaking: currencies follow their ISO 4217 decimals, and nothing is
+  rounded. Update every device before editing on any of them.**
+  - BHD, IQD, JOD, KWD, LYD, OMR and TND have 3 decimals. Each device
+    converts its own data once, multiplying by 10, so nothing is lost. If an
+    amount is too large to convert exactly, the update stops and changes
+    nothing.
+  - BIF, CLP, DJF, GNF, ISK, JPY, KMF, KRW, PYG, RWF, UGX, VND, VUV and XPF
+    are typed and shown in whole units ("¥1,500"), but their stored cents
+    stay. An amount that has cents (typed before, or converted from another
+    currency) still shows them ("¥100.55"), and editing it keeps them if you
+    don't change the amount. A decimal point typed into a new amount is now
+    an error. Before, it was dropped as you typed, so 100.55 became 10,055.
+    Totals converted into these currencies show whole units.
+  - All others keep 2 decimals, XOF and XAF included.
+  - **Don't go back to an older version: it would show KWD 1.234 as 12.34.**
+    To read old data, import a backup made before the update into an older
+    version with an empty database and sync off.
+  - Sync: older versions refuse rows in the 3-decimal currencies rather than
+    misread them, and get them once they're updated. Their own edits are
+    converted on the way in.
   - Backups are now version 3, which older versions refuse. Versions 1 and 2
-    still import, converted, and "Changed to fit" lists what was rounded.
+    still import, converted.
   - For `@pernce/core`: `fromLegacyMinor()` replaces `legacyMinorFactor()`,
-    `roundMoney()` is gone (transfers round to the currency's decimals), and
-    `minorToDecimal()` and `decimalToMinor()` convert exactly.
+    `roundMoney()` is gone (transfers round to the currency's stored
+    decimals), `wholeUnits()` and `amountDecimals()` say how to show an
+    amount, `parseAmountInput()` takes `keep`, and `minorToDecimal()` and
+    `decimalToMinor()` convert exactly.
 
 ### Fixed
 

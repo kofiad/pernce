@@ -300,24 +300,6 @@ export const en = {
       "Browsers can delete site data, so export a backup regularly and keep the file somewhere else. On iPhone or iPad, also add Pernce to your Home Screen. That doesn’t replace a backup.",
   },
 
-  rounding: {
-    title: "Rounded amounts",
-    heading: "Some amounts were rounded",
-    body: "Some currencies, such as the yen, have no decimals, so amounts in them were rounded to whole numbers. This can’t be undone. Check these against your records, and edit any that should be different.",
-    balances: "Balances that changed on this device",
-    balancesBody: "As they were right after the update. Your other devices can differ until they sync.",
-    count: (n: number) => `${n} rounded ${s(n, "amount", "amounts")}`,
-    more: (n: number) => `…and ${n} more. The file has them all.`,
-    fields: { openingBalance: "Opening balance", amount: "Amount", fee: "Fee", transferAmount: "Amount received" } as Record<string, string>,
-    budget: "Budget",
-    gone: "No longer in Pernce",
-    change: (currency: string, before: string, after: string) => `${currency} ${before} → ${after}`,
-    exportCsv: "Export original amounts",
-    continue: "Continue",
-    review: "Review",
-    fromSync: "Another device sent amounts with decimals that their currency doesn’t have. Check them against your records.",
-  },
-
   onboarding: {
     stepOf: "2 of 2",
     appLock: "App lock",

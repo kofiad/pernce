@@ -6,7 +6,7 @@ for itself. This page describes how it works today. The wire types and
 limits live in `core/src/sync.ts`; the server in `web/src/sync/` and
 `web/src/routes/sync.ts`; the client in `mobile/src/sync/`.
 
-Making sync public or paid is frozen ([roadmap.md](roadmap.md)).
+Sync is going public, free, with a relay server ([roadmap.md](roadmap.md)).
 
 Sync exists only in the **personal build** (`APP_VARIANT=personal`,
 `mobile/app.config.ts`). The store build ships offline-only and doesn't link
@@ -228,16 +228,16 @@ HLC, tombstone flag; `collection`, `keyVersion` and a server sequence number
 on the server) and every other column in the encrypted JSON payload.
 
 **Amounts** (`mobile/src/sync/collections.ts`). If either currency in a row
-is one whose decimals changed after 2026.11.2 (core `precisionChanged`),
-every amount in the payload is an exact decimal string ("1.234"). Otherwise
+has 3 decimals (core `precisionChanged`: they had 2 until 2026.11.2), every
+amount in the payload is an exact decimal string ("1.234"). Otherwise
 they're whole numbers of minor units, and `cfaCentimes` says XOF and XAF
 ones are in centimes. Builds up to 2026.11.2 accept only whole numbers, so
 they refuse the strings instead of misreading them, and fetch those rows
-again after updating. A number in one of those currencies was written by
-such a build, in hundredths. It's converted on the way in by core
-`fromLegacyMinor()`, which gives exactly what mobile migration 0006 gives,
-without a new HLC, so every device gets the same row. Whatever that rounds
-is recorded on the device (`precision_changes`) once the row is saved.
+again after updating. A number in a 3-decimal currency was written by such
+a build, in hundredths. It's converted on the way in by core
+`fromLegacyMinor()` (x 10, never rounded), which gives exactly what mobile
+migration 0005 gives, without a new HLC, so every device gets the same row.
+Whole-unit currencies (JPY...) are still stored and sent in hundredths.
 
 **HLC.** `"<13-digit wall ms>-<4 hex counter>-<node id>"`, which sorts in time
 order with a plain string compare. A device's next timestamp is the larger of

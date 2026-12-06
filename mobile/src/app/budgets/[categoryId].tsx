@@ -84,7 +84,7 @@ export default function BudgetDetail() {
           {spentText(fmtMajor(budget.spent, budget.currency), budget, t)}
         </T>
         <T variant="bodySm" color={c.stone} num align="center">
-          {t.budgets.spentOf(fmtMajor(budget.spent + budget.remaining, budget.currency))}
+          {t.budgets.spentOf(fmtMajor(budget.spent + budget.remaining, budget.currency, { exact: true }))}
         </T>
       </View>
       <ProgressBar pct={budget.pct} color={budget.over ? c.negative : resolveColor(look.color)} />
