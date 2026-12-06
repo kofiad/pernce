@@ -188,6 +188,11 @@ test("editing a received amount worked out from a rate drops the cents nobody ty
   // 1.234 x 123.45 = 152.3373: worked out, so it keeps its cents.
   const received = page.getByLabel("Amount received").filter({ visible: true }).first();
   await expect(received).toHaveValue("152.34");
+  // The rate's "1 KWD =" and "JPY" stay on one line each, even on a phone.
+  for (const label of [/^1 KWD =$/, /^JPY$/]) {
+    const box = await page.getByText(label).filter({ visible: true }).first().boundingBox();
+    expect(box!.height, String(label)).toBeLessThan(30);
+  }
   await page.screenshot({ path: test.info().outputPath("transfer-rate.png"), fullPage: true });
 
   // Typed over, it's a typed amount: whole yen, not refused for ".34".
