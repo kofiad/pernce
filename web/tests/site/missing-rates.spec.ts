@@ -96,3 +96,22 @@ test("when nothing can be converted, the total is unavailable rather than zero",
   await expect(visible(page, "Total unavailable")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("a budget already past 70% stays near its limit when a rate is missing", async ({ page }) => {
+  const errors = await start(page, 390, {
+    accounts: [account("usd", "USD", 1_000_00), account("ngn", "NGN", 1_000_000_00)],
+    categories: [{ id: "food", name: "Test food", kind: "expense", color: "stone", icon: "more" }],
+    transactions: [
+      { id: "t1", type: "expense", accountId: "usd", categoryId: "food", amount: 400_00, currency: "USD", occurredAt: month() },
+      { id: "t2", type: "expense", accountId: "ngn", categoryId: "food", amount: 900_00, currency: "NGN", occurredAt: month() },
+    ],
+    budgets: [{ id: "b1", categoryId: "food", period: month(), amount: 500_00, currency: "USD" }],
+  });
+  await page.goto("/app/budgets");
+  await expect(visible(page, "$400+ / $500")).toBeVisible();
+  await expect(visible(page, "Near limit · up to $100 left")).toBeVisible();
+  await expect(page.getByText(/Can’t tell/).filter({ visible: true })).toHaveCount(0);
+  await page.goto("/app/");
+  await expect(visible(page, "80%+")).toBeVisible();
+  expect(errors).toEqual([]);
+});

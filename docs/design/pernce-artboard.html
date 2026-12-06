@@ -747,8 +747,9 @@ const syncBanner = (title, body, action) => `<div class="card rs" style="padding
 // notification-panel
 const notSaved = `<div class="card inset" style="padding:16px"><div class="rs" style="gap:12px;align-items:flex-start"><span class="ib sm" style="background:var(--card);color:var(--warning)">${I('alert', 's')}</span><div class="grow"><div class="smb">Changes aren’t being saved</div><div class="cap mute" style="margin-top:4px">This browser isn’t saving Pernce’s data. Its storage may be full. Keep this tab open, or you’ll lose your latest changes. Pernce keeps trying.</div></div></div><div style="margin-top:16px">${btn('Export backup', 'p', 'upl', 'sm')}</div></div>`;
 const backupDue = `<div class="card inset" style="padding:16px"><div class="rs" style="gap:12px;align-items:flex-start"><span class="ib sm" style="background:var(--card);color:var(--warning)">${I('file', 's')}</span><div class="grow"><div class="smb">Back up your data</div><div class="cap mute" style="margin-top:4px">Your data is only on this device. Export a backup and keep the file somewhere else.</div></div></div><div class="rs" style="margin-top:16px;gap:8px">${btn('Export backup', 'p', 'upl', 'sm')}${btn('Not now', 'txt', '', 'sm')}</div></div>`;
-const roundedNote = `<div class="card inset" style="padding:16px"><div class="rs" style="gap:12px;align-items:flex-start"><span class="ib sm" style="background:var(--card);color:var(--warning)">${I('alert', 's')}</span><div class="grow"><div class="smb">Some amounts were rounded</div><div class="cap mute" style="margin-top:4px">Another device sent amounts with decimals that their currency doesn’t have. Check them against your records.</div></div></div><div style="margin-top:16px">${btn('Review', 'p', '', 'sm')}</div></div>`;
 const noNotes = `<div class="col" style="align-items:center;text-align:center;gap:8px;padding:24px 16px 16px"><span class="ib">${I('bell')}</span><div class="smb" style="margin-top:8px">No notifications</div><div class="cap mute">Anything that needs your attention shows here.</div></div>`;
+const savedPrompt = `<div class="smb">Did you save the backup?</div><div class="cap mute" style="margin-top:4px">The share sheet can’t tell. Only a file kept somewhere else can bring your data back.</div><div class="rs" style="margin-top:12px;gap:8px">${btn('Yes, I saved it', 'p', '', 'sm')}${btn('Not yet', 'txt', '', 'sm')}</div>`;
+const backupAsk = `<div class="card inset" style="padding:16px"><div class="rs" style="gap:12px;align-items:flex-start"><span class="ib sm" style="background:var(--card);color:var(--warning)">${I('file', 's')}</span><div class="grow"><div class="smb">Back up your data</div><div class="cap mute" style="margin-top:4px">Your data is only on this device. Export a backup and keep the file somewhere else.</div></div></div><div style="margin-top:16px">${savedPrompt}</div></div>`;
 const notePanel = body => `<div class="ph-sheet"><div class="sheetp"><div class="grab"></div><div class="row" style="padding:12px 0 16px"><span class="h-md">Notifications</span><span class="ib sm" aria-label="Close">${I('x', 's')}</span></div>${body}</div></div>`;
 // rate-note: currencies left out of a total (pernce_design.md, Cards, lists & status).
 const rateNote = (list, s = '') => `<div class="rs cap mute" style="gap:6px;${s}" role="link"><span style="color:var(--warning);display:flex">${I('alert', 'xs')}</span><span>Not included: ${list} (no exchange rate) · <span class="link" style="font-size:inherit">Set rates</span></span></div>`;
@@ -756,7 +757,7 @@ const homeBody = (banner = '', bellHtml = bell(false), o = {}) => `
   <div class="row" style="margin:8px 0 24px"><div class="h-sm">Ama</div><span class="rs" style="gap:8px">${bellHtml}<span aria-label="Settings">${av(C.primary, 'A', 'sm')}</span></span></div>${banner}
   <div class="cap mute">Total net worth</div>
   <div class="${o.total ? 'h-lg' : 'd-md'} num" style="margin:4px 0 ${o.note ? 12 : 6}px">${o.total || '$18,444.82'}</div>
-  ${o.note ? rateNote(o.note, 'margin-bottom:20px') : `<div class="rs" style="gap:8px;margin-bottom:20px"><span class="rs pos smb" style="gap:4px">${I('up', 'xs')}+$482.10 (2.7%)</span><span class="cap mute">this month${o.est ? ' · estimated' : ''}</span></div>`}
+  ${o.note ? rateNote(o.note, 'margin-bottom:20px') : `<div class="rs" style="gap:8px;margin-bottom:20px"><span class="rs pos smb" style="gap:4px">${I('up', 'xs')}+$482.10 (2.7%)</span><span class="cap mute">this month${o.est ? ' · estimated' : ''} · Rates ${o.rates || 'today'}</span></div>`}
   <div class="hs" style="margin-bottom:24px">${CUR.map(c => chip(`<span class="stone">${c[0]}</span> ${c[1]}`)).join('')}</div>
   <div class="qa" style="margin-bottom:8px">${[['plus','Add'],['swap','Transfer'],['pie','Budgets'],['bar','Trends']].map(q => `<div><span class="ib">${I(q[0])}</span>${q[1]}</div>`).join('')}</div>
   <div class="row" style="margin:28px 0 12px"><h2 class="bb">Accounts</h2><span class="link sm rs" style="gap:2px">See all${I('cr', 'xs')}</span></div>
@@ -789,6 +790,9 @@ ms('Tabs', 'M05e', 'Notifications — empty', 'mobile/src/components/Notificatio
 ms('Tabs', 'M05f', 'Notifications — backup reminder', 'mobile/src/components/NotificationPanel.tsx',
   'A reminder, on phones and the web, when sync isn\'t on: at least 10 transactions, changes since the last export, and 30 days since it (or since the first transaction). Unlike a problem, it never opens the panel by itself, and "Not now" hides it for 7 days. "Export backup" is M25\'s.',
   () => phone(homeBody('', bell(true)), {tab: 'Home', overlay: notePanel(backupDue)}));
+ms('Tabs', 'M05k', 'Notifications — did you save it?', 'mobile/src/components/BackupSaved.tsx',
+  'Phones only: the share sheet has closed, and it can\'t say whether the file was saved or the sheet dismissed. The card\'s buttons give way to the question. "Yes, I saved it" counts the export and the reminder goes; "Not yet" puts the buttons back and the reminder stays. On the web a download counts at once and nothing is asked.',
+  () => phone(homeBody('', bell(true)), {tab: 'Home', overlay: notePanel(backupAsk)}));
 
 ms('Tabs', 'M05g', 'Home — missing exchange rate', 'mobile/src/components/MissingRates.tsx',
   'rate-note under the total: GHS has no rate, so its balance is left out of the net worth rather than guessed. The change this month is hidden, because the missing part could change it. GHS keeps its own amount in the chips and the account card. Tapping the note opens M24.',
@@ -801,9 +805,9 @@ ms('Tabs', 'M05i', 'Home — estimated change', 'mobile/src/app/(tabs)/index.tsx
   'The change is today\'s net worth less what it was at the end of last month, so it includes currency movements. Last month\'s rates haven\'t been downloaded yet, so the nearest ones stand in and the caption says "estimated". The total itself always uses today\'s rates.',
   () => phone(homeBody('', bell(false), {est: true}), {tab: 'Home'}));
 
-ms('Tabs', 'M05j', 'Notifications — amounts rounded', 'mobile/src/components/NotificationPanel.tsx',
-  'Sync brought in amounts an older build saved with decimals their currency doesn\'t have, so they were rounded (the personal build only). "Review" opens M25b, which clears this.',
-  () => phone(homeBody('', bell(true)), {tab: 'Home', overlay: notePanel(roundedNote)}));
+ms('Tabs', 'M05j', 'Home — rates from an earlier day', 'mobile/src/app/(tabs)/index.tsx',
+  'The change line ends with the day this device last downloaded exchange rates: "Rates today", "Rates yesterday", or a date. Each device downloads its own rates (they don\'t sync), so two devices can differ by a day\'s currency movement until both refresh; the date shows why. It\'s the download day, not the day the service published them, so two devices can still be a day apart around its daily update. The rates part opens Exchange rates (M24), which gives the time and refreshes. Hidden when market rates can\'t change the total (everything is in the base currency, or every currency involved, the base included, has a manual rate), before any rates have been downloaded, and while a rate-note stands in for the line (M05g).',
+  () => phone(homeBody('', bell(false), {rates: '28 Nov'}), {tab: 'Home'}));
 
 ms('Tabs', 'M06', 'Accounts', 'mobile/src/app/(tabs)/accounts.tsx',
   'Grouped by account type. Non-base balances show their converted value underneath. Every tab header ends in a gear that opens Settings (M06, M07, M08, M09, M10); Home\'s avatar does the same job.',
@@ -856,14 +860,15 @@ ms('Tabs', 'M09', 'Insights — Budgets', 'mobile/src/app/(tabs)/insights.tsx',
   <div class="col" style="gap:12px">${BUD.map(budCard).join('')}</div>`, {tab: 'Insights'}));
 
 ms('Tabs', 'M09b', 'Insights — Budgets, missing exchange rate', 'mobile/src/app/(tabs)/budgets.tsx',
-  'Some spending has no rate to the budget\'s currency. rate-note above the cards names the currencies. Known spending is the least it can be ("$30+"), the share is hidden, and the status can\'t be told, unless what\'s known is already over: that stays true ("Over by $90+"). M09a and M20 follow the same rules.',
+  'Some spending has no rate to the budget\'s currency. rate-note above the cards names the currencies. Known spending is the least it can be ("$30+"), the share is hidden, and the status can\'t be told, unless what\'s known is already over or past 70%: more spending can only add to it, so "Over by $90+" and "Near limit · up to $45 left" stay true (Home\'s bars read "77%+"). M09a and M20 follow the same rules.',
   () => phone(`
   ${insh(0, `<span class="ib sm brand" aria-label="New budget">${I('plus', 's')}</span>`)}
   <div class="row" style="margin-bottom:16px"><span class="ib sm" aria-label="Previous month">${I('cl', 's')}</span><span class="smb">September 2026</span><span class="ib sm" aria-label="Next month">${I('cr', 's')}</span></div>
-  <div class="card" style="margin-bottom:16px"><div class="row" style="margin-bottom:6px"><span class="bb">2 budgets</span>${status('over', '1 over · 1 can’t tell')}</div><div class="cap mute">16 days left in this period</div></div>
+  <div class="card" style="margin-bottom:16px"><div class="row" style="margin-bottom:6px"><span class="bb">3 budgets</span>${status('over', '1 near limit · 1 over · 1 can’t tell')}</div><div class="cap mute">16 days left in this period</div></div>
   ${rateNote('NGN', 'margin-bottom:16px')}
   <div class="col" style="gap:12px">
     <div class="card"><div class="row" style="margin-bottom:12px"><span class="rs">${catAv('transport', 'sm')}<span class="smb">Transport</span></span><span class="cap mute num">$30+ / $500</span></div>${prog(6, CAT.transport.c)}<div class="row" style="margin-top:10px">${status('unknown', 'Can’t tell: no exchange rate')}</div></div>
+    <div class="card"><div class="row" style="margin-bottom:12px"><span class="rs">${catAv('food', 'sm')}<span class="smb">Food &amp; Dining</span></span><span class="cap mute num">$462+ / $600</span></div>${prog(77, CAT.food.c)}<div class="row" style="margin-top:10px">${status('near', 'Near limit · up to $138 left')}</div></div>
     <div class="card" style="border-color:var(--neg)"><div class="row" style="margin-bottom:12px"><span class="rs">${catAv('shopping', 'sm')}<span class="smb">Shopping</span></span><span class="cap mute num">$340+ / $250</span></div>${prog(100, C.danger)}<div class="row" style="margin-top:10px">${status('over', 'Over by $90+')}</div></div>
   </div>`, {tab: 'Insights'}));
 
@@ -1128,24 +1133,15 @@ ms('Settings & data', 'M25', 'Your data', 'mobile/src/app/data.tsx',
   ${lbl('Import')}
   <div class="group">${setRow('down', 'Import JSON backup')}${setRow('down', 'Import CSV')}</div>
   <div class="note" style="margin-top:16px">${I('shield', 's')}<span>Files are created on this phone and shared only where you send them.</span></div>`));
-
-const ROUNDED = [['Amount', 'Ramen · Sep 14 · Suica', 'JPY 980.50 → 981'], ['Fee', 'Sep 12 · Suica', 'JPY 0.40 → 0'], ['Opening balance', 'Suica', 'JPY 1,500.75 → 1,501'], ['Budget', 'Food & Dining · September 2026', 'JPY 30,000.50 → 30,001']];
-const roundedBody = `
-  <p class="sm mute" style="margin-bottom:20px">Some currencies, such as the yen, have no decimals, so amounts in them were rounded to whole numbers. This can’t be undone. Check these against your records, and edit any that should be different.</p>
-  ${lbl('Balances that changed on this device')}
-  <div class="group"><div class="li"><span>Suica</span><span class="v num">JPY 24,518.65 → 24,519</span></div></div>
-  <p class="cap stone" style="margin:8px 0 0">As they were right after the update. Your other devices can differ until they sync.</p>
-  ${lbl('4 rounded amounts')}
-  <div class="group">${ROUNDED.map(x => `<div class="li" style="min-height:64px"><span class="col" style="gap:2px"><span>${x[0]}</span><span class="cap stone">${x[1]}</span></span><span class="v num">${x[2]}</span></div>`).join('')}</div>`;
-ms('Settings & data', 'M25a', 'Rounded amounts — after the update', 'mobile/src/components/RoundedAmounts.tsx',
-  'Replaces the app once after the update that gave currencies their own decimals, if anything visible was rounded: no tabs, behind the app lock. Balances that rounding changed, then up to 100 amounts (the file has them all, and rows that were already deleted). "Continue" opens the app; the list stays in Your data (M25b).',
+ms('Settings & data', 'M25c', 'Your data — did you save it?', 'mobile/src/components/BackupSaved.tsx',
+  'Phones only, after "Export backup": the share sheet can\'t say whether the file was kept, so the card asks in place of the button (as in M05k). "Yes, I saved it" sets "Last export started" and clears the backup reminder; "Not yet" brings the button back and changes nothing.',
   () => phone(`
-  <h1 class="h-lg" style="margin:24px 0 12px">Some amounts were rounded</h1>${roundedBody}
-  <div class="col" style="gap:12px;margin-top:28px">${btn('Continue')}${btn('Export original amounts', 'o', 'upl')}</div>`));
-ms('Settings & data', 'M25b', 'Rounded amounts', 'mobile/src/app/rounded.tsx',
-  'M25a\'s list as a page, opened from Your data (a row under Import, only while there\'s anything in it) or from M05j. Local data being deleted clears it.',
-  () => phone(`${navh('Rounded amounts')}${roundedBody}
-  <div style="margin-top:28px">${btn('Export original amounts', 'o', 'upl')}</div>`));
+  ${navh('Your data')}
+  ${lbl('Export', 'margin-top:8px')}
+  <div class="card" style="margin-bottom:12px"><div class="rs" style="margin-bottom:12px">${I('file')}<div><div class="bb">Full backup (JSON)</div><div class="cap mute">Accounts, transactions, budgets, categories and rates.</div></div></div>${savedPrompt}<div class="cap stone" style="margin-top:12px">Last export started Sep 2</div></div>
+  <div class="card"><div class="rs" style="margin-bottom:12px">${I('list')}<div><div class="bb">Transactions (CSV)</div><div class="cap mute">For spreadsheets. 1,284 rows.</div></div></div>${btn('Export CSV', 'o', 'upl')}</div>
+  ${lbl('Import')}
+  <div class="group">${setRow('down', 'Import JSON backup')}${setRow('down', 'Import CSV')}</div>`));
 
 /* ---- Sync ---- */
 ms('Sync', 'M26', 'Sync — intro', 'mobile/src/app/sync.tsx',

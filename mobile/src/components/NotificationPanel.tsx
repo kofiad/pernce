@@ -1,17 +1,15 @@
-import { router, usePathname } from "expo-router";
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { usePathname } from "expo-router";
+import { useEffect, useRef, type ComponentRef } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { snoozeBackupReminder } from "../data/backupReminder";
 import { notifyChange } from "../data/changes";
 import { db } from "../db/client";
-import { translateError } from "../i18n";
-import { showAlert } from "../lib/alert";
-import { shareBackup } from "../lib/backupFile";
 import { useT } from "../lib/i18n";
 import { RAIL_WIDTH, SIDE_WIDTH, useLayout } from "../lib/layout";
 import { setNotificationPanel, useNotificationPanel, useNotifications, useNotSaving, type AppNotification } from "../lib/notifications";
 import { radius, useTheme } from "../lib/theme";
 import { ChoiceSheet, SheetSurface } from "./inputs";
+import { BackupSavedPrompt, useBackupExport } from "./BackupSaved";
 import { BELL_ID } from "./NotificationBell";
 import { sectionOf } from "./SideNav";
 import { Button, Card, IconButton, T } from "./ui";
@@ -54,23 +52,12 @@ function useAutoOpen(problem: boolean) {
   }, [problem, onForm]);
 }
 
-/** One inset card (M05d, M05f, M05j). */
+/** One inset card (M05d, M05f): both kinds offer a backup. */
 function Notification({ kind }: AppNotification) {
   const reminder = kind === "backup_due";
-  const rounded = kind === "rounded";
   const { c } = useTheme();
   const t = useT();
-  const [exporting, setExporting] = useState(false);
-  async function exportNow() {
-    setExporting(true);
-    try {
-      await shareBackup();
-    } catch (e) {
-      showAlert(t.common.somethingWentWrong, translateError(e, t));
-    } finally {
-      setExporting(false);
-    }
-  }
+  const { exporting, asking, start, answer } = useBackupExport();
   return (
     <Card inset style={s.item}>
       <View style={s.itemRow}>
@@ -78,37 +65,30 @@ function Notification({ kind }: AppNotification) {
           <IconButton icon={reminder ? "file" : "alert"} size="sm" variant="ghost" iconColor={c.warning} label="" />
         </View>
         <View style={{ flex: 1, gap: 4 }}>
-          <T variant="label">{rounded ? t.rounding.heading : reminder ? t.notifications.backupDue : t.notifications.notSaving}</T>
+          <T variant="label">{reminder ? t.notifications.backupDue : t.notifications.notSaving}</T>
           <T variant="caption" color={c.mute}>
-            {rounded ? t.rounding.fromSync : reminder ? t.notifications.backupDueBody : t.notifications.notSavingBody}
+            {reminder ? t.notifications.backupDueBody : t.notifications.notSavingBody}
           </T>
         </View>
       </View>
-      <View style={s.actions}>
-        {rounded ? (
-          <Button
-            label={t.rounding.review}
-            small
-            onPress={() => {
-              close();
-              router.push("/rounded");
-            }}
-          />
-        ) : (
-          <Button label={t.data.exportBackup} icon="upload" small loading={exporting} onPress={exportNow} />
-        )}
-        {reminder ? (
-          <Button
-            label={t.onboarding.notNow}
-            variant="text"
-            small
-            onPress={() => {
-              snoozeBackupReminder(db);
-              notifyChange();
-            }}
-          />
-        ) : null}
-      </View>
+      {asking ? (
+        <BackupSavedPrompt onAnswer={answer} />
+      ) : (
+        <View style={s.actions}>
+          <Button label={t.data.exportBackup} icon="upload" small loading={exporting} onPress={start} />
+          {reminder ? (
+            <Button
+              label={t.onboarding.notNow}
+              variant="text"
+              small
+              onPress={() => {
+                snoozeBackupReminder(db);
+                notifyChange();
+              }}
+            />
+          ) : null}
+        </View>
+      )}
     </Card>
   );
 }
@@ -117,15 +97,7 @@ function Contents() {
   const { c } = useTheme();
   const t = useT();
   const items = useNotifications();
-  if (items.length > 0) {
-    return (
-      <View style={{ gap: 12 }}>
-        {items.map((n) => (
-          <Notification key={n.kind} kind={n.kind} />
-        ))}
-      </View>
-    );
-  }
+  if (items.length > 0) return items.map((n) => <Notification key={n.kind} kind={n.kind} />);
   return (
     <View style={s.empty}>
       <IconButton icon="bell" label="" />

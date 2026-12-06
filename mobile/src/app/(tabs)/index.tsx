@@ -26,16 +26,16 @@ import {
 } from "../../components/ui";
 import { budgetsForMonth } from "../../data/budgets";
 import { budgetLook } from "../../data/look";
-import { lastRatesFetch } from "../../data/rates";
+import { lastRatesFetch, marketRatesMatter } from "../../data/rates";
 import { netWorth, netWorthChange } from "../../data/reports";
 import { listTransactions } from "../../data/transactions";
-import { spentText, summarize } from "../../lib/budgetHealth";
+import { healthOf, spentText, summarize } from "../../lib/budgetHealth";
 import { useData, useLookups, useProfile } from "../../lib/hooks";
+import { ratesDay } from "../../i18n";
 import { useT } from "../../lib/i18n";
 import { useLayout } from "../../lib/layout";
 import { fmtBare, fmtMajor, fmtMinor, fmtShort } from "../../lib/money";
 import { useTheme } from "../../lib/theme";
-import { useAutoRates } from "../../lib/useAutoRates";
 import { NotificationBell } from "../../components/NotificationBell";
 import { SyncBannerSlot, useSyncRefresh } from "../../lib/syncFeature";
 
@@ -52,7 +52,6 @@ export default function Home() {
   const budgets = useData((d) => budgetsForMonth(d, new Date()));
   const ratesAt = useData(lastRatesFetch);
   const lookups = useLookups();
-  useAutoRates();
   const refreshControl = useSyncRefresh();
 
   const live = [...lookups.accounts.values()].filter((a) => !a.archived);
@@ -65,11 +64,31 @@ export default function Home() {
   const spotlight = [...budgets].sort((a, b) => b.pct - a.pct).slice(0, wide ? 5 : 2);
   const openAccount = (id: string) => router.push({ pathname: "/accounts/[id]", params: { id } });
 
+  // Rates are per device (they don't sync), so the day they're from says why
+  // two devices' totals differ (M05j). Only when market rates touch the
+  // total: not when everything is in the base currency or has a manual rate.
+  const currencies = nw.byCurrency.map((b) => b.currency);
+  const usesRates = useData((d) => marketRatesMatter(d, currencies, nw.baseCurrency), [currencies, nw.baseCurrency]);
+  const ratesNote =
+    ratesAt && usesRates ? (
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={`${ratesDay(ratesAt, t)}. ${t.rates.title}`}
+        onPress={() => router.push("/rates")}
+        hitSlop={8}
+        style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+      >
+        <T variant="caption" color={c.mute}>
+          {ratesDay(ratesAt, t)}
+        </T>
+      </Pressable>
+    ) : null;
+
   // What has no rate could change it either way, so it gives way to the note.
   const change = delta === null ? (
     <MissingRates currencies={missing} />
   ) : (
-    <Inline gap={8}>
+    <Inline gap={8} style={{ flexWrap: "wrap", rowGap: 4 }}>
       <Inline gap={4}>
         <Icon name={up ? "arrow-up-right" : "arrow-down-right"} color={up ? c.positiveText : c.negativeText} variant="xs" />
         <T variant="label" color={up ? c.positiveText : c.negativeText} num>
@@ -77,9 +96,13 @@ export default function Home() {
           {pct !== null ? ` (${Math.abs(pct).toFixed(1)}%)` : ""}
         </T>
       </Inline>
-      <T variant="caption" color={c.mute}>
-        {thisMonth.estimated ? t.home.thisMonthEstimated : t.home.thisMonth}
-      </T>
+      <Inline gap={4}>
+        <T variant="caption" color={c.mute}>
+          {thisMonth.estimated ? t.home.thisMonthEstimated : t.home.thisMonth}
+          {ratesNote ? " ·" : ""}
+        </T>
+        {ratesNote}
+      </Inline>
     </Inline>
   );
   const holdings =
@@ -123,9 +146,9 @@ export default function Home() {
           <T variant={wide ? "bodySm" : "caption"} color={b.over ? c.negativeText : c.mute} num>
             {b.over
               ? t.home.overBy(spentText(fmtShort(-b.remaining, b.currency), b, t))
-              : b.missing.length > 0
+              : healthOf(b) === "unknown"
                 ? t.budgets.cantTell
-                : `${Math.round(b.pct)}%`}
+                : spentText(`${Math.round(b.pct)}%`, b, t)}
           </T>
         </Between>
         <ProgressBar pct={b.pct} color={b.over ? c.negative : resolveColor(budgetLook(b, cat).color)} />

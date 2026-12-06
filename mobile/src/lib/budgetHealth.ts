@@ -8,9 +8,10 @@ type Progress = Pick<BudgetWithProgress, "over" | "pct" | "missing">;
 
 /** Over the limit, past 70% of it, or on track. The artboard draws 70%
  * itself as on track and 77% as near the limit. With spending that has no
- * exchange rate, only "over" can be told: more spending can't undo it. */
+ * exchange rate, what's known is the least that was spent, and more can only
+ * add to it: "over" and "near" still hold, but "on track" can't be told. */
 export function healthOf(b: Progress): Health {
-  return b.over ? "over" : b.missing.length > 0 ? "unknown" : b.pct > 70 ? "near" : "ok";
+  return b.over ? "over" : b.pct > 70 ? "near" : b.missing.length > 0 ? "unknown" : "ok";
 }
 
 /** What was spent, or with a missing rate the least it can be: "$30+". */
@@ -18,8 +19,9 @@ export function spentText(amount: string, b: Pick<BudgetWithProgress, "missing">
   return b.missing.length > 0 ? t.budgets.atLeast(amount) : amount;
 }
 
-/** A budget's status line: "Over by $90", "Near limit · $45 left", "On
- * track · $90 left", "Can't tell: no exchange rate". */
+/** A budget's status line: "Over by $90", "Near limit · $45 left" (with a
+ * missing rate, "up to $45"), "On track · $90 left", "Can't tell: no
+ * exchange rate". */
 export function statusLabel(b: Progress & Pick<BudgetWithProgress, "remaining" | "currency">, t: Messages) {
   const state = healthOf(b);
   const left = fmtShort(b.remaining, b.currency);
@@ -28,7 +30,7 @@ export function statusLabel(b: Progress & Pick<BudgetWithProgress, "remaining" |
     : state === "unknown"
       ? t.budgets.cantTell
       : state === "near"
-        ? t.budgets.nearLimit(left)
+        ? t.budgets.nearLimit(b.missing.length > 0 ? t.budgets.atMost(left) : left)
         : t.budgets.onTrack(left);
 }
 

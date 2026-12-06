@@ -143,8 +143,15 @@ export default function TransactionScreen() {
       // At its saved date's rate, which is how the spend counts it.
       replacing = convertAmount(fromMinor(existing.amount, existing.currency), existing.currency, budget.currency, existing.occurredAt, rates);
     }
-    previewMissing = mergeMissing(budget.missing, adding === null ? [currency] : []);
-    previewEstimated = budget.estimated || !!adding?.estimated;
+    // Name the side that has no rate: the budget's currency or the amount's.
+    const unrated = (from: string, on: string | null) =>
+      [from, budget.currency].filter((c) => convertAmount(1, c, "USD", on, rates) === null);
+    previewMissing = mergeMissing(
+      budget.missing,
+      adding === null ? unrated(currency, rateDate) : [],
+      replacing === null && existing ? unrated(existing.currency, existing.occurredAt) : [],
+    );
+    previewEstimated = budget.estimated || !!adding?.estimated || !!replacing?.estimated;
     if (adding && replacing && budget.missing.length === 0) projected = budget.spent + adding.value - replacing.value;
   }
   const budgetLimit = budget ? budget.spent + budget.remaining : 0;

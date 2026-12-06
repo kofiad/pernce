@@ -95,24 +95,27 @@ export async function downloadRateHistory(
   return { saved };
 }
 
-let running: Promise<void> | null = null;
-let again = false;
+/** A run in progress per database, and whether it was asked again. */
+const runs = new WeakMap<DB, { running: Promise<void>; again: boolean }>();
 
 /** Downloads what's missing in the background. Asked during a run (a
  * currency was added, say), it goes round once more. */
 export function refreshRateHistory(db: DB, fetchImpl?: typeof fetch): Promise<void> {
-  if (running) {
-    again = true;
-    return running;
+  const current = runs.get(db);
+  if (current) {
+    current.again = true;
+    return current.running;
   }
+  const run = { running: Promise.resolve(), again: false };
   const loop = async () => {
     do {
-      again = false;
+      run.again = false;
       await downloadRateHistory(db, { fetchImpl });
-    } while (again);
+    } while (run.again);
   };
-  running = loop().finally(() => {
-    running = null;
+  run.running = loop().finally(() => {
+    runs.delete(db);
   });
-  return running;
+  runs.set(db, run);
+  return run.running;
 }
