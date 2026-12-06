@@ -94,15 +94,19 @@ It also overrides the Expo CLI's `zod` to `^4.6.6`: the CLI asks for
 the few schemas it builds (dev-tools plugins) work unchanged on zod 4.
 Drop the override once `@expo/cli` depends on a fixed zod.
 
-Three more overrides there keep the `mobile/` audit (which CI runs) clean.
-All three packages are build and lint tooling, never in the app:
+More overrides there keep the `mobile/` audit (which CI runs) clean.
+All these packages are build, dev-server and lint tooling, never in the app:
 
 - `node-forge` `^1.4.4` (via `@expo/code-signing-certificates`).
-- `glob@13` to `^14.0.2` and `minimatch@10` to `^11.0.1` (via the Expo CLI,
-  its config plugins and `@expo/fingerprint`). These are major upgrades, so
-  after changing them or Expo, check `expo export` for both platforms and
-  `expo prebuild` for both variants. The selectors leave ESLint's
-  `minimatch` 3 alone.
+- `glob@13` to `^14.0.2` and `minimatch@10` and `minimatch@11` to
+  `^11.0.10` (via the Expo CLI, its config plugins and `@expo/fingerprint`;
+  GHSA-3924-r96c-gp9w). The `glob` and `minimatch@10` ones are major
+  upgrades, so after changing them or Expo, check `expo export` for both
+  platforms and `expo prebuild` for both variants. The selectors leave
+  ESLint's `minimatch` 3 alone.
+- `ws@7` to `^7.5.14` and `ws@8` to `^8.23.0` (Metro, the React Native dev
+  server and DevTools; GHSA-37g9-w4hg-h9qr), and `terser@5` to `^5.51.3`
+  (Metro's minifier; GHSA-6jpm-p5cq-9q44). Patch-level within each major.
 
 Drop each once Expo depends on a fixed version.
 
@@ -111,9 +115,12 @@ root `pnpm-workspace.yaml`: `picomatch` (GHSA-fc5q-39xc-vjpf, high,
 `<=4.0.7`, via `tinyglobby` in `tsup`, ESLint, wrangler and the TypeScript
 tooling) is accepted under `auditConfig.ignoreGhsas`: it runs only in build,
 lint and test tooling on our own source, never in the server or the app
-bundle, and no patched release exists yet. Revisit when one does. No other
-overrides or ignores are needed there:
-the audit is otherwise clean.
+bundle, and no patched release exists yet. Revisit when one does. Two
+overrides there are for the audit too: `ws@8` to `^8.23.0`
+(GHSA-37g9-w4hg-h9qr; via `@libsql/client`, so it's in the server, and
+wrangler's miniflare) and `minimatch@11` to `^11.0.10` (GHSA-3924-r96c-gp9w;
+via typescript-eslint). Both are patch-level within the major. Drop them
+once the parents depend on fixed versions.
 
 `pnpm dlx expo-doctor` (in `mobile/`) skips the React Native Directory check
 for three packages (`expo.doctor` in `mobile/package.json`):

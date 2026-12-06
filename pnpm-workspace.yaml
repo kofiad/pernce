@@ -9,6 +9,8 @@ allowBuilds:
 overrides:
   esbuild: ^0.28.2
   cross-spawn@7: ^7.1.2
+  ws@8: ^8.23.0
+  minimatch@11: ^11.0.10
 # Advisories accepted on purpose (docs/development.md, "Keeping builds warning-free").
 auditConfig:
   ignoreGhsas:
