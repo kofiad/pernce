@@ -353,8 +353,8 @@ export default function TransactionScreen() {
                 <InputBox
                   focused
                   error={!!errors.rate}
-                  lead={<Text style={[text.input, { flex: 0, color: c.text }]}>1 {source.currency} =</Text>}
-                  trail={<Text style={[text.input, { flex: 0, color: c.text }]}>{dest.currency}</Text>}
+                  lead={<Text style={[text.input, { flexGrow: 0, flexShrink: 0, flexBasis: "auto", color: c.text }]}>1 {source.currency} =</Text>}
+                  trail={<Text style={[text.input, { flexGrow: 0, flexShrink: 0, flexBasis: "auto", color: c.text }]}>{dest.currency}</Text>}
                 >
                   <TextInput
                     value={rate}
