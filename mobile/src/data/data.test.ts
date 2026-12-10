@@ -510,7 +510,7 @@ test("backups: version 3 is exact; 1 and 2 are converted, and nothing is rounded
     assert.equal(f.select().from(schema.budgets).where(eq(schema.budgets.id, "b")).get()?.amount, 30);
   }
   const f = await fresh();
-  assert.throws(() => importBackup(f, { ...old, version: 4 }), /Unsupported backup version 4/);
+  assert.throws(() => importBackup(f, { ...old, version: 4 }), /Unsupported export version 4/);
   const huge = { ...old, version: 2, accounts: [{ id: "kwd", name: "Dinar", type: "cash", currency: "KWD", openingBalance: 900719925474100 }] };
   assert.throws(() => importBackup(f, huge), /too large/);
   assert.equal(listAccounts(f).length, 0, "nothing was imported");
@@ -587,7 +587,7 @@ test("web backup import: balances become opening balances, XOF rounded and repor
   importBackup(db, JSON.parse(JSON.stringify(snapshot)));
   assert.equal(listTransactions(db).length, 3);
   assert.equal(balance(db, "a1"), 475_50);
-  assert.throws(() => importBackup(db, { hello: "world" }), /isn't a Pernce backup/);
+  assert.throws(() => importBackup(db, { hello: "world" }), /isn't a Pernce export/);
 });
 
 test("CSV: export uses each currency's precision; bank CSV import matches names and reports", async () => {

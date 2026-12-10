@@ -48,3 +48,18 @@ export function setLockAfter(db: DB, ms: number) {
 export function lockAfterLabel(ms: number, t: Messages) {
   return t.lock.after[ms] ?? t.lock.after[60_000];
 }
+
+export type LockMethod = "faceId" | "touchId" | "face" | "fingerprint" | "passcode";
+
+/** What unlocks the app on this device, for the App lock row's value
+ * (M23: "Face ID"). Biometrics only count when enrolled; otherwise the
+ * passcode does it. Null when the device has no way to authenticate. */
+export async function lockMethod(ios: boolean): Promise<LockMethod | null> {
+  const level = await LocalAuthentication.getEnrolledLevelAsync();
+  if (level === LocalAuthentication.SecurityLevel.NONE) return null;
+  if (level === LocalAuthentication.SecurityLevel.SECRET) return "passcode";
+  const types = await LocalAuthentication.supportedAuthenticationTypesAsync();
+  if (types.includes(LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION)) return ios ? "faceId" : "face";
+  if (types.includes(LocalAuthentication.AuthenticationType.FINGERPRINT)) return ios ? "touchId" : "fingerprint";
+  return "passcode";
+}

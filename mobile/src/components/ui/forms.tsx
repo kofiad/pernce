@@ -15,14 +15,20 @@ export function FieldLabel({ children }: { children: string }) {
   );
 }
 
-/** .help / .help.err, 8px under a field. */
+/** .help / .help.err, 8px under a field. An error leads with the alert
+ * glyph so it never rests on colour alone. */
 export function FieldMessage({ error, hint }: { error?: string | null; hint?: ReactNode }) {
   const { c } = useTheme();
   if (error)
     return (
-      <T variant="caption" color={c.negativeText} style={{ marginTop: 8 }}>
-        {error}
-      </T>
+      <View style={{ marginTop: 8, flexDirection: "row", gap: 6, alignItems: "flex-start" }}>
+        <View style={{ marginTop: 2 }}>
+          <Icon name="alert" color={c.negativeText} variant="xs" />
+        </View>
+        <T variant="caption" color={c.negativeText} style={{ flexShrink: 1 }}>
+          {error}
+        </T>
+      </View>
     );
   if (hint)
     return (
@@ -108,6 +114,9 @@ export function Field({
         <TextInput
           placeholderTextColor={c.placeholder}
           keyboardAppearance={c.scheme}
+          // The label names the input for screen readers (a placeholder is not a label).
+          accessibilityLabel={label}
+          accessibilityHint={typeof hint === "string" ? hint : undefined}
           {...input}
           onFocus={(e) => {
             setFocused(true);
@@ -211,7 +220,8 @@ export function Toggle({ value, onChange, label }: { value: boolean; onChange: (
       accessibilityLabel={label}
       accessibilityState={{ checked: value }}
       onPress={() => onChange(!value)}
-      hitSlop={6}
+      // 31 high: the hit area reaches 45 (pernce_design.md, touch targets).
+      hitSlop={7}
       style={[styles.toggle, { backgroundColor: value ? c.text : c.track }]}
     >
       <View style={[styles.knob, { left: value ? 23 : 3, backgroundColor: value ? c.canvas : c.stone }]} />

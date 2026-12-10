@@ -144,7 +144,7 @@ test("amounts are typed with the currency's decimals, a point in yen is an error
   await page.goto("/app/transaction?id=ramen");
   const edit = page.getByLabel("Amount").filter({ visible: true }).first();
   await expect(edit).toHaveValue("980.55");
-  await page.getByRole("textbox", { name: "What was it for?" }).filter({ visible: true }).first().fill("Ramen, edited");
+  await page.getByRole("textbox", { name: "Note (optional)" }).filter({ visible: true }).first().fill("Ramen, edited");
   await page.getByRole("button", { name: /^Save/ }).last().click();
   await expect(visible(page, "−JPY 1,579.80")).toBeVisible();
   await page.waitForTimeout(1500);

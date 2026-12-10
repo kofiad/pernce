@@ -1,12 +1,14 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-test("every Open the app goes to /app/", async ({ page }) => {
+test("every link into the app goes to /app/", async ({ page }) => {
   await page.goto("/");
-  const hrefs = await page.getByRole("link", { name: /^Open (the )?app$/ }).evaluateAll((els) => els.map((e) => e.getAttribute("href")));
-  expect(hrefs.length).toBeGreaterThanOrEqual(3);
+  const hrefs = await page
+    .getByRole("link", { name: /^(Open (the )?app|Start free in your browser)$/ })
+    .evaluateAll((els) => els.map((e) => e.getAttribute("href")));
+  expect(hrefs.length).toBeGreaterThanOrEqual(4);
   expect(new Set(hrefs)).toEqual(new Set(["/app/"]));
-  await page.locator(".hero-copy").getByRole("link", { name: "Open the app" }).click();
+  await page.locator(".hero-copy").getByRole("link", { name: "Start free in your browser" }).click();
   await expect(page).toHaveURL(/\/app\/$/);
 });
 
@@ -33,13 +35,11 @@ test("the footer links to the privacy notice, and its logo links back", async ({
   await expect(page).toHaveURL(/:8788\/$/);
 });
 
-test("store badges are not links", async ({ page }) => {
+test("the phone apps are a caption, not badges or links", async ({ page }) => {
   await page.goto("/");
-  const badges = page.locator(".store");
-  expect(await badges.count()).toBe(4);
-  expect(await badges.evaluateAll((els) => els.map((e) => e.closest("a") !== null || e.tagName === "A"))).toEqual([false, false, false, false]);
+  await expect(page.locator(".store")).toHaveCount(0);
+  await expect(page.locator(".apps-note")).toHaveText("iPhone and Android apps are on the way.");
   await expect(page.getByRole("link", { name: /iPhone|Android|App Store|Google Play/ })).toHaveCount(0);
-  await expect(badges.first()).toContainText("Coming soon");
 });
 
 test("no mention of Claude Code, no analytics", async ({ page }) => {

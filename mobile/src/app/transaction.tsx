@@ -136,7 +136,7 @@ export default function TransactionScreen() {
       ? roundToCurrency(major * Number(rate), dest.currency).toFixed(currencyDecimals(dest.currency))
       : null;
 
-  // "Live sync preview": the budget and balance this expense moves.
+  // "After this transaction": the budget and balance this expense moves.
   const budget = type === "expense" && categoryId ? budgets.find((b) => b.categoryId === categoryId) : undefined;
   const category = categories.find((x) => x.id === categoryId);
   // Null when a missing rate leaves it unknown; the note says which.
@@ -414,7 +414,7 @@ export default function TransactionScreen() {
       {/* Side by side in the wide dialog (W09). */}
       <View style={wide ? { flexDirection: "row", gap: 16 } : null}>
         <View style={wide ? { flex: 1 } : null}>
-          <Field label={t.common.note} value={note} onChangeText={setNote} placeholder={t.common.notePlaceholder} maxLength={Math.max(MAX_NOTE_LENGTH, existing?.note?.length ?? 0)} />
+          <Field label={t.common.noteOptional} value={note} onChangeText={setNote} hint={t.common.noteHint} maxLength={Math.max(MAX_NOTE_LENGTH, existing?.note?.length ?? 0)} />
         </View>
         <View style={wide ? { flex: 1 } : null}>
           <DateField value={date} onChange={setDate} />

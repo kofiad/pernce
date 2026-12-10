@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { CurrencySheet } from "../../components/inputs";
 import { MissingRates } from "../../components/MissingRates";
-import { Avatar, Between, Button, Card, Chip, Columns, Empty, GroupLabel, IconButton, ListRow, PageHeader, Screen, T } from "../../components/ui";
+import { Avatar, Badge, Between, Button, Card, Chip, Columns, Empty, GroupLabel, ListRow, PageHeader, Screen, T } from "../../components/ui";
 import { listAccounts, type AccountWithBalance } from "../../data/accounts";
 import { updateProfile } from "../../data/profile";
 import { getRates } from "../../data/rates";
@@ -45,8 +45,8 @@ export default function Accounts() {
       key={a.id}
       left={<Avatar color={a.color} label={a.name} icon={a.icon ?? undefined} size="sm" />}
       title={a.name}
-      sub={[t.accountTypes[a.type] ?? a.type, a.currency, dim ? t.common.archived : null].filter(Boolean).join(" · ")}
-      right={fmtMinor(a.balance, a.currency)}
+      sub={[t.accountTypes[a.type] ?? a.type, a.currency].join(" · ")}
+      right={dim ? <Badge label={t.common.archived} /> : fmtMinor(a.balance, a.currency)}
       rightColor={a.balance < 0 ? c.negativeText : undefined}
       rightSub={dim ? null : approx(a)}
       onPress={() => router.push({ pathname: "/accounts/[id]", params: { id: a.id } })}
@@ -65,13 +65,8 @@ export default function Accounts() {
     <Screen tabs edges={["top"]}>
       <PageHeader
         title={t.tabs.accounts}
-        right={
-          wide ? (
-            <Button label={t.common.addAccount} icon="plus" onPress={addAccount} />
-          ) : (
-            <IconButton icon="plus" size="sm" variant="brand" label={t.common.addAccount} onPress={addAccount} />
-          )
-        }
+        // Phones add through the dock's add button (one way to add per screen).
+        right={wide ? <Button label={t.common.addAccount} icon="plus" onPress={addAccount} /> : undefined}
       />
       <Card style={wide ? { padding: 32, marginBottom: 24 } : { marginBottom: 8 }}>
         <Between>

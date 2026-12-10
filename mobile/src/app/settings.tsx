@@ -1,6 +1,6 @@
 import Constants from "expo-constants";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Platform, View } from "react-native";
 import { Icon } from "../components/Icon";
 import { ChoiceSheet, CurrencySheet } from "../components/inputs";
@@ -29,7 +29,7 @@ import { db } from "../db/client";
 import { deleteOlderCopies } from "../db/recovery";
 import { useData, useProfile } from "../lib/hooks";
 import { useT } from "../lib/i18n";
-import { LOCK_AFTER, authenticate, canUseLock, getLockAfter, isLockEnabled, lockAfterLabel, setLockAfter, setLockEnabled } from "../lib/lock";
+import { LOCK_AFTER, authenticate, canUseLock, getLockAfter, isLockEnabled, lockAfterLabel, lockMethod, setLockAfter, setLockEnabled, type LockMethod } from "../lib/lock";
 import { syncApp, syncEnabled } from "../lib/syncFeature";
 import { useTheme } from "../lib/theme";
 import { translateError } from "../i18n";
@@ -55,6 +55,10 @@ export default function Settings() {
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [confirmWipe, setConfirmWipe] = useState(false);
   const lock = useData(isLockEnabled);
+  const [method, setMethod] = useState<LockMethod | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== "web") void lockMethod(Platform.OS === "ios").then(setMethod);
+  }, []);
   const lockAfter = useData(getLockAfter);
   const appearance = useData(getAppearance);
   const categoryCount = useData((d) => listCategories(d).length);
@@ -149,7 +153,20 @@ export default function Settings() {
         <>
           <GroupLabel>{t.settings.security}</GroupLabel>
           <Group>
-            <Row icon="face" title={t.settings.appLock} right={<Toggle value={lock} onChange={toggleLock} label={t.settings.appLock} />} />
+            <Row
+              icon="face"
+              title={t.settings.appLock}
+              right={
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  {method ? (
+                    <T variant="caption" color={c.stone}>
+                      {t.lock.methods[method]}
+                    </T>
+                  ) : null}
+                  <Toggle value={lock} onChange={toggleLock} label={t.settings.appLock} />
+                </View>
+              }
+            />
             {lock ? (
               <Row icon="refresh" title={t.lock.lockAfter} value={lockAfterLabel(lockAfter, t)} onPress={() => setSheet("lockAfter")} />
             ) : null}

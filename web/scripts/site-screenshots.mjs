@@ -1,7 +1,7 @@
 // Regenerates the two product shots on the landing page (web/site/img/):
 // the STORE web build served at /app, loaded with the synthetic demo backup
 // (docs/demo/pernce-demo-backup.json) through the app's own Your data →
-// Import JSON backup, "today" fixed at 2026-11-20, phone layout at 390x844,
+// Import data (JSON), "today" fixed at 2026-11-20, phone layout at 390x844,
 // device scale 2. Steps follow docs/screenshots/README.md.
 //
 //   pnpm --filter @pernce/web build:store-app    # first
@@ -52,7 +52,7 @@ async function loaded(browser, colorScheme) {
   await page.getByText("Settings").first().click();
   await page.getByText("Import CSV").first().click();
   const chooser = page.waitForEvent("filechooser");
-  await page.getByText("Import JSON backup").first().click();
+  await page.getByText("Import data (JSON)").first().click();
   (await chooser).setFiles(backup);
   await page.getByText(/117 transactions/).waitFor({ timeout: 30000 });
   // The app saves its database to IndexedDB shortly after each change; then

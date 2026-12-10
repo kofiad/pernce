@@ -92,9 +92,7 @@ export default function Budgets() {
               {stepper}
               <Button label={t.budgets.new} icon="plus" onPress={add} />
             </>
-          ) : (
-            <IconButton icon="plus" size="sm" variant="brand" label={t.budgets.new} onPress={add} />
-          )
+          ) : undefined
         }
       />
       {wide ? null : <Between style={{ marginBottom: 16 }}>{stepper}</Between>}

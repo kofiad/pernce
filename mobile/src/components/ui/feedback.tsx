@@ -131,7 +131,7 @@ export function ConfirmDialog({
           </T>
           {children}
           <View style={{ gap: 10 }}>
-            <Button label={confirmLabel} variant="danger" onPress={onConfirm} loading={busy} />
+            <Button label={confirmLabel} variant="dangerPrimary" onPress={onConfirm} loading={busy} />
             <Button label={t.common.cancel} variant="soft" onPress={onCancel} />
           </View>
         </View>

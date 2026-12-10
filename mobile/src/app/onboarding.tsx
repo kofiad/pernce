@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { Icon } from "../components/Icon";
 import { ChoiceSheet, CurrencyPicker } from "../components/inputs";
-import { Actions, BrandMark, Button, Field, FieldMessage, Group, IconButton, ListRow, Logo, NavHeader, Note, Row, Screen, T, Toggle } from "../components/ui";
+import { Actions, Between, BrandMark, Button, Field, FieldMessage, Group, IconButton, ListRow, Logo, NavHeader, Note, Row, Screen, T, Toggle } from "../components/ui";
 import { setupProfile } from "../data/profile";
 import { db } from "../db/client";
 import { translateError } from "../i18n";
@@ -151,9 +151,15 @@ export default function Onboarding() {
 
   return (
     <Screen narrow={480}>
-      <View style={{ marginTop: 24 }}>
+      <Between style={{ marginTop: 24 }}>
         <Logo />
-      </View>
+        {/* Phones have a second step (app lock); the web goes straight in. */}
+        {Platform.OS === "web" ? null : (
+          <T variant="caption" color={c.stone}>
+            {t.onboarding.stepOneOf}
+          </T>
+        )}
+      </Between>
       <T variant="displayLg" style={{ marginTop: 32, marginBottom: 12, lineHeight: 50 }}>
         {t.onboarding.headline}
       </T>

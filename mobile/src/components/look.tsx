@@ -111,6 +111,7 @@ export function ColorRow({
             accessibilityLabel={token}
             accessibilityState={{ selected: value === token }}
             onPress={() => onChange(token)}
+            hitSlop={4}
             style={[s.swatch, { backgroundColor: resolveColor(token) }, value === token ? ring(c.canvas, c.text) : null]}
           />
         ))}
@@ -119,6 +120,7 @@ export function ColorRow({
           accessibilityLabel={t.look.customColour}
           accessibilityState={{ selected: !!custom }}
           onPress={() => setWheel(true)}
+          hitSlop={4}
           style={[s.swatch, custom ? [{ backgroundColor: resolveColor(custom) }, ring(c.canvas, c.text)] : null]}
         >
           {custom ? null : <HueRing canvas={c.canvas} color={c.text} />}

@@ -27,7 +27,8 @@ export const en = {
     manual: "Manual",
     more: "More",
     note: "Note",
-    notePlaceholder: "What was it for?",
+    noteOptional: "Note (optional)",
+    noteHint: "What was it for?",
     restore: "Restore",
     save: "Save",
     saveChanges: "Save changes",
@@ -66,6 +67,8 @@ export const en = {
     budgets: "Budgets",
     insights: "Insights",
     trends: "Trends",
+    /** Home's quick action to the exchange rates. */
+    rates: "Rates",
   },
 
   accountTypes: {
@@ -150,10 +153,9 @@ export const en = {
     add: "Add account",
     edit: "Edit account",
     name: "Account name",
-    namePlaceholder: "e.g. MTN MoMo",
+    nameHint: "For example, MTN MoMo or Chase Checking.",
     type: "Account type",
-    institution: "Institution / provider",
-    institutionPlaceholder: "e.g. MTN Ghana",
+    institution: "Institution or provider (optional)",
     currencyLocked: "Locked: has transactions",
     openingBalance: "Opening balance",
     balancesNote: "Balances update automatically as you log transactions against this account.",
@@ -258,7 +260,7 @@ export const en = {
     newSpending: "New spending category",
     edit: "Edit category",
     name: "Category name",
-    namePlaceholder: "e.g. Groceries",
+    nameHint: "For example, Groceries.",
     kind: "Kind",
     typeOfSpending: "Type of spending",
     save: "Save category",
@@ -269,7 +271,7 @@ export const en = {
 
   data: {
     title: "Your data",
-    kinds: { "mobile-backup": "Pernce backup", "web-backup": "Pernce web backup", csv: "CSV" } as Record<string, string>,
+    kinds: { "mobile-backup": "Pernce export", "web-backup": "Pernce web export", csv: "CSV" } as Record<string, string>,
     andMore: (n: number) => `…and ${n} more`,
     accountsCount: (n: number) => `${n} ${s(n, "account", "accounts")}`,
     categoriesCount: (n: number) => `${n} ${s(n, "category", "categories")}`,
@@ -281,26 +283,27 @@ export const en = {
     notImported: "Not imported",
     invalidJson: (file: string) => `${file} isn't valid JSON`,
     export: "Export",
-    fullBackup: "Full backup (JSON)",
-    fullBackupBody: "Accounts, transactions, budgets, categories and rates.",
-    exportBackup: "Export backup",
+    fullBackup: "All your data (JSON)",
+    fullBackupBody: "Accounts, transactions, budgets, categories and rates. Not encrypted: anyone with the file can read it.",
+    exportBackup: "Export data",
     csvTitle: "Transactions (CSV)",
     csvBody: (rows: string, n: number) => `For spreadsheets. ${rows} ${s(n, "row", "rows")}.`,
     exportCsv: "Export CSV",
     import: "Import",
-    importJson: "Import JSON backup",
+    importJson: "Import data (JSON)",
     importCsv: "Import CSV",
     privacy: "Files are created on this phone and shared only where you send them.",
     lastExport: (date: string) => `Last export started ${date}`,
-    savedQuestion: "Did you save the backup?",
+    savedQuestion: "Did you save the file?",
     savedBody: "The share sheet can’t tell. Only a file kept somewhere else can bring your data back.",
     savedYes: "Yes, I saved it",
     savedNo: "Not yet",
     browserStorage:
-      "Browsers can delete site data, so export a backup regularly and keep the file somewhere else. On iPhone or iPad, also add Pernce to your Home Screen. That doesn’t replace a backup.",
+      "Browsers can delete site data, so export your data regularly and keep the file somewhere else. On iPhone or iPad, also add Pernce to your Home Screen. That doesn’t replace an export.",
   },
 
   onboarding: {
+    stepOneOf: "1 of 2",
     stepOf: "2 of 2",
     appLock: "App lock",
     appLockBody: "Ask for Face ID, fingerprint or your device passcode when opening Pernce.",
@@ -310,7 +313,7 @@ export const en = {
     headline: "Every account.\nEvery currency.",
     intro: "Pernce keeps your money on this phone. No account, no network needed.",
     introWeb:
-      "Pernce keeps your money in this browser. No account, no network needed. Browsers can delete site data, so export a backup regularly.",
+      "Pernce keeps your money in this browser. No account, no network needed. Browsers can delete site data, so export your data regularly.",
     nameOptional: "Your name (optional)",
     namePlaceholder: "Ama",
     baseCurrency: "Base currency",
@@ -321,6 +324,7 @@ export const en = {
   },
 
   lock: {
+    methods: { faceId: "Face ID", touchId: "Touch ID", face: "Face unlock", fingerprint: "Fingerprint", passcode: "Passcode" },
     noPasscode: "No passcode set",
     unlockPrompt: "Unlock Pernce",
     usePasscode: "Use passcode",
@@ -344,7 +348,7 @@ export const en = {
     notSavingBody:
       "This browser isn’t saving Pernce’s data. Its storage may be full. Keep this tab open, or you’ll lose your latest changes. Pernce keeps trying.",
     backupDue: "Back up your data",
-    backupDueBody: "Your data is only on this device. Export a backup and keep the file somewhere else.",
+    backupDueBody: "Your data is only on this device. Export it and keep the file somewhere else.",
   },
 
   errorScreen: {
@@ -433,11 +437,11 @@ export const en = {
     exportData: "Export data",
     importCsv: "Import CSV",
     security: "Security",
-    appLock: "App lock (Face ID / passcode)",
+    appLock: "App lock",
     noPasscodeBody: "Set a device passcode (or Face ID / fingerprint) in your phone's settings first.",
     deleteLocal: "Delete local data",
     wipeTitle: "Delete all local data?",
-    wipeBody: "Accounts, transactions and budgets on this phone are erased. Export a backup first if you want to keep them.",
+    wipeBody: "Accounts, transactions and budgets on this phone are erased. Export your data first if you want to keep them.",
     wipeConfirm: "Delete everything",
   },
 
@@ -462,7 +466,7 @@ export const en = {
     fee: "Fee (optional)",
     feeHint: "Charged on top, from the sending account.",
     feeAmount: (amount: string) => `fee ${amount}`,
-    preview: "Live sync preview",
+    preview: "After this transaction",
     couldntSave: "Couldn’t save",
     fixFields: "Fix the highlighted fields and try again.",
   },

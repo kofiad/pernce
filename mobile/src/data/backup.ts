@@ -197,15 +197,15 @@ const arr = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.fil
  * file twice updates rather than duplicates. Everything runs in one
  * SQLite transaction. */
 export function importBackup(db: DB, json: unknown): ImportReport {
-  if (!isObj(json)) throw new Error("This file isn't a Pernce backup");
+  if (!isObj(json)) throw new Error("This file isn't a Pernce export");
   let report: ImportReport;
   if (json.format === BACKUP_FORMAT || json.format === LEGACY_BACKUP_FORMAT) {
-    if (json.version !== BACKUP_VERSION && json.version !== 2 && json.version !== 1) throw new Error(`Unsupported backup version ${String(json.version)}`);
+    if (json.version !== BACKUP_VERSION && json.version !== 2 && json.version !== 1) throw new Error(`Unsupported export version ${String(json.version)}`);
     report = db.transaction((tx) => importRows(tx, json, "mobile-backup"));
   } else if (Array.isArray(json.accounts) && Array.isArray(json.transactions)) {
     report = db.transaction((tx) => importRows(tx, json, "web-backup"));
   } else {
-    throw new Error("This file isn't a Pernce backup");
+    throw new Error("This file isn't a Pernce export");
   }
   notifyChange();
   return report;
