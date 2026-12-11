@@ -63,7 +63,11 @@ import { createAccessToken, hashEmailCode, hashOpaqueToken, newEmailCode, newOpa
 
 const CODE_TTL_MS = 15 * 60 * 1000;
 const CODE_RESEND_MS = 60 * 1000;
-const CODE_MAX_ATTEMPTS = 5;
+/** Guesses per email and purpose in one window, however many codes are
+ * sent in it: a fresh code doesn't reset the count, or anyone could guess
+ * a 6-digit code online by asking for a new one every minute. */
+const CODE_MAX_ATTEMPTS = 10;
+export const CODE_ATTEMPT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 // In-memory, per instance (see lib/rate-limit.ts).
 const signupLimiter = createRateLimiter("sync-signup", { windowMs: 60 * 60 * 1000, max: 5 });
@@ -82,35 +86,38 @@ async function findByEmail(ctx: SyncContext, email: string): Promise<SyncAccount
 async function sendCode(email: string, purpose: Purpose, ctx: SyncContext) {
   const now = ctx.now();
   const where = and(eq(emailCodes.email, email), eq(emailCodes.purpose, purpose));
-  const [last] = await ctx.db.select({ createdAt: emailCodes.createdAt }).from(emailCodes).where(where);
+  const [last] = await ctx.db.select({ createdAt: emailCodes.createdAt, attemptsSince: emailCodes.attemptsSince }).from(emailCodes).where(where);
   if (last && now - last.createdAt.getTime() < CODE_RESEND_MS) return;
   if (emailLimiter.isLimited(email)) return;
   emailLimiter.hit(email);
 
   const code = newEmailCode();
+  const newWindow = !last || now - last.attemptsSince.getTime() >= CODE_ATTEMPT_WINDOW_MS;
   const values = {
     codeHash: hashEmailCode(ctx.config.sessionSecret, email, purpose, code),
-    attempts: 0,
     expiresAt: new Date(now + CODE_TTL_MS),
     createdAt: new Date(now),
+    // The guess count carries over to the new code until its window ends.
+    ...(newWindow ? { attempts: 0, attemptsSince: new Date(now) } : {}),
   };
   await ctx.db
     .insert(emailCodes)
-    .values({ email, purpose, ...values })
+    .values({ email, purpose, attempts: 0, attemptsSince: new Date(now), ...values })
     .onConflictDoUpdate({ target: [emailCodes.email, emailCodes.purpose], set: values });
   const message = purpose === "verify" ? verifyEmailMessage(code) : purpose === "recover" ? recoverCodeMessage(code) : startOverCodeMessage(code);
   try {
     await ctx.mail(email, message);
   } catch (err) {
-    // Nobody got this code, so don't let it hold off the retry.
-    await ctx.db.delete(emailCodes).where(where);
+    // Nobody got this code: kill it and don't let it hold off the retry,
+    // but keep the row, and with it the guess count.
+    await ctx.db.update(emailCodes).set({ expiresAt: new Date(0), createdAt: new Date(0) }).where(where);
     throw err;
   }
 }
 
-/** Checks an emailed code and uses it up. Every guess counts, and the
- * count goes up before the comparison, so parallel guesses can't share one
- * attempt. */
+/** Checks an emailed code and uses it up. Every guess counts against the
+ * window's budget (CODE_MAX_ATTEMPTS), and the count goes up before the
+ * comparison, so parallel guesses can't share one attempt. */
 async function consumeCode(email: string, purpose: Purpose, code: string, ctx: SyncContext, { keep = false }: { keep?: boolean } = {}): Promise<void> {
   const where = and(eq(emailCodes.email, email), eq(emailCodes.purpose, purpose));
   const [token] = await ctx.db

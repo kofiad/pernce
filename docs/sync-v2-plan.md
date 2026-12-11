@@ -204,11 +204,13 @@ Key transition (one per rotation, kept by the server as exact bytes):
   transitionBytes = enc("pernce-rotate-v1", fromVersion, toVersion,
                         accountSign_new.pub, listVersion, cutoffHlc)
   transition    = Ed25519(accountSign_old, transitionBytes)
-  cutoffHlc     the rotating device's HLC right after pulling everything up
-                to the server's current seq (4.5); every record under
-                fromVersion or older has an HLC at or below it. Clients
-                reject a transition whose cutoffHlc wall time is beyond
-                their own clock + authSkewMs
+  cutoffHlc     right after pulling everything up to the server's current
+                seq (4.5), the highest HLC the rotating device has made or
+                applied, capped at its clock + maxHlcDriftMs; every record
+                under fromVersion or older has an HLC at or below it.
+                Clients and the server reject a transition whose cutoffHlc
+                wall time is beyond their own clock + cutoffAheadMs
+                (maxHlcDriftMs + 2 minutes)
   chainHead_v   = SHA-256(enc("pernce-chain-v1", chainHead_{v-1}, transitionBytes))
   chain start   chainHead_s = SHA-256(enc("pernce-chain-v1", s, accountSign_s.pub)),
                 where s is the account's first key version: 1 at creation,
@@ -299,7 +301,9 @@ Rules that the rest of the design depends on:
   version. One honest rotation is enough to bound every older version,
   because it pulled everything first; an inflated cutoff set earlier by a
   device that was later removed can't widen it. A record that breaks the
-  cutoff stops sync in `keys_untrusted` (no honest device can produce one).
+  cutoff is dropped, not applied. It doesn't stop sync: an honest device
+  produces one only if its clock ran more than `maxHlcDriftMs` ahead,
+  beyond what the cutoff covers.
   The backdated case (a record dated before the cutoff) stays open until
   phase 6.
 - **HLCs from the future are ignored.** Core's HLC gets a drift bound:
@@ -690,8 +694,11 @@ re-encryption, so it is cheap:
 1. Fetch the current keys, list and transitions; verify them (below). Open
    the seed (the OS unlock on phones).
 2. **Pull every batch** up to the server's current `seq`, applying it as
-   usual. The HLC receive rule leaves the device's HLC at or above every
-   record it pulled. `cutoffHlc` = the device's HLC after that pull.
+   usual. `cutoffHlc` = the highest HLC the device has made or applied
+   (`rotationCutoff` in `mobile/src/data/meta.ts`), which the HLC receive
+   rule doesn't cap: a record from a device whose clock runs ahead is
+   covered too. It is capped at the device's clock + `maxHlcDriftMs`, so
+   the transition passes the verifiers' bound (`cutoffAheadMs`).
 3. Generate `dataKey_{v+1}` and `accountSign'`. `keyring' = keyring` with
    `cutoffHlc` set on version `v`, plus `{v+1: dataKey_{v+1}}`. Compute
    `chainHead_{v+1}`, build `bundle'`, and sign it (`bundleSig'`, with
@@ -821,9 +828,9 @@ scratch. Its local data is merged as on any link. Anything it pushed
 under the forked key should be treated as seen by the attacker.
 
 Records that don't open: a pulled record that should open (its
-`keyVersion` is at or below the device's own) but doesn't, or one that
-breaks its version's effective cutoff, also stops sync in
-`keys_untrusted`. The screen shows the record's collection and id, so a
+`keyVersion` is at or below the device's own) but doesn't, also stops
+sync in `keys_untrusted`. A record that breaks its version's effective
+cutoff is dropped (4.1). The screen shows the record's collection and id, so a
 single corrupt row from a bug is told apart from a fork. A record with a
 `keyVersion` **above** the device's own isn't a failure: the device fetches
 the keys (`/keys`), adopts them, and pulls on.

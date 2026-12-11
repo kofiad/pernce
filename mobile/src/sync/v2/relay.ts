@@ -229,19 +229,21 @@ export async function pullAll(ctx: V2Context, secrets: DeviceKeys): Promise<Pull
         setCursor(db, b.seq);
         continue;
       }
+      // A record dated after its key version's cutoff is dropped, not
+      // applied: an old key can't write after a removal. An honest record
+      // lands here only if its device's clock ran ahead by more than the
+      // drift bound (data/meta.ts rotationCutoff), which shouldn't stop sync.
       const cutoffs = cutoffsOf(bundle);
-      for (const r of batch.records) {
-        if (!recordWithinCutoff(r.hlc, b.keyVersion, bundle.keyVersion, cutoffs)) {
-          untrusted(ctx, { kind: "record", detail: `${r.collection} ${r.id}: dated after its key version's cutoff` });
-        }
-      }
-      const res = applyRecords(db, batch.records, (tx) => {
+      const within = batch.records.filter((r) => recordWithinCutoff(r.hlc, b.keyVersion, bundle.keyVersion, cutoffs));
+      const dropped = batch.records.length - within.length;
+      if (dropped > 0) console.warn(`Sync: dropped ${dropped} record(s) of batch ${b.seq}, dated after key version ${b.keyVersion}'s cutoff`);
+      const res = applyRecords(db, within, (tx) => {
         setChains(tx, { ...getChains(tx), [b.deviceId]: link });
         setCursor(tx, b.seq);
         setGapSince(tx, null);
       });
       out.applied += res.applied;
-      out.rejected += res.rejected;
+      out.rejected += res.rejected + dropped;
       if (batch.records.length) notifyChange();
     }
     if (page.batches.length === 0) setCursor(db, Math.max(getCursor(db), page.cursor));

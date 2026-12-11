@@ -140,7 +140,7 @@ test("transitions: a chain verifies from the trusted key, and every break is cau
   // Skips a version.
   assert.throws(() => verifyTransitions(start, [chain[1]], nodeVerify, NOW), /expected 1/);
   // A cutoff in the future.
-  const future = encodeTransition({ fromVersion: 1, toVersion: 2, newPub: publicKeyOf(s2), listVersion: 4, cutoffHlc: hlc(NOW + SYNC_V2_LIMITS.authSkewMs + 1) });
+  const future = encodeTransition({ fromVersion: 1, toVersion: 2, newPub: publicKeyOf(s2), listVersion: 4, cutoffHlc: hlc(NOW + SYNC_V2_LIMITS.cutoffAheadMs + 1) });
   assert.throws(() => verifyTransitions(start, [{ transitionBytes: future, sig: signWith(s1, future) }], nodeVerify, NOW), /future/);
   // Bad fields can't even be encoded.
   assert.throws(() => encodeTransition({ fromVersion: 1, toVersion: 3, newPub: publicKeyOf(s2), listVersion: 4, cutoffHlc: hlc(NOW) }));

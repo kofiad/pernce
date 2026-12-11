@@ -24,7 +24,6 @@ import {
   rotateBundle,
   toBase64,
   toBase64Url,
-  formatHlc,
   type Bundle,
   type DeviceEntry,
   type DeviceList,
@@ -35,7 +34,7 @@ import {
 } from "@pernce/core";
 import { formatRecoveryKey, parseRecoveryKey } from "../recoveryKey";
 import { notifyChange } from "../../data/changes";
-import { getMeta, setMeta } from "../../data/meta";
+import { getMeta, rotationCutoff, setMeta } from "../../data/meta";
 import { SyncV2Error } from "./api";
 import { nowOf, type DeviceKeys, type NewDevice, type V2Context } from "./context";
 import {
@@ -540,8 +539,7 @@ export async function rotate(ctx: V2Context, opts: { newRecoveryKey?: boolean; r
 
 async function rotateWithSeed(ctx: V2Context, secrets: DeviceKeys, seed: Uint8Array, opts: { newRecoveryKey?: boolean }): Promise<{ recoveryKey: string | null }> {
   for (let attempt = 1; ; attempt++) {
-    const keys = await ctx.api.keys(requireTrust(ctx).keyVersion);
-    adoptKeys(ctx, secrets, keys);
+    await adoptKeys(ctx, secrets, await ctx.api.keys(requireTrust(ctx).keyVersion));
     const trust = requireTrust(ctx);
     if (!seedMatchesAccount(seed, fromBase64(trust.accountPub))) {
       // Another device rotated meanwhile: the old seed is no longer the key.
@@ -550,8 +548,7 @@ async function rotateWithSeed(ctx: V2Context, secrets: DeviceKeys, seed: Uint8Ar
     const pulled = await pullAll(ctx, secrets);
     if (pulled.gap || pulled.expired || !pulled.page) throw new Error("This device isn't caught up yet. Sync, then try again.");
     const bundle = pulled.bundle;
-    const node = getMeta(ctx.db, "hlc_node") ?? "0";
-    const cutoffHlc = getMeta(ctx.db, "hlc_last") ?? formatHlc({ wall: nowOf(ctx), counter: 0, node });
+    const cutoffHlc = rotationCutoff(ctx.db, nowOf(ctx));
     const nextAccount = newSignKey();
     const current = parseDeviceList(fromBase64(requireTrust(ctx).listBytes));
     const listVersion = requireTrust(ctx).listVersion + 1;

@@ -3,6 +3,7 @@ import { enc, EncReader, uuid } from "./enc";
 import { ed25519PublicKeyProblem } from "./ed25519Checks";
 import { isSyncHlc } from "./sync";
 import { hkdfSha256, hmacSha256, sha256 } from "./sha256";
+import { RELAY_LIMITS } from "./syncBatch";
 
 /** Sync v2 key formats (docs/sync-v2-plan.md 4.1 to 4.7): the signed
  * device list, key transitions and the chain head, the bundle and the
@@ -16,8 +17,13 @@ import { hkdfSha256, hmacSha256, sha256 } from "./sha256";
 export const SYNC_V2_LIMITS = {
   maxDevices: 8,
   linkTtlMs: 3 * 60_000,
-  /** ±, for auth timestamps, list `issuedAt` and transition cutoffs */
+  /** ±, for auth timestamps and list `issuedAt` */
   authSkewMs: 2 * 60_000,
+  /** How far past the verifier's clock a transition's cutoff may be: a
+   * cutoff covers records from devices whose clocks run ahead, up to the
+   * drift bound on remote HLCs (RELAY_LIMITS.maxHlcDriftMs), plus the skew
+   * between the rotating device and the verifier. */
+  cutoffAheadMs: RELAY_LIMITS.maxHlcDriftMs + 2 * 60_000,
   listMaxAgeMs: 35 * 24 * 3_600_000,
   rotateAfterMs: 30 * 24 * 3_600_000,
   /** UTF-8 bytes of a device name, after trimming */
@@ -223,8 +229,8 @@ export type VerifiedStep = { transition: KeyTransition; chainHead: Uint8Array };
 
 /** Follows signed transitions from a state the device already trusts.
  * Each must start at the current version, be signed by the current
- * account key, and have a cutoff no later than `nowMs` plus the auth
- * skew. Throws on the first one that doesn't check out. */
+ * account key, and have a cutoff no later than `nowMs` plus
+ * `cutoffAheadMs`. Throws on the first one that doesn't check out. */
 export function verifyTransitions(from: ChainState, signed: SignedTransition[], verify: Ed25519Verify, nowMs: number): { state: ChainState; steps: VerifiedStep[] } {
   let state = from;
   const steps: VerifiedStep[] = [];
@@ -232,7 +238,7 @@ export function verifyTransitions(from: ChainState, signed: SignedTransition[], 
     const t = parseTransition(s.transitionBytes);
     if (t.fromVersion !== state.keyVersion) throw new Error(`Transition from version ${t.fromVersion}, expected ${state.keyVersion}`);
     if (s.sig.length !== SIG_BYTES || !verify(s.sig, s.transitionBytes, state.accountPub)) throw new Error(`Transition to version ${t.toVersion} isn't signed by the account key`);
-    if (hlcWall(t.cutoffHlc) > nowMs + SYNC_V2_LIMITS.authSkewMs) throw new Error(`Transition to version ${t.toVersion} has a cutoff in the future`);
+    if (hlcWall(t.cutoffHlc) > nowMs + SYNC_V2_LIMITS.cutoffAheadMs) throw new Error(`Transition to version ${t.toVersion} has a cutoff in the future`);
     const chainHead = chainNext(state.chainHead, s.transitionBytes);
     state = { keyVersion: t.toVersion, accountPub: t.newPub, chainHead };
     steps.push({ transition: t, chainHead });

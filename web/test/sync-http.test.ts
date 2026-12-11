@@ -120,3 +120,36 @@ describe("sync v2 API over HTTP", async () => {
     assert.equal((await after.json()).error, "device_removed");
   });
 });
+
+describe("email codes: a guess budget per window, not per code", async () => {
+  const t = await testApp();
+  const email = "budget@example.com";
+  const account = newSigner();
+  const A = newDevice("iPhone", "ios", t.clock.now);
+  let ip = 0;
+  const signup = () => t.json("POST", "/api/sync/signup", { email }, { "x-real-ip": `10.9.9.${++ip}` });
+  const verify = (code: string) =>
+    t.json("POST", "/api/sync/verify", {
+      email,
+      code,
+      accountPublicKey: toBase64(account.pub),
+      ...signedList(account, { listVersion: 1, keyVersion: 1, issuedAt: t.clock.now, devices: [A.entry] }),
+      wrappedRecovery: b64(300),
+      envelope: envelope(),
+    });
+  const wrong = () => (t.lastCode(email) === "000000" ? "111111" : "000000");
+  const status = async (code: string) => (await (await verify(code)).json()).error ?? "ok";
+
+  test("a new code doesn't reset the count; a new window does", async () => {
+    await signup();
+    for (let i = 0; i < 5; i++) assert.equal(await status(wrong()), "invalid_code");
+    t.clock.now += 61_000;
+    await signup();
+    for (let i = 0; i < 5; i++) assert.equal(await status(wrong()), "invalid_code");
+    // Ten guesses spent across two codes: even the right one fails now.
+    assert.equal(await status(t.lastCode(email)), "invalid_code");
+    t.clock.now += 24 * 3_600_000;
+    await signup();
+    assert.equal(await status(t.lastCode(email)), "ok");
+  });
+});
