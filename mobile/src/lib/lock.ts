@@ -49,17 +49,22 @@ export function lockAfterLabel(ms: number, t: Messages) {
   return t.lock.after[ms] ?? t.lock.after[60_000];
 }
 
-export type LockMethod = "faceId" | "touchId" | "face" | "fingerprint" | "passcode";
+export type LockMethod = "faceId" | "touchId" | "face" | "fingerprint" | "biometrics" | "passcode";
 
 /** What unlocks the app on this device, for the App lock row's value
  * (M23: "Face ID"). Biometrics only count when enrolled; otherwise the
- * passcode does it. Null when the device has no way to authenticate. */
+ * passcode does it. Null when the device has no way to authenticate.
+ * The supported types describe the hardware, not what is enrolled: an
+ * iPhone has one of Face ID or Touch ID, but an Android phone with both
+ * may have only one set up, so it says "Biometrics" rather than guess. */
 export async function lockMethod(ios: boolean): Promise<LockMethod | null> {
   const level = await LocalAuthentication.getEnrolledLevelAsync();
   if (level === LocalAuthentication.SecurityLevel.NONE) return null;
   if (level === LocalAuthentication.SecurityLevel.SECRET) return "passcode";
   const types = await LocalAuthentication.supportedAuthenticationTypesAsync();
-  if (types.includes(LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION)) return ios ? "faceId" : "face";
-  if (types.includes(LocalAuthentication.AuthenticationType.FINGERPRINT)) return ios ? "touchId" : "fingerprint";
-  return "passcode";
+  const face = types.includes(LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION);
+  const finger = types.includes(LocalAuthentication.AuthenticationType.FINGERPRINT);
+  if (ios) return face ? "faceId" : finger ? "touchId" : "passcode";
+  if (face && finger) return "biometrics";
+  return face ? "face" : finger ? "fingerprint" : "passcode";
 }

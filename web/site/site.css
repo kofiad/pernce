@@ -220,7 +220,7 @@ button.chip:hover:not(.on){background:color-mix(in srgb,var(--chip) 100%,var(--t
   .hero-copy .sub{margin-bottom:28px;font-size:16px;line-height:1.5;letter-spacing:.24px}
   .cta{flex-direction:column;gap:12px;margin-bottom:20px}
   .cta .btn{display:flex;width:100%}
-      .stage{height:460px;border-radius:var(--r-lg);margin-top:40px;width:auto}
+  .stage{height:460px;border-radius:var(--r-lg);margin-top:40px;width:auto}
   .device.back{display:none}
   .device.front{right:auto;left:50%;top:40px;transform:translateX(-50%)}
   .f-head{text-align:left;margin:0 0 24px;max-width:none}

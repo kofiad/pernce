@@ -293,7 +293,7 @@ export const fr: Messages = {
     lastExport: (date: string) => `Dernière exportation lancée : ${date}`,
     savedQuestion: `Avez-vous enregistré le fichier${NB}?`,
     savedBody: "Le menu de partage ne peut pas le savoir. Seul un fichier conservé ailleurs peut restaurer vos données.",
-    savedYes: "Oui, je l’ai enregistrée",
+    savedYes: "Oui, je l’ai enregistré",
     savedNo: "Pas encore",
     browserStorage:
       "Les navigateurs peuvent supprimer les données des sites. Exportez régulièrement vos données et conservez le fichier ailleurs. Sur iPhone ou iPad, ajoutez aussi Pernce à l’écran d’accueil. Cela ne remplace pas un export.",
@@ -321,7 +321,7 @@ export const fr: Messages = {
   },
 
   lock: {
-    methods: { faceId: "Face ID", touchId: "Touch ID", face: "Visage", fingerprint: "Empreinte", passcode: "Code" },
+    methods: { faceId: "Face ID", touchId: "Touch ID", face: "Visage", fingerprint: "Empreinte", biometrics: "Biométrie", passcode: "Code" },
     noPasscode: "Aucun code défini",
     unlockPrompt: "Déverrouiller Pernce",
     usePasscode: "Utiliser le code",
