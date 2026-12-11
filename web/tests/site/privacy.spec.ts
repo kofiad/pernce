@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 
 // The privacy notice at /privacy (design frames S03, S04).
 
-test("covers the app, analytics, exchange rates and hosting", async ({ page }) => {
+test("covers the app, encrypted backups, analytics, exchange rates and hosting", async ({ page }) => {
   const response = await page.goto("/privacy");
   expect(response?.status()).toBe(200);
   await expect(page).toHaveTitle("Privacy notice: Pernce");
@@ -16,6 +16,7 @@ test("covers the app, analytics, exchange rates and hosting", async ({ page }) =
     "the set of dates is the same for everyone, never chosen from your transactions",
     "Cloudflare Web Analytics was on for pernce.com until 29 November 2026",
     "Cloudflare hosts pernce.com",
+    "only your recovery key opens them. We never receive them",
   ]) {
     await expect(main).toContainText(text);
   }
