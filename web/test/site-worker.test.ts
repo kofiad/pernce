@@ -60,7 +60,7 @@ test("old root-level links go to the same path under /app", async () => {
 });
 
 test("a missing file, or the API (it lives on api.pernce.com), is a plain 404, never HTML", async () => {
-  for (const path of ["/_expo/static/js/web/old.js", "/app/_expo/missing.js", "/nope.png", "/app/assets/x.ttf", "/api", "/api/fx", "/api/sync/pull?since=1"]) {
+  for (const path of ["/_expo/static/js/web/old.js", "/app/_expo/missing.js", "/nope.png", "/app/assets/x.ttf", "/api", "/api/fx", "/api/sync/batches?since=1"]) {
     const res = await get(path);
     assert.equal(res.status, 404, path);
     assert.match(res.headers.get("Content-Type") ?? "", /^text\/plain/);

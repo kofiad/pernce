@@ -135,6 +135,27 @@ applied:
 4. **Split by cost**: Argon2/scrypt-style work in a Durable Object or
    Workflows is not free either; not recommended.
 
+**Sync v2 (2026-12-11).** The relay server (docs/sync-v2-plan.md) has no
+scrypt: devices sign (Ed25519, WebCrypto) instead of sending a password-
+derived key. Measured the same way (`wrangler dev`, local D1, wall time
+including D1 round trips; `tsx scripts/bench-sync-worker.ts`, two runs):
+
+| Request | Wall time | Fits 10 ms? |
+|---|---|---|
+| `token` (one Ed25519 verify, one guarded write) | 3.4 ms | yes |
+| `link/:id/approve` (two list parses, one verify), 7 devices | 4.4 to 5.7 ms | yes |
+| `rotate` with 7 devices (transition and list verify, 7 envelopes) | 3.7 to 4.2 ms | yes |
+| `batches` POST, 3 KB | 2.3 to 2.4 ms | yes |
+| `batches` GET, 20 batches | 3.4 to 4.4 ms | yes |
+| `keys` | 2.5 to 2.8 ms | yes |
+
+In Node, a full signed-list check (8 devices: parse with the curve checks
+on each key, SHA-256, verify) costs about 0.9 ms of CPU, and a token's
+verify about 0.2 ms. The server parses the list it stored without the
+curve checks, since it checked them when it accepted the list. This
+settles the CPU blocker for sync; real CPU numbers still come from
+`wrangler tail` after a first deploy.
+
 **Requests a day.** The app polls while it is in the foreground (`pollDelay`
 in `mobile/src/sync/state.ts`): every 5 s for 2 minutes after any activity,
 then every 15 s, then every 30 s after 10 quiet minutes, plus a push 1 s

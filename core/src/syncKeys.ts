@@ -66,11 +66,11 @@ export function normalizeDeviceName(name: string): string {
   return s;
 }
 
-function checkEntry(d: DeviceEntry): void {
+function checkEntry(d: DeviceEntry, checkKeys = true): void {
   if (!isUuid(d.id)) throw new Error("Device id isn't a lower-case UUID");
   if (!d.name || normalizeDeviceName(d.name) !== d.name) throw new Error("Device name isn't normalized");
   if (!DEVICE_PLATFORMS.includes(d.platform)) throw new Error(`Unknown platform "${d.platform}"`);
-  const problem = ed25519PublicKeyProblem(d.signPub);
+  const problem = checkKeys ? ed25519PublicKeyProblem(d.signPub) : d.signPub.length === KEY_BYTES ? null : "length";
   if (problem) throw new Error(`Device signing key rejected (${problem})`);
   if (d.boxPub.length !== KEY_BYTES || d.adminPub.length !== KEY_BYTES) throw new Error("Device box keys are 32 bytes");
   if (!Number.isSafeInteger(d.addedAt) || d.addedAt < 0) throw new Error("Bad addedAt");
@@ -80,12 +80,20 @@ function checkEntry(d: DeviceEntry): void {
  * reject (bad keys, names, duplicates, more than 8 devices). */
 export function encodeDeviceList(list: DeviceList): Uint8Array {
   const devices = [...list.devices].sort((a, b) => compareBytes(uuidToBytes(a.id), uuidToBytes(b.id)));
-  if (devices.length > SYNC_V2_LIMITS.maxDevices) throw new Error("Too many devices");
+  checkList({ ...list, devices }, true);
+  return encodeSorted(list, devices);
+}
+
+function checkList(list: DeviceList, checkKeys: boolean): void {
+  if (list.devices.length > SYNC_V2_LIMITS.maxDevices) throw new Error("Too many devices");
   if (list.listVersion < 1 || list.keyVersion < 1) throw new Error("Versions start at 1");
-  for (let i = 0; i < devices.length; i++) {
-    checkEntry(devices[i]);
-    if (i > 0 && devices[i - 1].id === devices[i].id) throw new Error("Duplicate device id");
-  }
+  list.devices.forEach((d, i) => {
+    checkEntry(d, checkKeys);
+    if (i > 0 && list.devices[i - 1].id === d.id) throw new Error("Duplicate device id");
+  });
+}
+
+function encodeSorted(list: DeviceList, devices: DeviceEntry[]): Uint8Array {
   return enc(
     "pernce-devices-v1",
     list.listVersion,
@@ -96,8 +104,11 @@ export function encodeDeviceList(list: DeviceList): Uint8Array {
   );
 }
 
-/** Strict: the bytes must be exactly what encodeDeviceList makes. */
-export function parseDeviceList(bytes: Uint8Array): DeviceList {
+/** Strict: the bytes must be exactly what encodeDeviceList makes.
+ * `checkKeys: false` skips the curve checks on the signing keys, for a
+ * list the caller accepted (and checked) before, such as the one the
+ * server stored; everything else is still checked. */
+export function parseDeviceList(bytes: Uint8Array, options: { checkKeys?: boolean } = {}): DeviceList {
   const r = new EncReader(bytes, "pernce-devices-v1");
   const listVersion = r.u64();
   const keyVersion = r.u64();
@@ -117,7 +128,11 @@ export function parseDeviceList(bytes: Uint8Array): DeviceList {
   }
   r.end();
   const list = { listVersion, keyVersion, issuedAt, devices };
-  if (!bytesEqual(encodeDeviceList(list), bytes)) throw new Error("Device list isn't in canonical form");
+  checkList(list, options.checkKeys ?? true);
+  for (let i = 1; i < devices.length; i++) {
+    if (compareBytes(uuidToBytes(devices[i - 1].id), uuidToBytes(devices[i].id)) >= 0) throw new Error("Device list isn't in canonical form");
+  }
+  if (!bytesEqual(encodeSorted(list, devices), bytes)) throw new Error("Device list isn't in canonical form");
   return list;
 }
 

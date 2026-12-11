@@ -1,20 +1,37 @@
 /**
- * The sync server checks (src/sync, the daily rate run): the real service
- * functions with a test SyncContext, against whatever database the runner
+ * The sync v2 server checks (docs/sync-v2-plan.md, section 5): the whole app
+ * over HTTP with a test SyncContext, against whatever database the runner
  * passes in with the real migrations applied: an in-memory libSQL
  * (scripts/verify-sync.ts, `pnpm run db:verify`) or a local Cloudflare D1
  * (scripts/verify-d1.ts, `pnpm run db:verify:d1`), a mailer that keeps the
- * emails, and a clock the checks move. Run each in its own process: the
+ * emails, and a clock the checks move. Every list rule is tried with a
+ * forbidden change, on both databases. Run each in its own process: the
  * in-memory rate limiters are module state.
  */
 import { eq } from "drizzle-orm";
-import { randomBytes, randomUUID } from "node:crypto";
-import { DEFAULT_KDF_PARAMS, SYNC_LIMITS, type SyncKdf, type SyncRecord } from "@pernce/core/sync";
+import { randomUUID } from "node:crypto";
+import { chainStart, parseDeviceList, type DeviceEntry, type DeviceList } from "@pernce/core/syncKeys";
+import { fromBase64, toBase64 } from "@pernce/core/bytes";
 import { formatHlc } from "@pernce/core/hlc";
 import * as schema from "../src/db/schema";
 import type { DbClient } from "../src/db/batch";
 import type { SyncContext } from "../src/sync/context";
 import type { EmailMessage } from "../src/sync/email";
+import {
+  authBody,
+  b64,
+  deleteBody,
+  envelope,
+  headBody,
+  linkRequestOf,
+  newDevice,
+  newLinkId,
+  newSigner,
+  signedList,
+  transition,
+  type Signer,
+  type TestDevice,
+} from "./sync-client";
 
 let passed = 0;
 let failed = 0;
@@ -29,36 +46,14 @@ function check(label: string, condition: boolean, detail?: string) {
   }
 }
 
-/** The error code a call fails with, or "ok". */
-async function outcome(fn: () => Promise<unknown>): Promise<string> {
-  try {
-    await fn();
-    return "ok";
-  } catch (err) {
-    return (err as { code?: string }).code ?? String(err);
-  }
-}
-
-const b64 = (bytes: number) => randomBytes(bytes).toString("base64");
-const kdf = (): SyncKdf => ({ ...DEFAULT_KDF_PARAMS, salt: b64(16) });
-const NODE = "3f2a9c1e0b7d4e21";
-const hlc = (wall: number, counter = 0, node = NODE) => formatHlc({ wall, counter, node });
-const T0 = 1_790_000_000_000;
-
-function record(id: string, at: string, overrides: Partial<SyncRecord> = {}): SyncRecord {
-  return { id, collection: "transaction", hlc: at, deleted: false, keyVersion: 1, ciphertext: b64(120), ...overrides };
-}
-
 const SESSION_SECRET = "verify-sync-secret";
+const AUDIENCE = "https://sync.test";
+const T0 = 1_790_000_000_000;
+const DAY = 24 * 3_600_000;
 
 /** Runs every check on `db` and returns how many failed. */
 export async function runSyncChecks(db: DbClient): Promise<number> {
-  const accounts = await import("../src/sync/accounts");
-  const records = await import("../src/sync/records");
-  const tokens = await import("../src/sync/tokens");
-  const { verifyAccessToken } = tokens;
-  const { pushSchema, signupSchema } = await import("../src/sync/schemas");
-
+  const { createApp } = await import("../src/create-app");
   const outbox: { to: string; message: EmailMessage }[] = [];
   let now = T0;
   const ctx: SyncContext = {
@@ -67,399 +62,316 @@ export async function runSyncChecks(db: DbClient): Promise<number> {
       outbox.push({ to, message });
     },
     now: () => now,
-    config: { maxUsers: 5, quotaBytes: 4000, sessionSecret: SESSION_SECRET },
-  };
-  const lastCode = (to: string) => {
-    const mail = outbox.filter((m) => m.to === to).at(-1);
-    return /\b(\d{6})\b/.exec(mail?.message.text ?? "")?.[1] ?? "";
+    config: { maxUsers: 5, quotaBytes: 4_000_000, sessionSecret: SESSION_SECRET, publicOrigin: AUDIENCE },
   };
   let ipCounter = 0;
-  const ip = () => `10.0.0.${++ipCounter}`;
+  const app = createApp({ createContext: () => ctx });
 
-  console.log("\nTest 1: sign-up sends a code; the account can't sign in until it's verified");
-  const alice = { email: "alice@example.com", authKey: b64(32), kdf: kdf(), wrappedKeyPassword: b64(72), wrappedKeyRecovery: b64(72) };
-  await accounts.signup(alice, ip(), ctx);
-  const code1 = lastCode(alice.email);
-  check("A 6-digit code was emailed", code1.length === 6);
-  check(
-    "Signing in before verifying is refused with email_not_verified",
-    (await outcome(() => accounts.login({ email: alice.email, authKey: alice.authKey }, ctx))) === "email_not_verified",
-  );
-  check("...and that didn't send a second code within a minute", lastCode(alice.email) === code1 && outbox.length === 1);
-
-  console.log("\nTest 2: wrong codes count against the code, and five wrong guesses kill it");
-  const wrong = code1 === "000000" ? "111111" : "000000";
-  check(
-    "A wrong code is rejected",
-    (await outcome(() => accounts.verifyEmail({ email: alice.email, code: wrong }, ctx))) === "invalid_code",
-  );
-  for (let i = 0; i < 4; i++) await outcome(() => accounts.verifyEmail({ email: alice.email, code: wrong }, ctx));
-  check(
-    "After 5 wrong guesses even the right code fails",
-    (await outcome(() => accounts.verifyEmail({ email: alice.email, code: code1 }, ctx))) === "invalid_code",
-  );
-  now += 61_000;
-  await accounts.signup(alice, ip(), ctx);
-  const code2 = lastCode(alice.email);
-  check("Signing up again a minute later sends a new code", outbox.length === 2 && code2.length === 6);
-  now += 16 * 60_000;
-  check(
-    "A code is dead after 15 minutes",
-    (await outcome(() => accounts.verifyEmail({ email: alice.email, code: code2 }, ctx))) === "invalid_code",
-  );
-  now += 60_000;
-  await accounts.signup(alice, ip(), ctx);
-  const aliceSession = await accounts.verifyEmail({ email: alice.email, code: lastCode(alice.email), deviceName: "Pixel" }, ctx);
-  check("The right code signs the device in", aliceSession.user.email === alice.email && !!aliceSession.refreshToken);
-  check("The access token names the user", (await verifyAccessToken(SESSION_SECRET, aliceSession.accessToken)) === aliceSession.user.id);
-  check(
-    "The wrapped keys and KDF come back as uploaded",
-    aliceSession.keys.wrappedKeyPassword === alice.wrappedKeyPassword &&
-      aliceSession.keys.wrappedKeyRecovery === alice.wrappedKeyRecovery &&
-      aliceSession.keys.kdf.salt === alice.kdf.salt &&
-      aliceSession.keys.keyVersion === 1,
-  );
-  check(
-    "A used code can't be used again",
-    (await outcome(() => accounts.verifyEmail({ email: alice.email, code: lastCode(alice.email) }, ctx))) === "invalid_code",
-  );
-  const aliceId = aliceSession.user.id;
-
-  console.log("\nTest 3: prelogin and sign-up don't reveal whether an email has an account");
-  const realKdf = await accounts.prelogin(alice.email, ctx);
-  const fake1 = await accounts.prelogin("nobody@example.com", ctx);
-  const fake2 = await accounts.prelogin("nobody@example.com", ctx);
-  check("A real account gets its own salt", realKdf.salt === alice.kdf.salt);
-  check(
-    "An unknown email gets the default parameters with a stable salt",
-    fake1.salt === fake2.salt && fake1.opsLimit === DEFAULT_KDF_PARAMS.opsLimit && Buffer.from(fake1.salt, "base64").length === 16,
-  );
-  const mailsBefore = outbox.length;
-  const hijack = { ...alice, authKey: b64(32), wrappedKeyPassword: b64(72) };
-  check("Signing up with a verified email 'succeeds'", (await outcome(() => accounts.signup(hijack, ip(), ctx))) === "ok");
-  check(
-    "...but only emails the owner a notice, and changes nothing",
-    outbox.length === mailsBefore + 1 &&
-      outbox.at(-1)!.message.subject.includes("already have") &&
-      (await accounts.getKeys(aliceId, ctx)).wrappedKeyPassword === alice.wrappedKeyPassword,
-  );
-
-  console.log("\nTest 4: sign-in");
-  check(
-    "A wrong auth key is rejected",
-    (await outcome(() => accounts.login({ email: alice.email, authKey: b64(32) }, ctx))) === "invalid_credentials",
-  );
-  check(
-    "An unknown email gets the same answer",
-    (await outcome(() => accounts.login({ email: "nobody@example.com", authKey: b64(32) }, ctx))) === "invalid_credentials",
-  );
-  const aliceLaptop = await accounts.login({ email: alice.email, authKey: alice.authKey, deviceName: "iPhone" }, ctx);
-  check("The right auth key signs in", aliceLaptop.user.id === aliceId);
-
-  console.log("\nTest 5: refresh tokens rotate, a lost reply can be retried, and a replayed one ends the session");
-  /** What the auth middleware does for every signed-in request. */
-  const use = async (accessToken: string) => {
-    const claims = await tokens.verifyAccessTokenClaims(SESSION_SECRET, accessToken);
-    if (claims?.session) await accounts.markTokenUsed(claims.session, ctx);
-  };
-  const hasSession = async (refreshToken: string) =>
-    (
-      await db
-        .select({ id: schema.syncSessions.id })
-        .from(schema.syncSessions)
-        .where(eq(schema.syncSessions.tokenHash, tokens.hashRefreshToken(refreshToken)))
-    ).length === 1;
-  const r1 = await accounts.refresh(aliceLaptop.refreshToken, ctx);
-  check("Refreshing returns a new refresh token", r1.refreshToken !== aliceLaptop.refreshToken && !!r1.accessToken);
-  const lost = await accounts.refresh(r1.refreshToken, ctx);
-  const r2 = await accounts.refresh(r1.refreshToken, ctx);
-  check("A reply that never arrived can be retried with the old token", r2.refreshToken !== lost.refreshToken);
-  await use(r2.accessToken);
-  // Presenting `lost` would end this session by itself (checked below on
-  // other sessions), and the replay checks would then prove nothing.
-  check("...and the session is alive before the replay", await hasSession(r2.refreshToken));
-  check(
-    "Once its successor has been used, replaying the old token is refused",
-    (await outcome(() => accounts.refresh(r1.refreshToken, ctx))) === "unauthorized",
-  );
-  check(
-    "...and the replay also killed the current token",
-    (await outcome(() => accounts.refresh(r2.refreshToken, ctx))) === "unauthorized",
-  );
-  check("Other devices' sessions are untouched", (await outcome(() => accounts.refresh(aliceSession.refreshToken, ctx))) === "ok");
-  // The device got its new token but was killed before using it, and
-  // someone else retries from an older copy and keeps refreshing.
-  const tablet = await accounts.login({ email: alice.email, authKey: alice.authKey }, ctx);
-  const kept = await accounts.refresh(tablet.refreshToken, ctx);
-  const taken = await accounts.refresh(tablet.refreshToken, ctx);
-  await use(taken.accessToken);
-  const takenLater = await accounts.refresh(taken.refreshToken, ctx);
-  await use(takenLater.accessToken);
-  check(
-    "The token a retry swapped out ends the session when its device presents it",
-    (await outcome(() => accounts.refresh(kept.refreshToken, ctx))) === "unauthorized" &&
-      (await outcome(() => accounts.refresh(takenLater.refreshToken, ctx))) === "unauthorized",
-  );
-  // However often the old copy is retried, and wherever the session has got
-  // to since, every token swapped out on the way still ends it.
-  for (const presented of [0, 1, 2]) {
-    const device = await accounts.login({ email: alice.email, authKey: alice.authKey }, ctx);
-    const swapped: string[] = [];
-    let current = await accounts.refresh(device.refreshToken, ctx);
-    for (let i = 0; i < 2; i++) {
-      swapped.push(current.refreshToken);
-      current = await accounts.refresh(device.refreshToken, ctx);
-    }
-    await use(current.accessToken);
-    // A later retry, from a newer token, must not push the first ones out.
-    const from = current.refreshToken;
-    swapped.push((await accounts.refresh(from, ctx)).refreshToken);
-    current = await accounts.refresh(from, ctx);
-    await use(current.accessToken);
-    check(`Repeated retries: the session is alive before swapped-out token ${presented + 1} is presented`, await hasSession(current.refreshToken));
-    check(
-      "...and presenting it ends the session",
-      (await outcome(() => accounts.refresh(swapped[presented], ctx))) === "unauthorized" && !(await hasSession(current.refreshToken)),
+  type Res = { status: number; body: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  async function call(method: string, path: string, body?: unknown, token?: string): Promise<Res> {
+    const res = await app.request(
+      `/api/sync${path}`,
+      {
+        method,
+        headers: { "content-type": "application/json", "x-real-ip": `10.0.${Math.floor(++ipCounter / 250)}.${ipCounter % 250}`, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      },
+      { SESSION_SECRET },
     );
+    const text = await res.text();
+    return { status: res.status, body: text ? JSON.parse(text) : {} };
   }
-  check("Ended sessions leave no superseded tokens behind", (await db.select().from(schema.syncSupersededTokens)).length === 0);
-  // Two refreshes with the same token at once (tabs without a lock): the
-  // database decides the order; either the second is refused as a lost
-  // race or swapped as a retry, but the session survives on a winner.
-  const desk = await accounts.login({ email: alice.email, authKey: alice.authKey }, ctx);
-  const raced = await Promise.allSettled([accounts.refresh(desk.refreshToken, ctx), accounts.refresh(desk.refreshToken, ctx)]);
-  const won = raced.flatMap((r) => (r.status === "fulfilled" ? [tokens.hashRefreshToken(r.value.refreshToken)] : []));
-  const [deskRow] = await db
-    .select()
-    .from(schema.syncSessions)
-    .where(eq(schema.syncSessions.previousTokenHash, tokens.hashRefreshToken(desk.refreshToken)));
-  check(
-    "Concurrent refreshes with one token leave the session alive on a winner's token",
-    won.length >= 1 && !!deskRow && won.includes(deskRow.tokenHash),
-  );
-  const phone = await accounts.login({ email: alice.email, authKey: alice.authKey }, ctx);
-  await accounts.logout(phone.refreshToken, ctx);
-  check("Signing out ends that session", (await outcome(() => accounts.refresh(phone.refreshToken, ctx))) === "unauthorized");
-  const expiring = await accounts.login({ email: alice.email, authKey: alice.authKey }, ctx);
-  now += 61 * 24 * 60 * 60_000;
-  check("A session unused for 60 days expires", (await outcome(() => accounts.refresh(expiring.refreshToken, ctx))) === "unauthorized");
-
-  console.log("\nTest 6: push and pull");
-  const [a, b, c] = [randomUUID(), randomUUID(), randomUUID()];
-  const p1 = await records.push(aliceId, [record(a, hlc(T0)), record(b, hlc(T0 + 1)), record(c, hlc(T0 + 2))], ctx);
-  check("New records are accepted", p1.accepted.length === 3 && p1.stale.length === 0);
-  const all = await records.pull(aliceId, 0, 100, ctx);
-  check(
-    "Pull returns them in server order with increasing seqs",
-    all.records.length === 3 && all.records.every((r, i) => i === 0 || r.serverSeq > all.records[i - 1].serverSeq),
-  );
-  check("The cursor is the last seq and nothing more is waiting", all.cursor === all.records[2].serverSeq && !all.hasMore);
-  const nothing = await records.pull(aliceId, all.cursor, 100, ctx);
-  check("Pulling from the cursor returns nothing new", nothing.records.length === 0 && nothing.cursor === all.cursor);
-
-  console.log("\nTest 7: last writer wins by HLC");
-  const older = await records.push(aliceId, [record(a, hlc(T0 - 5_000))], ctx);
-  check("An older write is reported stale and not stored", older.stale.includes(a) && older.accepted.length === 0);
-  const sameHlc = await records.push(aliceId, [record(a, hlc(T0))], ctx);
-  check("A write with the same HLC is stale too", sameHlc.stale.includes(a));
-  const newerCipher = b64(120);
-  const newer = await records.push(aliceId, [record(a, hlc(T0 + 10_000), { ciphertext: newerCipher })], ctx);
-  const afterNewer = await records.pull(aliceId, all.cursor, 100, ctx);
-  check("A later write replaces the row", newer.accepted.includes(a) && afterNewer.records[0]?.ciphertext === newerCipher);
-  check("...and comes back on the next pull with a new seq", afterNewer.records.length === 1 && afterNewer.cursor > all.cursor);
-  const batch = await records.push(
-    aliceId,
-    [record(b, hlc(T0 + 30_000), { ciphertext: "A".repeat(80) }), record(b, hlc(T0 + 20_000)), record(b, hlc(T0 + 25_000))],
-    ctx,
-  );
-  const [rowB] = await db.select().from(schema.syncRecords).where(eq(schema.syncRecords.id, b));
-  check("Within one push, the latest write to a row wins", batch.accepted.length === 1 && rowB.hlc === hlc(T0 + 30_000));
-  check(
-    "A later counter beats an earlier one in the same millisecond",
-    (await records.push(aliceId, [record(b, hlc(T0 + 30_000, 1))], ctx)).accepted.length === 1,
-  );
-
-  console.log("\nTest 8: tombstones and the storage quota");
-  const [userBefore] = await db.select().from(schema.syncUsers).where(eq(schema.syncUsers.id, aliceId));
-  const tomb = await records.push(aliceId, [record(c, hlc(T0 + 40_000), { deleted: true, ciphertext: null })], ctx);
-  const [userAfter] = await db.select().from(schema.syncUsers).where(eq(schema.syncUsers.id, aliceId));
-  const pulledTomb = (await records.pull(aliceId, 0, 100, ctx)).records.find((r) => r.id === c);
-  check("A tombstone is accepted and pulled as deleted", tomb.accepted.includes(c) && pulledTomb?.deleted === true && pulledTomb.ciphertext === null);
-  check("...and frees its storage", userAfter.storageBytes === userBefore.storageBytes - 160, `${userBefore.storageBytes} -> ${userAfter.storageBytes}`);
-  const big = Array.from({ length: 30 }, (_, i) => record(randomUUID(), hlc(T0 + 50_000 + i)));
-  check("A push that would exceed the quota is refused", (await outcome(() => records.push(aliceId, big, ctx))) === "quota_exceeded");
-  const [userQuota] = await db.select().from(schema.syncUsers).where(eq(schema.syncUsers.id, aliceId));
-  check("...and stores nothing", userQuota.storageBytes === userAfter.storageBytes && userQuota.seq === userAfter.seq);
-  const storedSize = (await db.select().from(schema.syncRecords).where(eq(schema.syncRecords.userId, aliceId))).reduce(
-    (n, r) => n + r.size,
-    0,
-  );
-  check("storage_bytes matches the stored ciphertext", storedSize === userQuota.storageBytes, `${storedSize} vs ${userQuota.storageBytes}`);
-
-  console.log("\nTest 9: pages");
-  for (let i = 0; i < 3; i++) await records.push(aliceId, [record(randomUUID(), hlc(T0 + 60_000 + i), { ciphertext: b64(60) })], ctx);
-  const page1 = await records.pull(aliceId, 0, 2, ctx);
-  const page2 = await records.pull(aliceId, page1.cursor, 2, ctx);
-  check("A limited pull says there's more", page1.records.length === 2 && page1.hasMore);
-  check("The next page carries on from the cursor", page2.records[0].serverSeq > page1.cursor);
-  let cursor = 0;
-  let seen = 0;
-  for (let more = true; more; ) {
-    const page = await records.pull(aliceId, cursor, 2, ctx);
-    seen += page.records.length;
-    cursor = page.cursor;
-    more = page.hasMore;
+  const err = (r: Res) => (r.status < 300 ? "ok" : String(r.body.error));
+  const lastCode = (to: string) => /\b(\d{6})\b/.exec(outbox.filter((m) => m.to === to).at(-1)?.message.text ?? "")?.[1] ?? "";
+  const list = (listVersion: number, keyVersion: number, devices: DeviceEntry[]): DeviceList => ({ listVersion, keyVersion, issuedAt: now, devices });
+  const hlc = (wall: number) => formatHlc({ wall, counter: 0, node: "n" });
+  async function tokenFor(d: TestDevice): Promise<string> {
+    const r = await call("POST", "/token", authBody(d, AUDIENCE, now));
+    if (r.status !== 200) throw new Error(`token for ${d.entry.name}: ${JSON.stringify(r.body)}`);
+    return r.body.accessToken;
   }
-  const stored = await db.select().from(schema.syncRecords).where(eq(schema.syncRecords.userId, aliceId));
-  check("Paging to the end returns every stored record exactly once", seen === stored.length, `${seen} vs ${stored.length}`);
 
-  console.log("\nTest 10: users are isolated");
-  const bob = { email: "bob@example.com", authKey: b64(32), kdf: kdf(), wrappedKeyPassword: b64(72), wrappedKeyRecovery: b64(72) };
-  await accounts.signup(bob, ip(), ctx);
-  const bobSession = await accounts.verifyEmail({ email: bob.email, code: lastCode(bob.email) }, ctx);
-  const bobId = bobSession.user.id;
-  const bobPush = await records.push(bobId, [record(a, hlc(T0 - 99_000))], ctx);
-  check("Bob can use the same record id as Alice (ids are per user)", bobPush.accepted.includes(a));
-  const alicesA = (await records.pull(aliceId, 0, 100, ctx)).records.find((r) => r.id === a);
-  check("...without touching Alice's row", alicesA?.ciphertext === newerCipher);
-  const bobAll = await records.pull(bobId, 0, 100, ctx);
-  check("Bob pulls only his own record, from seq 1", bobAll.records.length === 1 && bobAll.records[0].serverSeq === 1);
+  // ---------------------------------------------------------------------
+  console.log("\nTest 1: creating an account: email code, then the first device's signed list");
+  const email = "alice@example.com";
+  let account: Signer = newSigner();
+  const A = newDevice("iPhone", "ios", now);
+  check("Sign-up answers 202", (await call("POST", "/signup", { email })).status === 202);
+  const code = lastCode(email);
+  check("A code was emailed", code.length === 6);
+  const verifyBody = (dev: TestDevice, acct: Signer, c: string, l = list(1, 1, [dev.entry])) => ({
+    email,
+    code: c,
+    accountPublicKey: toBase64(acct.pub),
+    ...signedList(acct, l),
+    wrappedRecovery: b64(300),
+    envelope: envelope(),
+  });
+  check("A wrong code is invalid_code", err(await call("POST", "/verify", verifyBody(A, account, code === "000000" ? "111111" : "000000"))) === "invalid_code");
+  check("A first list at version 2 is refused", err(await call("POST", "/verify", verifyBody(A, account, code, list(2, 1, [A.entry])))) === "invalid_list");
+  const forged = { ...verifyBody(A, account, code), accountPublicKey: toBase64(newSigner().pub) };
+  check("A list not signed by the account key is refused", err(await call("POST", "/verify", forged)) === "invalid_signature");
+  const smallOrder = { ...verifyBody(A, account, code), accountPublicKey: toBase64(new Uint8Array(32)) };
+  check("A small-order account key is refused", err(await call("POST", "/verify", smallOrder)) === "bad_request");
+  const created = await call("POST", "/verify", verifyBody(A, account, code));
+  check("The right code creates the account", created.status === 200 && typeof created.body.accountId === "string" && created.body.cursor === 0, JSON.stringify(created.body));
+  const accountId: string = created.body.accountId;
+  await call("POST", "/signup", { email });
+  check("Signing up again sends the 'already have an account' email, no code", /already has one/.test(outbox.at(-1)?.message.text ?? ""));
+  check("Verify never replaces an existing account", err(await call("POST", "/verify", verifyBody(newDevice("x"), newSigner(), "123456"))) === "invalid_code");
 
-  console.log("\nTest 11: concurrent pushes get distinct, gap-free seqs");
-  const [{ seq: seqBefore }] = await db.select().from(schema.syncUsers).where(eq(schema.syncUsers.id, bobId));
-  await Promise.all(
-    Array.from({ length: 5 }, (_, i) => records.push(bobId, [record(randomUUID(), hlc(T0 + i)), record(randomUUID(), hlc(T0 + i))], ctx)),
-  );
-  const bobSeqs = (await records.pull(bobId, seqBefore, 100, ctx)).records.map((r) => r.serverSeq);
-  check(
-    "10 records, seqs consecutive",
-    bobSeqs.length === 10 && bobSeqs.every((s, i) => s === seqBefore + 1 + i),
-    bobSeqs.join(","),
-  );
+  // ---------------------------------------------------------------------
+  console.log("\nTest 2: device auth: signature, ±2 minutes, no replays");
+  const tokA = await call("POST", "/token", authBody(A, AUDIENCE, now));
+  check("A signed timestamp gets a token and the account state", tokA.status === 200 && tokA.body.keyVersion === 1 && tokA.body.listVersion === 1 && tokA.body.needsRotation === false);
+  let accessA: string = tokA.body.accessToken;
+  const once = authBody(A, AUDIENCE, now);
+  await call("POST", "/token", once);
+  check("The same signed timestamp again is auth_replay", err(await call("POST", "/token", once)) === "auth_replay");
+  const skewed = await call("POST", "/token", authBody(A, AUDIENCE, now + 3 * 60_000));
+  check("A clock 3 minutes off is clock_skew, with the server's time", err(skewed) === "clock_skew" && skewed.body.serverTime === now);
+  A.lastTs = now;
+  const otherAudience = { ...authBody(A, "https://evil.example", now) };
+  check("A signature for another server is refused", err(await call("POST", "/token", otherAudience)) === "invalid_signature");
+  check("An unknown device is device_removed", err(await call("POST", "/token", authBody(newDevice("ghost"), AUDIENCE, now))) === "device_removed");
+  check("Without a token, the keys are 401", (await call("GET", "/keys")).status === 401);
 
-  console.log("\nTest 12: keys and key versions");
-  check(
-    "A record encrypted under another key version is refused",
-    (await outcome(() => records.push(aliceId, [record(randomUUID(), hlc(T0 + 70_000), { keyVersion: 2 })], ctx))) === "key_changed",
-  );
-  check(
-    "Skipping a key version is refused",
-    (await outcome(() => accounts.putKeys(aliceId, { keyVersion: 3, wrappedKeyPassword: b64(72), wrappedKeyRecovery: b64(72) }, ctx))) ===
-      "key_changed",
-  );
-  const rotated = await accounts.putKeys(aliceId, { keyVersion: 2, wrappedKeyPassword: b64(72), wrappedKeyRecovery: b64(72) }, ctx);
-  check("Moving to the next key version works", rotated.keyVersion === 2);
-  check(
-    "Old-version records are now refused",
-    (await outcome(() => records.push(aliceId, [record(randomUUID(), hlc(T0 + 70_000))], ctx))) === "key_changed",
-  );
-  const reencrypted = await records.push(aliceId, [record(a, hlc(T0 + 10_000), { keyVersion: 2 })], ctx);
-  check("Re-encrypting a row under the new key at the same HLC replaces it", reencrypted.accepted.includes(a));
-  check("The pull reports the current key version", (await records.pull(aliceId, 0, 1, ctx)).keyVersion === 2);
+  // ---------------------------------------------------------------------
+  console.log("\nTest 3: batches: seq order, the current key only, pulls write nothing");
+  check("A batch under another key version is key_changed", err(await call("POST", "/batches", { keyVersion: 2, ciphertext: b64(200) }, accessA)) === "key_changed");
+  const p1 = await call("POST", "/batches", { keyVersion: 1, ciphertext: b64(200) }, accessA);
+  const p2 = await call("POST", "/batches", { keyVersion: 1, ciphertext: b64(300) }, accessA);
+  check("Batches get seq 1 and 2", p1.body.seq === 1 && p2.body.seq === 2);
+  const pulled = await call("GET", "/batches?since=0", undefined, accessA);
+  check("A pull returns both, in order, with the sender", pulled.body.batches.length === 2 && pulled.body.batches[1].seq === 2 && pulled.body.batches[0].deviceId === A.id && pulled.body.cursor === 2 && pulled.body.seq === 2);
+  check("A pull from the cursor returns nothing new", (await call("GET", "/batches?since=2", undefined, accessA)).body.batches.length === 0);
+  check("A batch over 64 KiB is refused", (await call("POST", "/batches", { keyVersion: 1, ciphertext: b64(64 * 1024 + 3) }, accessA)).status === 400);
+  const [acc1] = await db.select().from(schema.syncAccounts).where(eq(schema.syncAccounts.id, accountId));
+  check("Storage counts the kept batches", acc1.storageBytes === 500);
 
-  console.log("\nTest 13: password reset");
-  const deviceBeforeReset = await accounts.login({ email: alice.email, authKey: alice.authKey }, ctx);
-  await accounts.requestPasswordReset(alice.email, ctx);
-  const resetCode = lastCode(alice.email);
-  check("A reset code was emailed", outbox.at(-1)!.message.subject.includes("reset") && resetCode.length === 6);
-  const mailsBeforeUnknown = outbox.length;
-  await accounts.requestPasswordReset("nobody@example.com", ctx);
-  check("Resetting an unknown email sends nothing (and doesn't say so)", outbox.length === mailsBeforeUnknown);
+  // ---------------------------------------------------------------------
+  console.log("\nTest 4: linking, mode 1 (the new device shows the code)");
+  const B = newDevice("Chrome on Mac", "web", now);
+  const linkB = newLinkId();
+  const reqB = await call("POST", "/link", { linkId: linkB, req: linkRequestOf(B), mac: b64(32) });
+  check("The new device's request gets a poll token", reqB.status === 200 && typeof reqB.body.pollToken === "string");
+  check("The same link id again is link_taken", err(await call("POST", "/link", { linkId: linkB, req: linkRequestOf(B), mac: b64(32) })) === "link_taken");
+  const status = await call("GET", `/link/${linkB}`, undefined, accessA);
+  check("The approver reads the request", status.body.status === "requested" && status.body.req.deviceId === B.id);
+  check("Polling before approval says pending", (await call("POST", `/link/${linkB}/poll`, { pollToken: reqB.body.pollToken })).body.status === "pending");
+  check("Polling with a wrong token is not_found", err(await call("POST", `/link/${linkB}/poll`, { pollToken: "nope" })) === "not_found");
+  const impostor = newDevice("Chrome on Mac", "web", now);
+  const swapped = { ...impostor.entry, id: B.id };
   check(
-    "A verify code can't be used as a reset code",
-    (await outcome(() =>
-      accounts.confirmPasswordReset(
-        { email: bob.email, code: lastCode(bob.email), authKey: b64(32), kdf: kdf(), wrappedKeyPassword: null },
-        ctx,
-      ),
-    )) === "invalid_code",
-  );
-  const newAuthKey = b64(32);
-  const newKdf = kdf();
-  const afterReset = await accounts.confirmPasswordReset(
-    { email: alice.email, code: resetCode, authKey: newAuthKey, kdf: newKdf, wrappedKeyPassword: null },
-    ctx,
+    "Approving a list whose added entry differs from the request is refused",
+    err(await call("POST", `/link/${linkB}/approve`, { ...signedList(account, list(2, 1, [A.entry, swapped])), envelope: envelope(), tag: b64(32) }, accessA)) === "invalid_list",
   );
   check(
-    "Reset signs in, clears the password-wrapped key, keeps the recovery one",
-    afterReset.keys.wrappedKeyPassword === null && afterReset.keys.wrappedKeyRecovery === rotated.wrappedKeyRecovery,
+    "Approving with a list signed by another key is refused",
+    err(await call("POST", `/link/${linkB}/approve`, { ...signedList(newSigner(), list(2, 1, [A.entry, B.entry])), envelope: envelope(), tag: b64(32) }, accessA)) === "invalid_signature",
   );
-  check("Every earlier session is signed out", (await outcome(() => accounts.refresh(deviceBeforeReset.refreshToken, ctx))) === "unauthorized");
-  check("The old auth key no longer works", (await outcome(() => accounts.login({ email: alice.email, authKey: alice.authKey }, ctx))) === "invalid_credentials");
-  check("The new one does", (await outcome(() => accounts.login({ email: alice.email, authKey: newAuthKey }, ctx))) === "ok");
-  check("prelogin now returns the new salt", (await accounts.prelogin(alice.email, ctx)).salt === newKdf.salt);
-  const rewrapped = await accounts.putKeys(aliceId, { keyVersion: 2, wrappedKeyPassword: b64(72), wrappedKeyRecovery: rotated.wrappedKeyRecovery }, ctx);
-  check("A device holding the data key can re-wrap it afterwards", rewrapped.wrappedKeyPassword !== null && rewrapped.keyVersion === 2);
-  check("Records survive a reset", (await records.pull(aliceId, 0, 100, ctx)).records.length === stored.length);
+  check(
+    "Approving at a stale list version is devices_changed",
+    err(await call("POST", `/link/${linkB}/approve`, { ...signedList(account, list(3, 1, [A.entry, B.entry])), envelope: envelope(), tag: b64(32) }, accessA)) === "devices_changed",
+  );
+  const approve = await call("POST", `/link/${linkB}/approve`, { ...signedList(account, list(2, 1, [A.entry, B.entry])), envelope: envelope(), tag: b64(32) }, accessA);
+  check("The right approval goes through", approve.status === 200 && approve.body.listVersion === 2, JSON.stringify(approve.body));
+  check("A second approval is link_taken", err(await call("POST", `/link/${linkB}/approve`, { ...signedList(account, list(3, 1, [A.entry, B.entry])), envelope: envelope(), tag: b64(32) }, accessA)) === "link_taken");
+  const poll = await call("POST", `/link/${linkB}/poll`, { pollToken: reqB.body.pollToken });
+  check("The new device gets the approval and the account's email from the server", poll.body.status === "approved" && poll.body.accountEmail === email && poll.body.keyVersion === 1);
+  check("The owner was emailed about the new device", /Chrome on Mac/.test(outbox.at(-1)?.message.text ?? ""));
+  const accessB = await tokenFor(B);
+  const stateA = await call("GET", "/batches?since=2", undefined, accessA);
+  check("The new device's handoff request shows in the other devices' pulls", JSON.stringify(stateA.body.handoffRequests) === JSON.stringify([B.id]));
 
-  console.log("\nTest 14: wiping the cloud copy and deleting the account");
-  await records.wipeRecords(aliceId, ctx);
-  const [wiped] = await db.select().from(schema.syncUsers).where(eq(schema.syncUsers.id, aliceId));
-  check(
-    "Wiping deletes every record and zeroes storage, but keeps the seq counter",
-    (await records.pull(aliceId, 0, 100, ctx)).records.length === 0 && wiped.storageBytes === 0 && wiped.seq > 0,
-  );
-  check(
-    "Deleting the account needs the auth key",
-    (await outcome(() => accounts.deleteAccount(bobId, b64(32), ctx))) === "invalid_credentials",
-  );
-  await accounts.deleteAccount(bobId, bob.authKey, ctx);
-  const bobLeft = await db.select().from(schema.syncRecords).where(eq(schema.syncRecords.userId, bobId));
-  const bobSessions = await db.select().from(schema.syncSessions).where(eq(schema.syncSessions.userId, bobId));
-  check("Deleting the account removes its records and sessions", bobLeft.length === 0 && bobSessions.length === 0);
-  check("A still-valid access token for it no longer works", (await outcome(() => records.pull(bobId, 0, 10, ctx))) === "unauthorized");
+  // ---------------------------------------------------------------------
+  console.log("\nTest 5: handoffs in database chunks");
+  const handoffId = randomUUID();
+  const size = 512 * 1024 + 10;
+  const createBody = { handoffId, targetDeviceId: B.id, keyVersion: 1, sealedDesc: b64(200), size, chunks: 2 };
+  check("A wrong chunk count is refused", (await call("POST", "/handoffs", { ...createBody, chunks: 3 }, accessA)).status === 400);
+  check("A source claims the request", (await call("POST", "/handoffs", createBody, accessA)).status === 200);
+  check("A second claim while the first is live is handoff_taken", err(await call("POST", "/handoffs", { ...createBody, handoffId: randomUUID() }, accessA)) === "handoff_taken");
+  check("A device can't hand off to itself", err(await call("POST", "/handoffs", { ...createBody, handoffId: randomUUID(), targetDeviceId: B.id }, accessB)) === "bad_request");
+  check("The request no longer shows while it's claimed", (await call("GET", "/batches?since=2", undefined, accessA)).body.handoffRequests.length === 0);
+  check("A chunk of the wrong size is refused", (await call("PUT", `/handoffs/${handoffId}/chunks/1`, { data: b64(11) }, accessA)).status === 400);
+  check("Completing with chunks missing is refused", (await call("POST", `/handoffs/${handoffId}/complete`, undefined, accessA)).status === 400);
+  await call("PUT", `/handoffs/${handoffId}/chunks/0`, { data: b64(512 * 1024) }, accessA);
+  await call("PUT", `/handoffs/${handoffId}/chunks/1`, { data: b64(10) }, accessA);
+  check("Completing with every chunk works", (await call("POST", `/handoffs/${handoffId}/complete`, undefined, accessA)).status === 200);
+  check("The target sees the completed handoff", (await call("GET", "/handoffs", undefined, accessB)).body.handoffs[0]?.handoffId === handoffId);
+  check("Another device can't download it", (await call("GET", `/handoffs/${handoffId}/chunks/0`, undefined, accessA)).status === 404);
+  const chunk1 = await call("GET", `/handoffs/${handoffId}/chunks/1`, undefined, accessB);
+  check("The target downloads a chunk", Buffer.from(chunk1.body.data, "base64").length === 10);
+  check("The target deletes it once imported", (await call("DELETE", `/handoffs/${handoffId}`, undefined, accessB)).status === 200);
+  const [acc2] = await db.select().from(schema.syncAccounts).where(eq(schema.syncAccounts.id, accountId));
+  check("...which gives its storage back", acc2.storageBytes === 500, String(acc2.storageBytes));
+  check("...and the request is answered", (await call("GET", "/batches?since=2", undefined, accessA)).body.handoffRequests.length === 0);
 
-  console.log("\nTest 15: abuse limits and cleanup");
-  const signupAs = (email: string, from = ip()) =>
-    outcome(() => accounts.signup({ ...alice, email, kdf: kdf() }, from, ctx));
-  check("Sign-ups from one address are throttled", await (async () => {
-    const shared = ip();
-    for (let i = 0; i < 5; i++) await signupAs(`throttle${i}@example.com`, shared);
-    return (await signupAs("throttle5@example.com", shared)) === "rate_limited";
-  })());
-  // maxUsers is 5: alice + throttle0..3 filled it, so throttle4 was already refused
-  check("Sign-ups stop at the configured user cap", (await signupAs("late@example.com")) === "signups_closed");
-  check("...but an unverified sign-up can still be redone", (await signupAs("throttle0@example.com")) === "ok");
-  await accounts.login({ email: alice.email, authKey: newAuthKey }, ctx);
-  now += 61 * 24 * 60 * 60_000;
-  const pruned = await records.pruneSyncData(ctx);
-  const left = await db.select({ email: schema.syncUsers.email }).from(schema.syncUsers);
-  check(
-    "Pruning removes week-old unverified sign-ups and expired sessions/codes, and keeps verified users",
-    pruned.unverifiedUsers === 4 && pruned.sessions >= 1 && left.length === 1 && left[0].email === alice.email,
-    JSON.stringify(pruned),
-  );
-  const loginFailures: string[] = [];
-  for (let i = 0; i < 9; i++) loginFailures.push(await outcome(() => accounts.login({ email: alice.email, authKey: b64(32) }, ctx)));
-  check("The 9th wrong sign-in in a row is throttled", loginFailures.at(-1) === "rate_limited" && loginFailures[7] === "invalid_credentials");
-  check("...even with the right auth key", (await outcome(() => accounts.login({ email: alice.email, authKey: newAuthKey }, ctx))) === "rate_limited");
-  const parallel = await Promise.all(
-    Array.from({ length: 12 }, () => outcome(() => accounts.login({ email: "carol@example.com", authKey: b64(32) }, ctx))),
-  );
-  check(
-    "Parallel guesses can't slip past the limit",
-    parallel.filter((o) => o === "invalid_credentials").length === 8,
-    parallel.join(","),
-  );
+  // ---------------------------------------------------------------------
+  console.log("\nTest 6: head reports");
+  const head1 = chainStart(1, account.pub);
+  check("A device posts its signed head", (await call("POST", "/devices/head", headBody(B, 1, head1), accessB)).status === 200);
+  check("A head signed by another device is refused", err(await call("POST", "/devices/head", headBody(A, 1, head1), accessB)) === "invalid_signature");
+  const keys1 = await call("GET", "/keys?from=0", undefined, accessA);
+  check("GET /keys returns the head, the list and this device's envelope", keys1.body.heads.length === 1 && keys1.body.heads[0].deviceId === B.id && keys1.body.envelope?.data && keys1.body.transitions.length === 0);
 
-  console.log("\nTest 16: request validation");
-  const goodRecord = record(randomUUID(), hlc(T0));
-  check("A well-formed push parses", pushSchema.safeParse({ records: [goodRecord] }).success);
-  check("A malformed HLC is rejected", !pushSchema.safeParse({ records: [{ ...goodRecord, hlc: "yesterday" }] }).success);
-  check("A live record without ciphertext is rejected", !pushSchema.safeParse({ records: [{ ...goodRecord, ciphertext: null }] }).success);
-  check("An unknown collection is rejected", !pushSchema.safeParse({ records: [{ ...goodRecord, collection: "users" }] }).success);
+  // ---------------------------------------------------------------------
+  console.log("\nTest 7: rotation: transition checks, the seq check, envelopes for every device");
+  const account2 = newSigner();
+  const rotateBody = (over: Record<string, unknown> = {}, opts: { signer?: Signer; devices?: DeviceEntry[]; listVersion?: number } = {}) => {
+    const lv = opts.listVersion ?? 3;
+    return {
+      fromVersion: 1,
+      pulledSeq: 2,
+      ...transition(opts.signer ?? account, { fromVersion: 1, newPub: account2.pub, listVersion: lv, cutoffHlc: hlc(now) }),
+      accountPublicKey: toBase64(account2.pub),
+      ...signedList(account2, list(lv, 2, opts.devices ?? [A.entry, B.entry])),
+      envelopes: [A, B].map((d) => ({ deviceId: d.id, ...envelope() })),
+      wrappedRecovery: b64(300),
+      newRecoveryKey: false,
+      ...over,
+    };
+  };
+  check("A stale pulledSeq is seq_changed", err(await call("POST", "/rotate", rotateBody({ pulledSeq: 1 }), accessA)) === "seq_changed");
+  check("A transition signed by a key other than the current one is refused", err(await call("POST", "/rotate", rotateBody({}, { signer: newSigner() }), accessA)) === "invalid_signature");
+  check("A rotation that adds a device is refused", err(await call("POST", "/rotate", rotateBody({}, { devices: [A.entry, B.entry, newDevice("x").entry] }), accessA)) === "invalid_list");
+  check("A missing envelope is refused", (await call("POST", "/rotate", rotateBody({ envelopes: [{ deviceId: A.id, ...envelope() }] }), accessA)).status === 400);
+  check("A transition whose new key isn't accountPublicKey is refused", (await call("POST", "/rotate", rotateBody({ accountPublicKey: toBase64(newSigner().pub) }), accessA)).status >= 400);
+  const futureCutoff = { ...rotateBody(), ...transition(account, { fromVersion: 1, newPub: account2.pub, listVersion: 3, cutoffHlc: hlc(now + 10 * 60_000) }) };
+  check("A cutoff in the future is refused", (await call("POST", "/rotate", futureCutoff, accessA)).status === 400);
+  const rot = await call("POST", "/rotate", rotateBody({ newRecoveryKey: true }), accessA);
+  check("A valid rotation moves to key version 2", rot.status === 200 && rot.body.keyVersion === 2, JSON.stringify(rot.body));
+  check("...and the owner hears about the new recovery key", /recovery key was changed/.test(outbox.at(-1)?.message.subject ?? ""));
+  check("Pushing under the old key is now key_changed", err(await call("POST", "/batches", { keyVersion: 1, ciphertext: b64(100) }, accessB)) === "key_changed");
+  check("A racing rotation from version 1 is key_changed", err(await call("POST", "/rotate", rotateBody(), accessB)) === "key_changed");
+  const keys2 = await call("GET", "/keys?from=1", undefined, accessB);
+  check("The other device fetches the transition and its new envelope", keys2.body.keyVersion === 2 && keys2.body.transitions.length === 1 && keys2.body.envelope?.data);
+  account = account2;
+  check("Pushing under the new key works", (await call("POST", "/batches", { keyVersion: 2, ciphertext: b64(100) }, accessB)).body.seq === 3);
+
+  // ---------------------------------------------------------------------
+  console.log("\nTest 8: linking, mode 2 (the approving device shows the code)");
+  const C = newDevice("Pixel", "android", now);
+  const D = newDevice("Pixel", "android", now);
+  const offer = newLinkId();
+  check("A linked device opens an offer", (await call("POST", "/link/offer", { linkId: offer }, accessB)).status === 200);
+  check("Before anyone joins, the offer is open", (await call("GET", `/link/${offer}`, undefined, accessB)).body.status === "open");
+  const joinC = await call("POST", `/link/${offer}/join`, { req: linkRequestOf(C), mac: b64(32) });
+  check("The new phone joins", joinC.status === 200 && joinC.body.pollToken);
+  check("A second join is link_taken", err(await call("POST", `/link/${offer}/join`, { req: linkRequestOf(D), mac: b64(32) })) === "link_taken");
+  check("The offering account sees who joined", (await call("GET", `/link/${offer}`, undefined, accessA)).body.req?.deviceId === C.id);
+  const approveC = await call("POST", `/link/${offer}/approve`, { ...signedList(account, list(4, 2, [A.entry, B.entry, C.entry])), envelope: envelope(), tag: b64(32) }, accessB);
+  check("The offering device approves", approveC.status === 200);
+  const accessC = await tokenFor(C);
+
+  // ---------------------------------------------------------------------
+  console.log("\nTest 9: removal and leave");
+  check("devices/remove can't remove the caller", err(await call("POST", "/devices/remove", signedList(account, list(5, 2, [B.entry, C.entry])), accessA)) === "invalid_list");
+  check("devices/remove can't add", err(await call("POST", "/devices/remove", signedList(account, list(5, 2, [A.entry, B.entry, C.entry, D.entry])), accessA)) === "invalid_list");
+  check("devices/remove at a stale version is devices_changed", err(await call("POST", "/devices/remove", signedList(account, list(9, 2, [A.entry, C.entry])), accessA)) === "devices_changed");
+  const renamed = { ...C.entry, name: "Renamed" };
+  check("Renaming a device is refused", err(await call("POST", "/devices/remove", signedList(account, list(5, 2, [A.entry, renamed])), accessA)) === "invalid_list");
+  const removeB = await call("POST", "/devices/remove", signedList(account, list(5, 2, [A.entry, C.entry])), accessA);
+  check("A removes B", removeB.status === 200);
+  check("B's very next request is device_removed", err(await call("POST", "/batches", { keyVersion: 2, ciphertext: b64(100) }, accessB)) === "device_removed");
+  check("B can't get a new token either", err(await call("POST", "/token", authBody(B, AUDIENCE, now))) === "device_removed");
+  check("The removal set needs_rotation", (await call("POST", "/token", authBody(A, AUDIENCE, now))).body.needsRotation === true);
+  check("leave can only remove the caller", err(await call("POST", "/devices/leave", signedList(account, list(6, 2, [C.entry])), accessC)) === "invalid_list");
+  check("C leaves", (await call("POST", "/devices/leave", signedList(account, list(6, 2, [A.entry])), accessC)).status === 200);
+  check("C is out at once", err(await call("GET", "/keys", undefined, accessC)) === "device_removed");
+  accessA = await tokenFor(A);
+
+  // ---------------------------------------------------------------------
+  console.log("\nTest 10: at most 8 devices");
+  const many = Array.from({ length: 8 }, (_, i) => newDevice(`Phone ${i}`, "ios", now));
+  const manyEntries = many.map((d) => d.entry);
+  const nine = newLinkId();
+  await call("POST", "/link", { linkId: nine, req: linkRequestOf(many[0]), mac: b64(32) });
   check(
-    "Ciphertext over the size limit is rejected",
-    !pushSchema.safeParse({ records: [{ ...goodRecord, ciphertext: "A".repeat(SYNC_LIMITS.recordCiphertext + 4) }] }).success,
+    "A list of 9 devices can't even be built",
+    (() => {
+      try {
+        signedList(account, list(7, 2, [A.entry, ...manyEntries]));
+        return false;
+      } catch {
+        return true;
+      }
+    })(),
   );
+  const forgedNine = toBase64(Buffer.concat([fromBase64(signedList(account, list(7, 2, [A.entry, ...manyEntries.slice(0, 7)])).listBytes), Buffer.alloc(1)]));
+  check("Hand-made list bytes that don't parse are refused", err(await call("POST", `/link/${nine}/approve`, { listBytes: forgedNine, listSig: b64(64), envelope: envelope(), tag: b64(32) }, accessA)) === "invalid_list");
+
+  // ---------------------------------------------------------------------
+  console.log("\nTest 11: recovery, logging out every other device");
+  check("Recover answers 202 and emails a code", (await call("POST", "/recover", { email })).status === 202 && /recovery code/.test(outbox.at(-1)?.message.subject ?? ""));
+  check("An unknown email also gets 202, with no mail", (await call("POST", "/recover", { email: "nobody@example.com" })).status === 202 && outbox.at(-1)?.to === email);
+  const conf = await call("POST", "/recover/confirm", { email, code: lastCode(email) });
+  check("The code gives the wrapped recovery bundle and a token", conf.status === 200 && conf.body.wrappedRecovery && conf.body.recoverToken && conf.body.keyVersion === 2);
+  const current = parseDeviceList(fromBase64(conf.body.listBytes));
+  const R = newDevice("New iPhone", "ios", now);
   check(
-    "More records than the push limit are rejected",
-    !pushSchema.safeParse({ records: Array.from({ length: SYNC_LIMITS.pushRecords + 1 }, () => goodRecord) }).success,
+    "Recovery can't keep some devices and drop others",
+    err(await call("POST", "/recover/finish", { recoverToken: conf.body.recoverToken, ...signedList(account, list(current.listVersion + 1, 2, [R.entry, A.entry, newDevice("y").entry])), envelope: envelope() })) === "invalid_list",
   );
-  check("An auth key that isn't 32 bytes is rejected", !signupSchema.safeParse({ ...alice, authKey: b64(31) }).success);
-  const parsedEmail = signupSchema.safeParse({ ...alice, email: "  Alice@Example.COM " });
+  const fin = await call("POST", "/recover/finish", { recoverToken: conf.body.recoverToken, ...signedList(account, list(current.listVersion + 1, 2, [R.entry])), envelope: envelope() });
+  check("Finishing with only itself logs everyone else out", fin.status === 200 && fin.body.accountId === accountId && typeof fin.body.cursor === "number", JSON.stringify(fin.body));
+  check("The token finishes one recovery only", err(await call("POST", "/recover/finish", { recoverToken: conf.body.recoverToken, ...signedList(account, list(current.listVersion + 2, 2, [R.entry])), envelope: envelope() })) === "unauthorized");
+  check("A is out", err(await call("GET", "/keys", undefined, accessA)) === "device_removed");
+  const accessR = await tokenFor(R);
+  check("The recovered device must rotate next", (await call("GET", "/keys", undefined, accessR)).body.needsRotation === true);
+
+  // ---------------------------------------------------------------------
+  console.log("\nTest 12: the 30-day relay window");
+  now += 31 * DAY;
+  const accessR2 = await tokenFor(R);
+  await call("POST", "/batches", { keyVersion: 2, ciphertext: b64(100) }, accessR2);
+  const { pruneSyncData } = await import("../src/sync/relay");
+  const pruned = await pruneSyncData(ctx);
+  check("The prune deletes batches older than 30 days", pruned.batches === 3, JSON.stringify(pruned));
+  const expired = await call("GET", "/batches?since=0", undefined, accessR2);
+  check("A pull from before the window is 410 cursor_expired", expired.status === 410 && expired.body.error === "cursor_expired" && expired.body.prunedSeq === 3);
+  const fresh = await call("GET", "/batches?since=3", undefined, accessR2);
+  check("A pull from the oldest kept batch works", fresh.status === 200 && fresh.body.batches.length === 1 && fresh.body.batches[0].seq === 4);
+  const [acc3] = await db.select().from(schema.syncAccounts).where(eq(schema.syncAccounts.id, accountId));
+  check("Storage drops with the pruned batches", acc3.storageBytes === 100, String(acc3.storageBytes));
+
+  // ---------------------------------------------------------------------
+  console.log("\nTest 13: start over");
+  await call("POST", "/start-over", { email });
+  check("A start-over code is emailed", /start-over code/.test(outbox.at(-1)?.message.subject ?? ""));
+  const S = newDevice("Fresh phone", "ios", now);
+  const account3 = newSigner();
+  const soBody = (keyVersion: number) => ({
+    email,
+    code: lastCode(email),
+    accountPublicKey: toBase64(account3.pub),
+    ...signedList(account3, list(1, keyVersion, [S.entry])),
+    wrappedRecovery: b64(300),
+    envelope: envelope(),
+  });
+  check("A start over must go up one key version", err(await call("POST", "/start-over/finish", soBody(2))) === "invalid_list");
+  const so = await call("POST", "/start-over/finish", soBody(3));
+  check("Start over runs at once, with the latest seq as the cursor", so.status === 200 && so.body.cursor === 4, JSON.stringify(so.body));
+  check("The old devices get account_reset, not device_removed", err(await call("POST", "/token", authBody(R, AUDIENCE, now))) === "account_reset");
+  const accessS = await tokenFor(S);
+  const afterReset = await call("GET", `/batches?since=${so.body.cursor}`, undefined, accessS);
+  check("The relay is empty and the new device pulls from its cursor", afterReset.status === 200 && afterReset.body.batches.length === 0 && afterReset.body.keyVersion === 3);
+  check("The transitions are gone and the chain starts again", (await call("GET", "/keys?from=0", undefined, accessS)).body.transitions.length === 0);
+
+  // ---------------------------------------------------------------------
+  console.log("\nTest 14: deleting the account needs a fresh device signature");
+  check("A replayed signature is refused", err(await call("DELETE", "/account", { ...deleteBody(S, AUDIENCE, now), ts: S.lastTs - 1 }, accessS)) !== "ok");
+  check("A fresh one deletes everything", (await call("DELETE", "/account", deleteBody(S, AUDIENCE, now), accessS)).status === 200);
+  check("The account is gone", (await db.select().from(schema.syncAccounts)).length === 0 && (await db.select().from(schema.syncDevices)).length === 0);
+
+  // ---------------------------------------------------------------------
+  console.log("\nTest 15: request validation");
+  const { postBatchSchema, signupSchema, tokenSchema } = await import("../src/sync/schemas");
+  const parsedEmail = signupSchema.safeParse({ email: "  Alice@Example.COM " });
   check("Emails are trimmed and lower-cased", parsedEmail.success && parsedEmail.data.email === "alice@example.com");
-  check("Weak KDF settings are rejected", !signupSchema.safeParse({ ...alice, kdf: { ...alice.kdf, memLimit: 1024 } }).success);
+  check("Upper-case device ids are refused", !tokenSchema.safeParse({ deviceId: randomUUID().toUpperCase(), ts: now, sig: b64(64) }).success);
+  check("Non-base64 ciphertext is refused", !postBatchSchema.safeParse({ keyVersion: 1, ciphertext: "not base64!" }).success);
 
   console.log("\nTest 16: the daily rate run tracks core's currencies, prunes retired ones, and is repeatable");
   const { refreshAllRates } = await import("../src/lib/fx");

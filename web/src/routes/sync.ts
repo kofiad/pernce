@@ -1,149 +1,187 @@
 import { Hono, type Context } from "hono";
-import { readEnv } from "../env";
-import type { SyncError } from "@pernce/core/sync";
-import { deleteAccount, getKeys, login, logout, markTokenUsed, prelogin, putKeys, refresh, requestPasswordReset, confirmPasswordReset, signup, verifyEmail } from "../sync/accounts";
-import { readBody, readQuery, requireUserId, syncRoute, type ClientIp } from "../sync/http";
-import { pull, push, wipeRecords } from "../sync/records";
+import { audienceFor, deleteAccount, recover, recoverConfirm, recoverFinish, signup, startOver, startOverFinish, token, verify } from "../sync/accounts";
+import { changeDevices, getDevices, getKeys, postHead, rotate } from "../sync/devices";
+import { readBody, readQuery, requireDevice, syncRoute, type ClientIp } from "../sync/http";
+import { approveLink, createLinkRequest, createOffer, joinOffer, linkStatus, pollLink } from "../sync/links";
+import { completeHandoff, createHandoff, deleteHandoff, getHandoffChunk, listHandoffs, postBatch, pullBatches, putHandoffChunk, requestHandoff } from "../sync/relay";
 import {
+  approveLinkSchema,
+  chunkParam,
+  createHandoffSchema,
+  createLinkSchema,
+  createOfferSchema,
   deleteAccountSchema,
-  loginSchema,
-  preloginSchema,
+  handoffChunkSchema,
+  headSchema,
+  joinLinkSchema,
+  keysQuerySchema,
+  linkIdParam,
+  pollLinkSchema,
+  postBatchSchema,
   pullQuerySchema,
-  pushSchema,
-  putKeysSchema,
-  refreshSchema,
-  resetConfirmSchema,
-  resetRequestSchema,
+  recoverConfirmSchema,
+  recoverFinishSchema,
+  recoverSchema,
+  rotateSchema,
+  signedListSchema,
   signupSchema,
+  startOverFinishSchema,
+  startOverSchema,
+  tokenSchema,
+  uuidParam,
   verifySchema,
 } from "../sync/schemas";
-import { bearerToken, verifyAccessTokenClaims } from "../sync/tokens";
+import { badRequest } from "../sync/errors";
 import type { HonoEnv } from "../types";
 import { methods } from "./methods";
+import type { z } from "zod";
 
-// The mobile sync API (src/sync) uses bearer tokens, never the web cookie.
-// These endpoints are how a device gets a token in the first place; every
-// other one needs a valid access token.
-const PUBLIC = new Set(
-  ["prelogin", "signup", "verify", "login", "refresh", "logout", "reset", "reset/confirm"].map((p) => `/api/sync/${p}`),
-);
-
-/** The sync API, mounted at /api/sync. `clientIp` is the host's way to read
- * the caller's address (sign-up rate limit). */
+/** The sync v2 API, mounted at /api/sync (docs/sync-v2-plan.md, section
+ * 5). Devices authenticate with access tokens from POST /token, which they
+ * get by signing; the handlers that need one call requireDevice(). The rest
+ * (account creation, the new device's side of linking, recovery and start
+ * over) are public and rate limited. */
 export function syncRoutes(clientIp: ClientIp) {
   const sync = new Hono<HonoEnv>();
-
-  sync.use("*", async (c, next) => {
-    // Only /api/sync/<something> is guarded; /api/sync itself is just unknown.
-    if (PUBLIC.has(c.req.path) || !c.req.path.startsWith("/api/sync/")) return next();
-    const claims = await verifyAccessTokenClaims(
-      readEnv(c).SESSION_SECRET,
-      bearerToken(c.req.header("authorization") ?? null),
-    );
-    if (!claims) return c.json({ error: "unauthorized", message: "Sign in again." } satisfies SyncError, 401);
-    // The device has its current refresh token: from now on the previous one
-    // counts as a replay (accounts.ts refresh). Best-effort: a failure only
-    // leaves the retry window open a little longer, and must not fail the
-    // request it rides on (or every request, if the column were missing).
-    if (claims.session) {
-      try {
-        await markTokenUsed(claims.session, c.var.getCtx());
-      } catch (err) {
-        console.error("Couldn't mark the sync session's refresh token used:", err);
-      }
-    }
-    return next();
-  });
-
   const ctx = (c: Context<HonoEnv>) => c.var.getCtx();
+  const ip = (c: Context<HonoEnv>) => clientIp(c.req.raw.headers);
+  const param = <S extends z.ZodType>(c: Context<HonoEnv>, name: string, schema: S): z.output<S> => {
+    const parsed = schema.safeParse(c.req.param(name));
+    if (!parsed.success) throw badRequest(`Bad ${name} in the path.`);
+    return parsed.data;
+  };
+  const accepted = (c: Context<HonoEnv>) => c.json({ ok: true }, 202);
 
-  /** Deletes the sync account and all its data (required by Apple once
-   * sign-up exists). The body repeats the auth key. */
-  methods(sync, "/account", {
-    DELETE: syncRoute(async (c) => {
-      const userId = await requireUserId(c);
-      await deleteAccount(userId, (await readBody(c, deleteAccountSchema)).authKey, ctx(c));
-    }),
-  });
+  // ---- account, auth, recovery, start over (public) ----
 
-  methods(sync, "/keys", {
-    GET: syncRoute(async (c) => getKeys(await requireUserId(c), ctx(c))),
-    PUT: syncRoute(async (c) => {
-      const userId = await requireUserId(c);
-      return putKeys(userId, await readBody(c, putKeysSchema), ctx(c));
-    }),
-  });
-
-  methods(sync, "/login", { POST: syncRoute(async (c) => login(await readBody(c, loginSchema), ctx(c))) });
-
-  /** Ends this device's session. Takes the refresh token rather than an
-   * access token, which may already have expired. */
-  methods(sync, "/logout", {
-    POST: syncRoute(async (c) => {
-      await logout((await readBody(c, refreshSchema)).refreshToken, ctx(c));
-    }),
-  });
-
-  /** KDF parameters for an email, so the client can derive its auth key. */
-  methods(sync, "/prelogin", {
-    POST: syncRoute(async (c) => {
-      const { email } = await readBody(c, preloginSchema);
-      return { kdf: await prelogin(email, ctx(c)) };
-    }),
-  });
-
-  /** GET /api/sync/pull?since=<cursor>&limit=<n> */
-  methods(sync, "/pull", {
-    GET: syncRoute(async (c) => {
-      const userId = await requireUserId(c);
-      const { since, limit } = readQuery(c, pullQuerySchema);
-      return pull(userId, since, limit, ctx(c));
-    }),
-  });
-
-  methods(sync, "/push", {
-    POST: syncRoute(async (c) => {
-      const userId = await requireUserId(c);
-      return push(userId, (await readBody(c, pushSchema)).records, ctx(c));
-    }),
-  });
-
-  /** Deletes the cloud copy of every record; the account stays. */
-  methods(sync, "/records", {
-    DELETE: syncRoute(async (c) => {
-      await wipeRecords(await requireUserId(c), ctx(c));
-    }),
-  });
-
-  methods(sync, "/refresh", {
-    POST: syncRoute(async (c) => refresh((await readBody(c, refreshSchema)).refreshToken, ctx(c))),
-  });
-
-  /** Sets the new password, signs out every other device, and signs this one in. */
-  methods(sync, "/reset/confirm", {
-    POST: syncRoute(async (c) => confirmPasswordReset(await readBody(c, resetConfirmSchema), ctx(c))),
-  });
-
-  /** Emails a reset code if the account exists. Always 202. Next step:
-   * POST /api/sync/reset/confirm. */
-  methods(sync, "/reset", {
-    POST: syncRoute(async (c) => {
-      await requestPasswordReset((await readBody(c, resetRequestSchema)).email, ctx(c));
-      return c.json({ ok: true }, 202);
-    }),
-  });
-
-  /** Always 202, whether or not the email already has an account: the email
-   * itself says which. Next step: POST /api/sync/verify with the code. */
+  /** Always 202: a code, or an "already have an account" email. Next: /verify. */
   methods(sync, "/signup", {
     POST: syncRoute(async (c) => {
-      await signup(await readBody(c, signupSchema), clientIp(c.req.raw.headers), ctx(c));
-      return c.json({ ok: true }, 202);
+      await signup((await readBody(c, signupSchema)).email, ip(c), ctx(c));
+      return accepted(c);
+    }),
+  });
+  /** Creates the account and its first device. */
+  methods(sync, "/verify", { POST: syncRoute(async (c) => verify(await readBody(c, verifySchema), ctx(c))) });
+  /** A device-signed timestamp for a 15-minute access token. */
+  methods(sync, "/token", {
+    POST: syncRoute(async (c) => token(await readBody(c, tokenSchema), audienceFor(ctx(c), c.req.url), ctx(c))),
+  });
+  methods(sync, "/recover", {
+    POST: syncRoute(async (c) => {
+      await recover((await readBody(c, recoverSchema)).email, ip(c), ctx(c));
+      return accepted(c);
+    }),
+  });
+  methods(sync, "/recover/confirm", {
+    POST: syncRoute(async (c) => {
+      const { email, code } = await readBody(c, recoverConfirmSchema);
+      return recoverConfirm(email, code, ctx(c));
+    }),
+  });
+  methods(sync, "/recover/finish", { POST: syncRoute(async (c) => recoverFinish(await readBody(c, recoverFinishSchema), ctx(c))) });
+  methods(sync, "/start-over", {
+    POST: syncRoute(async (c) => {
+      await startOver((await readBody(c, startOverSchema)).email, ip(c), ctx(c));
+      return accepted(c);
+    }),
+  });
+  methods(sync, "/start-over/finish", { POST: syncRoute(async (c) => startOverFinish(await readBody(c, startOverFinishSchema), ctx(c))) });
+
+  /** Deletes the account and everything stored for it; needs a fresh
+   * device signature in the body. */
+  methods(sync, "/account", {
+    DELETE: syncRoute(async (c) => {
+      const claims = await requireDevice(c);
+      await deleteAccount(claims.deviceId, await readBody(c, deleteAccountSchema), audienceFor(ctx(c), c.req.url), ctx(c));
     }),
   });
 
-  /** Confirms the sign-up code and signs the device in. */
-  methods(sync, "/verify", { POST: syncRoute(async (c) => verifyEmail(await readBody(c, verifySchema), ctx(c))) });
+  // ---- keys and devices ----
+
+  methods(sync, "/keys", {
+    GET: syncRoute(async (c) => getKeys(await requireDevice(c), readQuery(c, keysQuerySchema).from, ctx(c))),
+  });
+  methods(sync, "/devices", { GET: syncRoute(async (c) => getDevices(await requireDevice(c), ctx(c))) });
+  methods(sync, "/devices/remove", {
+    POST: syncRoute(async (c) => changeDevices("remove", await requireDevice(c), await readBody(c, signedListSchema), ctx(c))),
+  });
+  methods(sync, "/devices/leave", {
+    POST: syncRoute(async (c) => changeDevices("leave", await requireDevice(c), await readBody(c, signedListSchema), ctx(c))),
+  });
+  methods(sync, "/devices/head", {
+    POST: syncRoute(async (c) => {
+      await postHead(await requireDevice(c), await readBody(c, headSchema), ctx(c));
+    }),
+  });
+  methods(sync, "/rotate", { POST: syncRoute(async (c) => rotate(await requireDevice(c), await readBody(c, rotateSchema), ctx(c))) });
+
+  // ---- linking ----
+
+  /** Mode 1: a new device's request (public). */
+  methods(sync, "/link", { POST: syncRoute(async (c) => createLinkRequest(await readBody(c, createLinkSchema), ip(c), ctx(c))) });
+  /** Mode 2: a linked device's offer. */
+  methods(sync, "/link/offer", {
+    POST: syncRoute(async (c) => {
+      const claims = await requireDevice(c);
+      await createOffer(claims, (await readBody(c, createOfferSchema)).linkId, ctx(c));
+    }),
+  });
+  /** The approving device reads the request. */
+  methods(sync, "/link/:id", {
+    GET: syncRoute(async (c) => linkStatus(await requireDevice(c), param(c, "id", linkIdParam), ctx(c))),
+  });
+  /** Mode 2: the new device joins an offer (public). */
+  methods(sync, "/link/:id/join", {
+    POST: syncRoute(async (c) => joinOffer(param(c, "id", linkIdParam), await readBody(c, joinLinkSchema), ip(c), ctx(c))),
+  });
+  methods(sync, "/link/:id/approve", {
+    POST: syncRoute(async (c) => approveLink(await requireDevice(c), param(c, "id", linkIdParam), await readBody(c, approveLinkSchema), ctx(c))),
+  });
+  /** The new device polls with its poll token (public). */
+  methods(sync, "/link/:id/poll", {
+    POST: syncRoute(async (c) => pollLink(param(c, "id", linkIdParam), (await readBody(c, pollLinkSchema)).pollToken, ctx(c))),
+  });
+
+  // ---- the relay ----
+
+  methods(sync, "/batches", {
+    POST: syncRoute(async (c) => postBatch(await requireDevice(c), await readBody(c, postBatchSchema), ctx(c))),
+    /** GET /api/sync/batches?since=<cursor>&limit=<n> */
+    GET: syncRoute(async (c) => {
+      const claims = await requireDevice(c);
+      const { since, limit } = readQuery(c, pullQuerySchema);
+      return pullBatches(claims, since, limit, ctx(c));
+    }),
+  });
+  methods(sync, "/handoffs/request", {
+    POST: syncRoute(async (c) => {
+      await requestHandoff(await requireDevice(c), ctx(c));
+    }),
+  });
+  methods(sync, "/handoffs", {
+    GET: syncRoute(async (c) => listHandoffs(await requireDevice(c), ctx(c))),
+    POST: syncRoute(async (c) => {
+      await createHandoff(await requireDevice(c), await readBody(c, createHandoffSchema), ctx(c));
+    }),
+  });
+  methods(sync, "/handoffs/:id", {
+    DELETE: syncRoute(async (c) => {
+      await deleteHandoff(await requireDevice(c), param(c, "id", uuidParam), ctx(c));
+    }),
+  });
+  methods(sync, "/handoffs/:id/complete", {
+    POST: syncRoute(async (c) => {
+      await completeHandoff(await requireDevice(c), param(c, "id", uuidParam), ctx(c));
+    }),
+  });
+  methods(sync, "/handoffs/:id/chunks/:n", {
+    PUT: syncRoute(async (c) => {
+      const claims = await requireDevice(c);
+      await putHandoffChunk(claims, param(c, "id", uuidParam), param(c, "n", chunkParam), (await readBody(c, handoffChunkSchema)).data, ctx(c));
+    }),
+    GET: syncRoute(async (c) => getHandoffChunk(await requireDevice(c), param(c, "id", uuidParam), param(c, "n", chunkParam), ctx(c))),
+  });
 
   return sync;
 }

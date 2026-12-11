@@ -74,9 +74,12 @@ export function ed25519PublicKeyProblem(key: Uint8Array): Ed25519KeyProblem | nu
     // x = 0: only the sign bit 0 is a valid encoding.
     if (sign === 1) return "non_canonical";
   } else {
-    // x² = u/v must be a square (Euler's criterion).
-    const x2 = mod(u * pow(v, P - 2n));
-    if (pow(x2, (P - 1n) / 2n) !== 1n) return "not_on_curve";
+    // RFC 8032 5.1.3: one exponentiation gives a candidate square root of
+    // u/v; the point is on the curve if v·x² is u or -u.
+    const v3 = mod(v * v * v);
+    const x = mod(u * v3 * pow(mod(u * v3 * v3 * v), (P - 5n) / 8n));
+    const vxx = mod(v * x * x);
+    if (vxx !== u && vxx !== mod(-u)) return "not_on_curve";
   }
   if ((SMALL_ORDER_ED25519_KEYS as readonly string[]).includes(hex(key))) return "small_order";
   return null;

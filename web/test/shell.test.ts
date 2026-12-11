@@ -97,7 +97,7 @@ describe("web app files and SPA fallback", async () => {
   });
 
   test("/api responses never carry COOP or COEP", async () => {
-    for (const path of ["/api/fx", "/api/nope", "/api", "/api/sync/pull", "/api/cron/fx-rates"]) {
+    for (const path of ["/api/fx", "/api/nope", "/api", "/api/sync/batches", "/api/cron/fx-rates"]) {
       const res = await t.request(path);
       assert.equal(res.headers.get("cross-origin-opener-policy"), null, path);
       assert.equal(res.headers.get("cross-origin-embedder-policy"), null, path);

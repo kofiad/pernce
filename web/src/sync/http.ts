@@ -1,10 +1,13 @@
 import type { Context } from "hono";
 import { readEnv } from "../env";
 import { z } from "zod";
-import type { SyncError } from "@pernce/core/sync";
+import { and, eq, lt, isNull, or } from "drizzle-orm";
+import type { SyncV2Error } from "@pernce/core/syncWire";
+import { syncDevices } from "../db/schema";
 import type { HonoEnv } from "../types";
+import { missingDevice } from "./accounts";
 import { SyncHttpError, unauthorized } from "./errors";
-import { bearerToken, verifyAccessToken } from "./tokens";
+import { bearerToken, verifyAccessToken, type AccessClaims } from "./tokens";
 
 type C = Context<HonoEnv>;
 
@@ -19,13 +22,13 @@ export function syncRoute(handler: (c: C) => Promise<unknown>) {
     } catch (err) {
       if (err instanceof SyncHttpError) return errorResponse(c, err);
       console.error(`Sync request ${c.req.method} ${c.req.path} failed:`, err);
-      return c.json({ error: "internal", message: "Something went wrong on the server." } satisfies SyncError, 500);
+      return c.json({ error: "internal", message: "Something went wrong on the server." } satisfies SyncV2Error, 500);
     }
   };
 }
 
 export function errorResponse(c: C, err: SyncHttpError) {
-  return c.json({ error: err.code, message: err.message } satisfies SyncError, err.status as 400);
+  return c.json({ ...err.extra, error: err.code, message: err.message } satisfies SyncV2Error, err.status as 400);
 }
 
 export async function readBody<S extends z.ZodType>(c: C, schema: S): Promise<z.output<S>> {
@@ -46,13 +49,32 @@ export function readQuery<S extends z.ZodType>(c: C, schema: S): z.output<S> {
   return parsed.data;
 }
 
-/** The user id from `Authorization: Bearer <access token>`. The sync auth
- * middleware (src/routes/sync.ts) has already turned away requests without
- * a valid token; this is the same check again, and gives the handler the id. */
-export async function requireUserId(c: C): Promise<string> {
-  const userId = await verifyAccessToken(readEnv(c).SESSION_SECRET, bearerToken(c.req.header("authorization") ?? null));
-  if (!userId) throw unauthorized();
-  return userId;
+const LAST_SEEN_EVERY_MS = 60 * 60 * 1000;
+
+/** The account and device behind `Authorization: Bearer <access token>`.
+ * Every request also checks that the device is still in the account, so a
+ * removal takes effect at once (403 device_removed or account_reset), and
+ * `last_seen_at` is written at most hourly, so syncing doesn't cost a write
+ * per request (docs/sync-v2-plan.md 4.3). */
+export async function requireDevice(c: C): Promise<AccessClaims> {
+  const ctx = c.var.getCtx();
+  const claims = await verifyAccessToken(readEnv(c).SESSION_SECRET, bearerToken(c.req.header("authorization") ?? null), ctx.now());
+  if (!claims) throw unauthorized();
+  const [device] = await ctx.db
+    .select({ accountId: syncDevices.accountId, lastSeenAt: syncDevices.lastSeenAt })
+    .from(syncDevices)
+    .where(eq(syncDevices.id, claims.deviceId))
+    .limit(1);
+  if (!device || device.accountId !== claims.accountId) return missingDevice(ctx, claims.deviceId);
+  const now = ctx.now();
+  if (!device.lastSeenAt || now - device.lastSeenAt.getTime() > LAST_SEEN_EVERY_MS) {
+    const stale = new Date(now - LAST_SEEN_EVERY_MS);
+    await ctx.db
+      .update(syncDevices)
+      .set({ lastSeenAt: new Date(now), idleNotifiedAt: null })
+      .where(and(eq(syncDevices.id, claims.deviceId), or(isNull(syncDevices.lastSeenAt), lt(syncDevices.lastSeenAt, stale))));
+  }
+  return claims;
 }
 
 /** Where the client's address comes from depends on the host: it must be a
