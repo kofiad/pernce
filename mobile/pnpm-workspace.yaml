@@ -19,3 +19,6 @@ overrides:
   ws@8: ^8.23.0
   terser@5: ^5.51.3
   cross-spawn@7: ^7.1.2
+  # GHSA-4x64-245j-54h4, -2xp8-p559-r942, -9j36-46c5-8qff. Only react-native-svg/css
+  # reaches it (via css-select), and the app imports only react-native-svg's main entry.
+  css-what: ^8.1.0
