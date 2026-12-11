@@ -1,5 +1,6 @@
 import * as ExpoCrypto from "expo-crypto";
 import { fromBase64, toBase64 } from "@pernce/core";
+import { dataVersion, lastEncryptedBackup as lastEncryptedBackupRow, recordEncryptedBackup } from "../data/backupReminder";
 import { notifyChange } from "../data/changes";
 import { makeEncryptedBackup, recoveryValuesOf, restoreEncryptedBackup, type RecoveryValues } from "../data/encryptedBackup";
 import { getMeta, setMeta } from "../data/meta";
@@ -18,7 +19,6 @@ import { syncApp, syncEnabled } from "./syncFeature";
 setRandomSource((n) => ExpoCrypto.getRandomBytes(n));
 
 const OWN_VALUES = "backup_recovery_values";
-const LAST_BACKUP = "encrypted_backup_last";
 
 type Source = { values: RecoveryValues; syncMeta: string | null };
 
@@ -50,13 +50,16 @@ export async function canBackUp(): Promise<boolean> {
 export async function shareEncryptedBackup(): Promise<void> {
   const s = await source();
   if (!s) throw new Error("Make a recovery key first.");
+  // Mark the data before the file is built, like the JSON export does.
+  const version = dataVersion(db);
   const file = makeEncryptedBackup(db, s.values, { syncMeta: s.syncMeta });
   await shareBinaryFile(stampedName("pernce-backup", "pernce"), file, "application/octet-stream", "public.data");
-  setMeta(db, LAST_BACKUP, new Date().toISOString());
+  // Counts as a backup: records the time and clears the backup reminder.
+  recordEncryptedBackup(db, version);
   notifyChange();
 }
 
-export const lastEncryptedBackup = () => getMeta(db, LAST_BACKUP);
+export const lastEncryptedBackup = () => lastEncryptedBackupRow(db);
 
 export const pickEncryptedBackup = () => pickBinaryFile(["application/octet-stream", "*/*"]);
 

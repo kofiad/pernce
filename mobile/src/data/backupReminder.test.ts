@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { sql } from "drizzle-orm";
 import { setV2State } from "../sync/v2/store";
 import { createAccount } from "./accounts";
-import { backupDue, dataVersion, lastExportStarted, recordExportStarted, snoozeBackupReminder } from "./backupReminder";
+import { backupDue, dataVersion, lastEncryptedBackup, lastExportStarted, recordEncryptedBackup, recordExportStarted, snoozeBackupReminder } from "./backupReminder";
 import type { DB } from "./db";
 import { setupProfile } from "./profile";
 import { createTestDb } from "./test-utils";
@@ -78,4 +78,18 @@ test("times in the future (the clock was changed) don't silence it for good", as
   snoozeBackupReminder(db, day(4000));
   add(db, acc);
   assert.equal(backupDue(db, day(60)), true);
+});
+
+test("an encrypted backup counts as an export: it clears the reminder and records its time", async () => {
+  const { db, acc } = await withTransactions(10);
+  assert.equal(lastEncryptedBackup(db), null);
+  assert.equal(backupDue(db, day(30)), true);
+
+  recordEncryptedBackup(db, dataVersion(db), day(30));
+  assert.equal(lastEncryptedBackup(db), day(30).toISOString());
+  assert.equal(lastExportStarted(db), day(30).toISOString(), "also counts as an export");
+  assert.equal(backupDue(db, day(400)), false, "nothing changed since the backup");
+
+  add(db, acc);
+  assert.equal(backupDue(db, day(400)), true, "due again after a change and 30 days");
 });
