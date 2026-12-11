@@ -66,7 +66,7 @@ async function syncOnce(ctx: V2Context, opts: { foreground: boolean }): Promise<
     pulled = { ...again, applied: again.applied + pulled.applied, rejected: again.rejected + pulled.rejected };
   }
 
-  const tooLarge = fillOutbox(ctx, secrets.deviceId);
+  const tooLarge = fillOutbox(ctx.db, secrets.deviceId);
   let pushed = 0;
   let bundle = pulled.bundle;
   try {

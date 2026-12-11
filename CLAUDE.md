@@ -39,6 +39,7 @@ pnpm test                              # core tests (tsx --test core/src/*.test.
 pnpm run test:web                      # HTTP tests of the app + Worker handlers on local D1
 pnpm run db:verify                     # sync server checks on in-memory libSQL
 pnpm run db:verify:d1                  # the same checks on a local Cloudflare D1 (workerd)
+pnpm --filter @pernce/web test:client  # the mobile sync v2 client against the real server (needs mobile deps)
 pnpm run build:worker                  # wrangler dry-run bundle of the API Worker (no login)
 pnpm run build:app                     # personal web export -> web/public/
 pnpm run build:store-app               # pernce.com: landing page (web/site/) + store app under /app -> web/public-store/
@@ -97,15 +98,16 @@ typecheck, web `build`, web tests, `db:verify`, `db:verify:d1`, `build:worker`,
   core `resolveTransactionInput`. Rows have device
   UUIDs, an HLC `updated_at` (core `hlc.ts`), and a `deleted` tombstone that
   every read must filter.
-- **Sync**: end-to-end encrypted. Server `web/src/sync/` (+ `/api/sync/*`)
-  stores only ciphertext and has its own `sync_users` and bearer tokens.
-  Client `mobile/src/sync/` does pull/merge
-  (last-writer-wins on HLC)/push. Wire types live in `core/src/sync.ts`.
-  Design: `docs/sync.md`. **The store app ships
-  offline-only for now.** Planned (2026-12): Pernce is fully free, sync goes
-  in every build and the server becomes a relay with backups in the user's
-  iCloud or Google Drive (`docs/whatsapp-research.md`, `docs/sync-v2-plan.md`).
-  Today sync is wired in only in the
+- **Sync** (v2): free, end-to-end encrypted, no password. Devices are
+  linked by QR code; the server (`web/src/sync/`, `/api/sync/*`) is a relay
+  that keeps sealed batches for 30 days, signed device lists and public
+  keys. Client `mobile/src/sync/v2/` (+ `sync/keys.ts`): batches with
+  per-sender hash chains, last-writer-wins merge on HLC (`sync/merge.ts`),
+  handoffs for new devices. Formats in `core/src/syncKeys.ts`,
+  `syncBatch.ts`, `syncWire.ts`. Design: `docs/sync.md` (summary),
+  `docs/sync-v2-plan.md` (details). **The store app ships offline-only for
+  now**; encrypted backups to iCloud or Google Drive are planned
+  (`docs/whatsapp-research.md`). Today sync is wired in only in the
   personal build (`APP_VARIANT=personal`, `mobile/app.config.ts`). The store
   build doesn't link sync's native modules, so app code reaches the wiring
   only through `syncApp()` in `mobile/src/lib/syncFeature.ts` (ESLint

@@ -81,8 +81,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ...(config.plugins ?? []),
     ...(PERSONAL
       ? [
-          "react-native-libsodium",
-          "./plugins/withLibsodiumBridgeProxy",
           [
             "expo-secure-store",
             { configureAndroidBackup: true, faceIDPermission: "Pernce uses Face ID to unlock the app and to approve changes to your linked devices." },

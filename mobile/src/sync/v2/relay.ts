@@ -1,4 +1,4 @@
-import { asc, gt, inArray } from "drizzle-orm";
+import { asc, eq, gt } from "drizzle-orm";
 import {
   batchHash,
   chainVerdict,
@@ -94,8 +94,7 @@ function toIncoming(r: RelayRecord): IncomingRecord {
 /** Moves this device's changed rows into the batch queue, in one
  * transaction with the push mark, so a crash can't lose or double them.
  * Returns how many rows were too large for any batch. */
-export function fillOutbox(ctx: V2Context, deviceId: string): number {
-  const { db } = ctx;
+export function fillOutbox(db: DB, deviceId: string): number {
   let tooLargeCount = 0;
   db.transaction((tx) => {
     const { rows, mark } = collectOutbox(tx);
@@ -236,45 +235,67 @@ export async function pullAll(ctx: V2Context, secrets: DeviceSecrets): Promise<P
           untrusted(ctx, { kind: "record", detail: `${r.collection} ${r.id}: dated after its key version's cutoff` });
         }
       }
-      const incoming = batch.records.map(toIncoming);
-      const rejected = applyIncoming(db, incoming, (tx, failed) => {
-        quarantine(tx, batch.records, failed);
+      const res = applyRecords(db, batch.records, (tx) => {
         setChains(tx, { ...getChains(tx), [b.deviceId]: link });
         setCursor(tx, b.seq);
         setGapSince(tx, null);
       });
-      out.applied += incoming.length - rejected.length;
-      out.rejected += rejected.length;
-      if (incoming.length) notifyChange();
+      out.applied += res.applied;
+      out.rejected += res.rejected;
+      if (batch.records.length) notifyChange();
     }
     if (page.batches.length === 0) setCursor(db, Math.max(getCursor(db), page.cursor));
     if (!page.hasMore) {
       setFirstCatchUp(db, false);
-      if (out.applied > 0) out.applied += retryQuarantine(ctx);
+      if (out.applied > 0 || !retriedSinceLaunch.has(db)) {
+        retriedSinceLaunch.add(db);
+        out.applied += retryQuarantine(db);
+      }
       return { ...out, bundle };
     }
   }
 }
 
-function quarantine(tx: DB, records: RelayRecord[], failed: { id: string; reason: string }[]) {
-  for (const f of failed) {
-    const r = records.find((x) => x.id === f.id);
-    if (!r) continue;
-    const values = { collection: r.collection, hlc: r.hlc, deleted: r.deleted, payload: utf8Decode(r.payload), reason: f.reason };
-    tx.insert(syncRelayQuarantine).values({ id: r.id, ...values }).onConflictDoUpdate({ target: syncRelayQuarantine.id, set: values }).run();
-  }
+/** Databases whose quarantine has been retried since the app started. */
+const retriedSinceLaunch = new WeakSet<object>();
+
+/** Merges records (last writer wins, merge.ts) in one transaction with
+ * `alsoInTx` (the cursor and chain map, for a pulled batch). Records that
+ * break a rule here go to the quarantine; any record replaces an older
+ * quarantined write of the same row, a tombstone included. */
+export function applyRecords(db: DB, records: RelayRecord[], alsoInTx?: (tx: DB) => void): { applied: number; rejected: number } {
+  const incoming = records.map(toIncoming);
+  const rejected = applyIncoming(db, incoming, (tx, failed) => {
+    const failedIds = new Set(failed.map((f) => f.id));
+    for (const r of records) {
+      const held = tx.select({ hlc: syncRelayQuarantine.hlc }).from(syncRelayQuarantine).where(eq(syncRelayQuarantine.id, r.id)).get();
+      if (failedIds.has(r.id)) {
+        if (held && held.hlc > r.hlc) continue;
+        const reason = failed.find((f) => f.id === r.id)!.reason;
+        const values = { collection: r.collection, hlc: r.hlc, deleted: r.deleted, payload: utf8Decode(r.payload), reason };
+        tx.insert(syncRelayQuarantine).values({ id: r.id, ...values }).onConflictDoUpdate({ target: syncRelayQuarantine.id, set: values }).run();
+      } else if (held && held.hlc <= r.hlc) {
+        tx.delete(syncRelayQuarantine).where(eq(syncRelayQuarantine.id, r.id)).run();
+      }
+    }
+    alsoInTx?.(tx);
+  });
+  return { applied: incoming.length - rejected.length, rejected: rejected.length };
 }
 
 /** Tries quarantined records again: what was wrong may have been put right
- * by a later record. Returns how many settled. */
-function retryQuarantine(ctx: V2Context): number {
-  const held = ctx.db.select().from(syncRelayQuarantine).all();
+ * by a later record, or by an app update. Returns how many settled. */
+export function retryQuarantine(db: DB): number {
+  const held = db.select().from(syncRelayQuarantine).all();
   if (held.length === 0) return 0;
   const incoming = held.map((h) => toIncoming({ collection: h.collection as SyncCollection, id: h.id, hlc: h.hlc, deleted: h.deleted, payload: utf8Encode(h.payload) }));
-  const rejected = applyIncoming(ctx.db, incoming, (tx, failed) => {
-    const still = new Set(failed.map((f) => f.id));
-    const settled = held.filter((h) => !still.has(h.id)).map((h) => h.id);
-    if (settled.length) tx.delete(syncRelayQuarantine).where(inArray(syncRelayQuarantine.id, settled)).run();
+  const rejected = applyIncoming(db, incoming, (tx, failed) => {
+    const still = new Map(failed.map((f) => [f.id, f.reason]));
+    for (const h of held) {
+      const reason = still.get(h.id);
+      if (reason === undefined) tx.delete(syncRelayQuarantine).where(eq(syncRelayQuarantine.id, h.id)).run();
+      else tx.update(syncRelayQuarantine).set({ reason }).where(eq(syncRelayQuarantine.id, h.id)).run();
+    }
   });
   return incoming.length - rejected.length;
 }
@@ -376,8 +397,7 @@ export async function importHandoff(ctx: V2Context, secrets: DeviceSecrets, bund
     }
     const snapshot = parseSnapshot(plain);
     for (let i = 0; i < snapshot.records.length; i += IMPORT_CHUNK) {
-      const chunk = snapshot.records.slice(i, i + IMPORT_CHUNK).map(toIncoming);
-      applyIncoming(ctx.db, chunk, (tx, failed) => quarantine(tx, snapshot.records.slice(i, i + IMPORT_CHUNK), failed));
+      applyRecords(ctx.db, snapshot.records.slice(i, i + IMPORT_CHUNK));
     }
     ctx.db.transaction((tx) => {
       const chains: Record<string, ChainLinkJson> = {};

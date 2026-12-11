@@ -1,6 +1,8 @@
 # Sync v2: linked devices instead of a shared password
 
-Status: **being built** (epic #25), as refined by
+Status: **built, in review** (epic #25; phases 1 to 5 and the code half of
+7 are in stacked PRs; backups, push and the public deployment are still to
+come), as refined by
 `docs/whatsapp-research.md` (see [roadmap.md](roadmap.md)). Revised after four
 reviews; decisions D1 to D10 are settled (section 10), D11 to D15 come
 from the relay revision. `docs/sync.md` still describes v1 until phase 7.

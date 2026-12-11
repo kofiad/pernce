@@ -429,9 +429,19 @@ is worth repeating after a deploy. 7 onwards waits until sync goes public
 
 Frozen; only if sync goes public:
 
-7. **Settle the two blockers** above: the CPU cost of scrypt on the free
-   plan (decide among the options; measure on Cloudflare) and rate limiting
-   (Cloudflare rule or D1 counters). Test email sending from workerd.
+7. **Settle what's left before public sync.** The CPU blocker is gone
+   (sync v2 has no scrypt; measured above). Still open:
+   - **rate limiting**: a Cloudflare rule (or D1 counters) in front of
+     `/api/sync/*`, especially `signup`, `recover`, `start-over`, `link`,
+     `link/:id/join` and `token` (the in-memory limiters are per isolate);
+   - **email from workerd**: test sending (codes and the new-device,
+     removal, recovery and idle notices);
+   - **start-over delay** (D6): a cancellable delay (e.g. 72 hours) before
+     a start over runs, since the email code alone can wipe the relay;
+   - **web device keys**: non-extractable WebCrypto keys instead of
+     `localStorage` (docs/sync-v2-plan.md, "As built (phase 5)");
+   - **device testing**: the camera scanner, the OS unlock prompts, and an
+     Android biometrics change on a real phone.
 8. **Create the database**: `pnpm exec wrangler d1 create pernce` (after
    step 3). Put the printed id in `database_id` in `web/wrangler.jsonc`
    (replace the all-zero placeholder) and commit it.
@@ -447,7 +457,10 @@ Frozen; only if sync goes public:
     whatever mailer replaces it), and optionally `CRON_SECRET` (only needed
     to call `/api/cron/*` by hand; Cron Triggers don't use it). Variables
     in `wrangler.jsonc` `vars`: `ALLOWED_ORIGINS=https://pernce.com`,
-    `SYNC_MAX_USERS`; also optional `SYNC_QUOTA_BYTES`.
+    `SYNC_MAX_USERS`, `SYNC_PUBLIC_ORIGIN=https://api.pernce.com` (the
+    audience devices sign for; already set); also optional
+    `SYNC_QUOTA_BYTES`. On Vercel, set `SYNC_PUBLIC_ORIGIN` to
+    `https://pernce.vercel.app` too.
 11. **Deploy the API**: `pnpm --filter @pernce/web deploy:worker`
     (`wrangler deploy`, the default config), then attach
     `api.pernce.com`: add `"routes": [{ "pattern": "api.pernce.com",

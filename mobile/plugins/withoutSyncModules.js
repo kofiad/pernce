@@ -6,7 +6,7 @@
 // settings.gradle, and fails the prebuild if their shape has changed.
 const { withPodfile, withSettingsGradle } = require("expo/config-plugins");
 
-const SYNC_MODULES = ["react-native-libsodium", "expo-secure-store", "expo-background-task", "expo-task-manager", "expo-camera"];
+const SYNC_MODULES = ["expo-secure-store", "expo-background-task", "expo-task-manager", "expo-camera"];
 
 function replaceOnce(source, from, to, file) {
   if (!source.includes(from)) {
@@ -21,7 +21,7 @@ module.exports = function withoutSyncModules(config) {
     let podfile = c.modResults.contents;
     // Expo modules.
     podfile = replaceOnce(podfile, "use_expo_modules!\n", `use_expo_modules!({ exclude: [${list}] })\n`, "Podfile");
-    // React Native modules (libsodium), resolved by a separate command.
+    // React Native (non-Expo) modules, resolved by a separate command.
     podfile = replaceOnce(podfile, "      '--platform',\n      'ios'\n", `      '--platform',\n      'ios',\n      '--exclude', ${list}\n`, "Podfile");
     c.modResults.contents = podfile;
     return c;

@@ -123,10 +123,9 @@ via typescript-eslint). Both are patch-level within the major. Drop them
 once the parents depend on fixed versions.
 
 `pnpm dlx expo-doctor` (in `mobile/`) skips the React Native Directory check
-for three packages (`expo.doctor` in `mobile/package.json`):
-`react-native-libsodium`, listed as untested on the New Architecture
-(it runs there; see `mobile/README.md`, "Sync"), and `expo-modules-core`
-and `unimodules-app-loader`, which have no directory entry.
+for two packages (`expo.doctor` in `mobile/package.json`):
+`expo-modules-core` and `unimodules-app-loader`, which have no directory
+entry. (Sync v2 dropped `react-native-libsodium`.)
 
 Packages with install scripts must be approved in `allowBuilds` (root and
 `mobile/` `pnpm-workspace.yaml`) or pnpm skips the script and warns:

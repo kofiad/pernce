@@ -33,7 +33,7 @@ import {
   type LinkRequestWire,
   type SignedListWire,
 } from "@pernce/core";
-import { formatRecoveryKey, parseRecoveryKey } from "../crypto";
+import { formatRecoveryKey, parseRecoveryKey } from "../recoveryKey";
 import { notifyChange } from "../../data/changes";
 import { getMeta, setMeta } from "../../data/meta";
 import { SyncV2Error } from "./api";
