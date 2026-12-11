@@ -82,32 +82,32 @@ lasts 7 days; rerun the script to refresh it.
 
 ## Sync (personal build only)
 
-The store app ships offline-only for now. Sync will be an optional, paid
-feature (`../docs/mobile-scope.md`, decision 6). The design is in
-`../docs/sync.md`. Until then it's in the **personal build**,
-which syncs with a server you run (`web/`). `SYNC_URL` is the server new
-sign-ins start with. Without it, the web build uses the page's own origin
-and phones ask for the address on the sign-in screen; either way, "Change"
-on that screen picks another server for that device. Set it in the shell,
-or once in `mobile/.env.local` (copy `.env.example`), which Expo reads for
-every command, native builds included. The build stops if it isn't an
-`http(s)` address:
+The store app ships offline-only for now; sync goes into every build, free,
+when the public relay is deployed (`../docs/roadmap.md`, #38). The design is
+in `../docs/sync.md` (summary) and `../docs/sync-v2-plan.md` (the details).
+Until then it's in the **personal build**, which syncs through a server you
+run (`web/`). There's no password: a device joins an account by scanning a
+code from one that already syncs (or by recovery with the email and the
+recovery key). `SYNC_URL` is the server this build talks to; without it,
+the web build uses the page's own origin and phones ask for the address on
+the create-account screen. Set it in the shell, or once in
+`mobile/.env.local` (copy `.env.example`), which Expo reads for every
+command, native builds and `expo export` included (so a local web export
+talks to that server unless you override `SYNC_URL`). The build stops if it
+isn't an `http(s)` address:
 
 ```bash
 SYNC_URL=https://sync.example.com TEAM_ID=JMM68997D7 pnpm run ios:device:personal   # APP_VARIANT=personal
 ```
 
 It keeps the store build's bundle ID, so it installs over it and keeps the
-data on the phone; turning sync on uploads it. `app.config.ts` decides
-what each variant gets:
+data on the phone; linking uploads it. `app.config.ts` decides what each
+variant gets:
 
-- **personal**: the sync native modules (`react-native-libsodium`,
-  `expo-secure-store`, `expo-background-task`, `expo-task-manager`) and
-  their config plugins, and `extra.syncUrl` when `SYNC_URL` is set.
-  `plugins/withLibsodiumBridgeProxy.js` applies an upstream fix to
-  `react-native-libsodium` 1.7.0, whose iOS code doesn't compile on React
-  Native 0.88 (it used `RCTCxxBridge`); drop it once a release has the
-  fix.
+- **personal**: the sync native modules (`expo-secure-store`,
+  `expo-background-task`, `expo-task-manager`, `expo-camera` for scanning
+  link codes) and their config plugins, and `extra.syncUrl` when `SYNC_URL`
+  is set.
 - **store** (the default): the same modules are installed, but
   `plugins/withoutSyncModules.js` excludes them from autolinking in the
   generated Podfile and settings.gradle, so they aren't in the binary.
@@ -120,25 +120,33 @@ and loads the wiring with `syncApp()`. Nothing else may import the wiring
 or its native modules (ESLint enforces it), because the store build
 can't load them. The wiring:
 
-- `src/lib/sync.ts`: native crypto, keychain storage, the API client and
-  when to sync; `src/lib/backgroundSync.ts`: the background task
+- `src/lib/syncV2.ts`: where the device keys live (SecureStore on phones,
+  with the admin key behind the phone's unlock; `localStorage` on the web
+  for now), the API client and when to sync; `src/lib/backgroundSync.ts`:
+  the background task (it never rotates keys); the one-time cleanup of sync
+  v1's state and keychain items
 - `src/lib/syncApp.ts`: what screens use, loaded only via `syncApp()`
-- `src/components/Sync*.tsx`, `useSyncRefresh.tsx`: the sync screens
-  (English only for now), the Settings group, onboarding sign-in and
-  pull-to-refresh
+- `src/components/Sync*.tsx`, `LinkedDevices.tsx`, `useSyncRefresh.tsx`:
+  the sync screens (English only for now), linking and the camera scanner,
+  linked devices, the Settings group, onboarding and pull-to-refresh
 
 The sync logic is in `src/sync/` and, like `src/data/`, has no React
 Native imports, so it's safe to import anywhere:
 
-- `crypto.ts`: key derivation, XChaCha20-Poly1305, recovery keys
-- `api.ts`: the HTTP client; refreshes tokens
-- `engine.ts`: one sync run (pull, merge, push)
+- `keys.ts`: Ed25519, X25519, XChaCha20-Poly1305 (@noble), envelopes,
+  recovery, sealing batches and handoffs
+- `v2/api.ts`: the HTTP client; device-signed tokens
+- `v2/account.ts`: create, link (both directions), devices, rotation,
+  recovery, start over
+- `v2/trust.ts`: what the device checks before it believes the server
+- `v2/relay.ts`: batches, hash chains, handoffs; `v2/engine.ts`: one run
+- `v2/store.ts`: the v2 state in `meta`; `state.ts`: the server and push mark
 - `merge.ts`: last writer wins, and collision settling
-- `outbox.ts`: which local rows still need pushing, and the ones too
-  large to push
-- `quarantine.ts`: pulled records that can't be applied yet, and their retries
-- `account.ts`: sign-up, sign-in, reset, recovery
-- `state.ts`: sync bookkeeping in `meta`
+- `outbox.ts`: which local rows still need sending, and the ones too large
+- `collections.ts`: what each table's records carry; `recoveryKey.ts`
+
+Its tests run in Node (`pnpm test`); the client against the real server is
+`pnpm --filter @pernce/web test:client` (from the repo root).
 
 ## Web
 
@@ -267,11 +275,11 @@ What differs on web:
   grow with the history (the outbox, the JSON and CSV exports) go through
   `allPages()` in `src/data/db.ts`, 200 rows per call; anything new that
   can return a whole table should too.
-- **Sync**: keys and session live in `localStorage` (signed in on this
-  browser). The database and keys belong to the origin: on another origin
-  (e.g. the old pernce-app.vercel.app) the app starts empty and signs in
-  again; Argon2id comes from `libsodium-wrappers-sumo`; no background
-  task, so it syncs while the page is open.
+- **Sync**: the device keys live in `localStorage` for now (the plan's
+  non-extractable WebCrypto keys are still to come). The database and keys
+  belong to the origin: on another origin the app starts empty and links
+  again. A browser can't scan, so it always shows its own link code; no
+  background task, so it syncs while the page is open.
 - **Wide screens**: `useLayout()` (`src/lib/layout.ts`) says which
   navigation applies and how wide the page is. `Screen` pads and caps
   wide pages (`narrow` for settings-style ones) and turns a `sheet` into a

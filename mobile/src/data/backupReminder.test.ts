@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sql } from "drizzle-orm";
-import { setSyncState } from "../sync/state";
+import { setV2State } from "../sync/v2/store";
 import { createAccount } from "./accounts";
 import { backupDue, dataVersion, lastExportStarted, recordExportStarted, snoozeBackupReminder } from "./backupReminder";
 import type { DB } from "./db";
@@ -62,12 +62,12 @@ test("Not now hides it for 7 days, and an export ends that", async () => {
   assert.equal(backupDue(db, day(68)), true);
 });
 
-test("no reminder while sync is on; signed out or locked, the data is only here", async () => {
+test("no reminder while sync is on; logged out, reset or paused, the data is only here", async () => {
   const { db } = await withTransactions(10);
-  setSyncState(db, "on");
+  setV2State(db, "on");
   assert.equal(backupDue(db, day(60)), false);
-  for (const state of ["signed_out", "needs_key", null] as const) {
-    setSyncState(db, state);
+  for (const state of ["removed", "account_reset", "keys_untrusted", "keys_expired", null] as const) {
+    setV2State(db, state);
     assert.equal(backupDue(db, day(60)), true, String(state));
   }
 });

@@ -1,6 +1,6 @@
 import { eq, min } from "drizzle-orm";
 import { transactions } from "../db/schema";
-import { getSyncStatus } from "../sync/state";
+import { getV2State } from "../sync/v2/store";
 import type { DB } from "./db";
 import { getMeta, setMeta } from "./meta";
 
@@ -47,7 +47,7 @@ function daysSince(iso: string | null, now: Date): number | null {
 }
 
 export function backupDue(db: DB, now: Date = new Date()): boolean {
-  if (getSyncStatus(db).state === "on") return false;
+  if (getV2State(db) === "on") return false;
   const snoozed = daysSince(getMeta(db, K.snoozedAt), now);
   if (snoozed !== null && snoozed < BACKUP_SNOOZE_DAYS) return false;
 

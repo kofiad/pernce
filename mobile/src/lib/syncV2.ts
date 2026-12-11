@@ -1,4 +1,5 @@
 import Constants from "expo-constants";
+import * as ExpoCrypto from "expo-crypto";
 import * as LocalAuthentication from "expo-local-authentication";
 import * as SecureStore from "expo-secure-store";
 import { useEffect } from "react";
@@ -9,12 +10,11 @@ import { getMeta, setMeta } from "../data/meta";
 import { db } from "../db/client";
 import { boxKeyFromSecret, newBoxKey, openFrom, setRandomSource, signEd25519 } from "../sync/keys";
 import { hasOutbox } from "../sync/outbox";
-import { getServer } from "../sync/state";
+import { clearV1SyncState, getServer } from "../sync/state";
 import { SyncV2Api } from "../sync/v2/api";
 import type { AdminKey, DeviceSecrets, V2Context, V2SecretStore } from "../sync/v2/context";
 import { runSyncV2, type V2SyncResult } from "../sync/v2/engine";
 import { getV2Account, getV2State, getV2Status, setV2State } from "../sync/v2/store";
-import { syncCryptoProvider } from "./syncCrypto";
 import { SYNC_URL } from "./syncFeature";
 
 /** The app's sync v2 wiring (docs/sync-v2-plan.md 4.1, 6): where the
@@ -22,8 +22,26 @@ import { SYNC_URL } from "./syncFeature";
  * client, and when to sync. The sync logic is in src/sync/v2 (no React
  * Native imports, tested against the real server). */
 
-// Random bytes: native libsodium on phones, its WebAssembly build on the web.
-setRandomSource(syncCryptoProvider.randomBytes);
+// Random bytes from the platform (expo-crypto: the OS generator on phones,
+// crypto.getRandomValues on the web).
+setRandomSource((n) => ExpoCrypto.getRandomBytes(n));
+
+/** Sync v1's keychain items (the password version), deleted once. */
+const V1_SECRETS = ["pernce.sync.session", "pernce.sync.dataKey", "pernce.sync.wrapKey", "perance.sync.session", "perance.sync.dataKey", "perance.sync.wrapKey"];
+
+/** Once, on the first launch after the upgrade: forgets sync v1's account
+ * and keys and queues every local row for the v2 account this device will
+ * link to (docs/sync-v2-plan.md section 8). Never throws. */
+export async function upgradeFromV1(): Promise<void> {
+  try {
+    if (!clearV1SyncState(db)) return;
+    if (Platform.OS === "web") V1_SECRETS.forEach((k) => localStorage.removeItem(k));
+    else await Promise.all(V1_SECRETS.map((k) => SecureStore.deleteItemAsync(k).catch(() => {})));
+    notifyChange();
+  } catch {
+    // Tried again next launch.
+  }
+}
 
 export const DEFAULT_SYNC_SERVER = SYNC_URL ?? "";
 

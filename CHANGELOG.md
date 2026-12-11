@@ -10,6 +10,24 @@ release pages are not public.
 
 ## [Unreleased]
 
+### Changed
+
+- **Sync v2: linked devices and a relay server.** No password: a device
+  joins by scanning a code from one that already syncs (either direction),
+  confirms which account it joins, and gets the history from a handoff.
+  Each device has its own keys; the account's device list is signed;
+  logging a device out renews the keys (also monthly); recovery uses the
+  email and the recovery key; start over erases the relay copy. The server
+  keeps sealed batches of changes for 30 days, never every record.
+  Personal build only for now. **Breaking:** the server drops the v1 sync
+  tables (migrations 0005, 0006); devices forget their v1 sync state on
+  upgrade and queue every local row for the account they link to. Follow
+  docs/sync-v2-plan.md, section 8, before deploying.
+
+### Removed
+
+- Sync v1 (password, Argon2id, refresh tokens) and `react-native-libsodium`.
+
 ### Added
 
 - A landing page at https://pernce.com/ (plain HTML, CSS and a little

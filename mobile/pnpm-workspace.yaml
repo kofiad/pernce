@@ -3,7 +3,6 @@
 # Packages whose install scripts may run.
 allowBuilds:
   esbuild: true
-  react-native-libsodium: true
   unrs-resolver: true
 # docs/development.md, "Keeping builds warning-free".
 overrides:
