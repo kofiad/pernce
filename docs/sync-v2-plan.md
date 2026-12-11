@@ -1125,7 +1125,18 @@ GET  /batches?since=<cursor>                    → {batches: [{seq, keyVersion,
 
 - **The server sees** only the account, the sending device, the key
   version, the size and the time. Record kinds, ids, HLCs and tombstones
-  are inside the ciphertext. Padding sizes is hardening (#40).
+  are inside the ciphertext. **Sizes are padded** (#40, as built): a
+  batch's ciphertext is 1, 2, 4, 8, 16, 32 or 64 KiB (a trailing field of
+  zeros inside the seal and the hash; non-zero padding is refused), and a
+  handoff snapshot a power of two from 64 KiB.
+- **Not yet: a state digest across devices** (#40, phase 6). The open
+  question is *when* two devices should agree: they hold the same records
+  only at a common sync point, and every device's view moves while it
+  merges, so a digest compared at arbitrary times raises false alarms. A
+  workable shape is a digest committed per batch over the sender's state at
+  the `seq` it had applied (so a receiver compares at that same `seq`), plus
+  the rotation's commitment to the old version's records (4.5, backdated
+  records). It needs that decision and its own review before it's built.
 - **Limits.** One batch is at most 64 KiB of ciphertext (`batchBytes`) and
   200 records (`batchRecords`); a device splits a bigger outbox into
   several batches. A pull page returns at most 200 batches.

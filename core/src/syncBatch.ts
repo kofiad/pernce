@@ -76,10 +76,19 @@ export type BatchPlaintext = {
 
 export const ZERO_HASH = new Uint8Array(32);
 
+/** Ciphertext sizes the relay may see (issue #40): a batch is padded up to
+ * the smallest bucket that fits, so its size says little about the edit. */
+export const BATCH_SIZE_BUCKETS = [1, 2, 4, 8, 16, 32, 64].map((k) => k * 1024);
+
+/** The batch plaintext, padded (a trailing field of zeros, inside the seal
+ * and the hash) so that its ciphertext lands on a size bucket. */
 export function encodeBatch(b: BatchPlaintext): Uint8Array {
   if (b.deviceSeq < 1 || b.prevHash.length !== 32) throw new Error("Bad batch chain fields");
   if (b.records.length === 0 || b.records.length > RELAY_LIMITS.batchRecords) throw new Error("A batch holds 1 to 200 records");
-  return enc("pernce-batch-v1", uuid(b.deviceId), b.deviceSeq, b.prevHash, b.records.length, ...b.records.map(encodeRecord));
+  const fields = [uuid(b.deviceId), b.deviceSeq, b.prevHash, b.records.length, ...b.records.map(encodeRecord)] as const;
+  const bare = enc("pernce-batch-v1", ...fields, null).length;
+  const bucket = BATCH_SIZE_BUCKETS.find((size) => size - SEAL_OVERHEAD >= bare) ?? bare + SEAL_OVERHEAD;
+  return enc("pernce-batch-v1", ...fields, new Uint8Array(bucket - SEAL_OVERHEAD - bare));
 }
 
 export function parseBatch(bytes: Uint8Array): BatchPlaintext {
@@ -90,7 +99,9 @@ export function parseBatch(bytes: Uint8Array): BatchPlaintext {
   const n = r.count(RELAY_LIMITS.batchRecords);
   const records: RelayRecord[] = [];
   for (let i = 0; i < n; i++) records.push(parseRecord(r.bytesField()));
+  const padding = r.bytesField();
   r.end();
+  if (padding.some((x) => x !== 0)) throw new Error("Bad batch padding");
   if (deviceSeq < 1 || n === 0) throw new Error("Bad batch");
   return { deviceId, deviceSeq, prevHash, records };
 }
@@ -159,17 +170,17 @@ export type Snapshot = {
   records: RelayRecord[];
 };
 
+/** Snapshots are padded (with the seal) to a power of two from 64 KiB, so
+ * the relay learns the size only to within a factor of two. */
 export function encodeSnapshot(s: Snapshot): Uint8Array {
   const chains = [...s.chains].sort((a, b) => (a.deviceId < b.deviceId ? -1 : a.deviceId > b.deviceId ? 1 : 0));
   for (let i = 1; i < chains.length; i++) if (chains[i].deviceId === chains[i - 1].deviceId) throw new Error("Duplicate sender in chain map");
-  return enc(
-    "pernce-snapshot-v1",
-    s.seq,
-    chains.length,
-    ...chains.flatMap((c) => [uuid(c.deviceId), c.deviceSeq, c.hash]),
-    s.records.length,
-    ...s.records.map(encodeRecord),
-  );
+  const fields = [s.seq, chains.length, ...chains.flatMap((c) => [uuid(c.deviceId), c.deviceSeq, c.hash]), s.records.length, ...s.records.map(encodeRecord)] as const;
+  const bare = enc("pernce-snapshot-v1", ...fields, null).length;
+  let sealed = 64 * 1024;
+  while (sealed < bare + SEAL_OVERHEAD) sealed *= 2;
+  const target = sealed - SEAL_OVERHEAD;
+  return enc("pernce-snapshot-v1", ...fields, new Uint8Array(target - bare));
 }
 
 export function parseSnapshot(bytes: Uint8Array): Snapshot {
@@ -185,6 +196,7 @@ export function parseSnapshot(bytes: Uint8Array): Snapshot {
   const n = r.count(RELAY_LIMITS.snapshotRecords);
   const records: RelayRecord[] = [];
   for (let i = 0; i < n; i++) records.push(parseRecord(r.bytesField()));
+  r.bytesField(); // padding
   r.end();
   return { seq, chains, records };
 }
