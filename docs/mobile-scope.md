@@ -28,7 +28,7 @@
 A native iOS + Android version of Pernce that works fully offline. An
 optional, end-to-end encrypted cloud sync is built but held back: it will
 be a paid add-on, released once people using the offline app want it
-(decision 6).
+(decision 6). *(Superseded 2026-12-06: Pernce is free, with sync in every build; [roadmap.md](roadmap.md).)*
 
 ## 1. Goals and non-goals
 
@@ -41,7 +41,7 @@ be a paid add-on, released once people using the offline app want it
 - The app ships offline-only first, so people can use and test it with no
   server behind it (decision 6).
 - Sync, when it ships, is an opt-in paid add-on, and anyone can sign up
-  for it themselves. A user who never signs up never needs a server.
+  for it themselves. *(Superseded 2026-12-06: Pernce is free, with sync in every build; [roadmap.md](roadmap.md).)* A user who never signs up never needs a server.
 - Synced data is **end-to-end encrypted**: the server stores ciphertext it
   can't read. Edits made offline on several devices merge without
   corrupting balances.
@@ -70,7 +70,7 @@ be a paid add-on, released once people using the offline app want it
 | 3 | Audience | **A few people for now** | Vercel Hobby + Neon free tier are enough. The sync server just stores small encrypted records, so it's cheap to run. Revisit quotas before any public launch. |
 | 4 | Encryption | **End-to-end encryption** | The server can't validate, merge, or compute anything, so all of that moves to the devices (§5). It also affects the web app (§5.4, the one open question left). |
 | 5 | Minor units | **Per-currency precision** | Implemented in `core/src/money.ts` (`currencyDecimals`, `toMinor`, `fromMinor`, `roundToCurrency`). The mobile app stores integer minor units per currency. The web app still shows two decimals everywhere; that's a separate web change. |
-| 6 | Release order (2026-10-02) | **Offline first; sync later, as a paid add-on** | Sync means paying for server hosting, so it waits until people using the offline app ask for it, and then pays for itself. v2026.10.3 ships the app without sync: no sync screens, triggers or sync-only native modules. The sync client (`mobile/src/sync/`) and server (`web/src/sync/`) stay in the repo and in CI. Decisions 1, 3 and 4 apply when sync ships. |
+| 6 | Release order (2026-10-02) | **Offline first; sync later, as a paid add-on** (superseded 2026-12-06: free) | Sync means paying for server hosting, so it waits until people using the offline app ask for it, and then pays for itself. v2026.10.3 ships the app without sync: no sync screens, triggers or sync-only native modules. The sync client (`mobile/src/sync/`) and server (`web/src/sync/`) stay in the repo and in CI. Decisions 1, 3 and 4 apply when sync ships. |
 
 ## 3. Why the web app can't just be wrapped
 
@@ -348,7 +348,7 @@ until you publish to the app stores.
 | 4. Sync client | Encryption and keys, recovery key, outbox, push/pull, on-device merge, multi-device tests | 10–13 d | **Merged**, not in the app (§9.4): held back for phase 6 |
 | 4b. Offline release | The app without sync, for people to use and test (decision 6) | — | **Released** in v2026.10.3; needs on-device testing |
 | 5. Hardening and release | Low-end Android performance pass, accessibility, crash reporting (free tier), store listings, privacy labels, TestFlight / Play internal testing (the paid store accounts in §8.1 start here) | 4–6 d | |
-| 6. Paid sync | Billing and entitlements, re-wiring the sync client, the native build with libsodium, server setup (§9.5) | TBD | Waits for user demand |
+| 6. Paid sync | Superseded 2026-12-06: free sync with a relay ([roadmap.md](roadmap.md)) | — | Dropped |
 | **Remaining** | On-device testing of the offline app, then phase 5. Phase 6 when users ask for sync. | **~4–6 dev-days** before phase 6 | |
 
 ### 9.1 Phase 2 status
@@ -613,7 +613,10 @@ Not done in phase 4:
   fawazahmed0 directly. Switching to `GET /api/fx` was optional.
 - **Changing the password while signed in.** Still done through reset.
 
-### 9.5 Phase 6: paid sync
+### 9.5 Phase 6: paid sync (superseded)
+
+> Superseded 2026-12-06: Pernce is free and sync is v2 with a relay
+> ([roadmap.md](roadmap.md), [sync-v2-plan.md](sync-v2-plan.md)). Kept as history.
 
 Not started; it waits until people using the offline app ask for sync.
 What it takes:
