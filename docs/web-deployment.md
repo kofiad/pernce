@@ -438,8 +438,6 @@ Frozen; only if sync goes public:
      removal, recovery and idle notices);
    - **start-over delay** (D6): a cancellable delay (e.g. 72 hours) before
      a start over runs, since the email code alone can wipe the relay;
-   - **web device keys**: non-extractable WebCrypto keys instead of
-     `localStorage` (docs/sync-v2-plan.md, "As built (phase 5)");
    - **device testing**: the camera scanner, the OS unlock prompts, and an
      Android biometrics change on a real phone.
 8. **Create the database**: `pnpm exec wrangler d1 create pernce` (after

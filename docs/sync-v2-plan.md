@@ -1461,10 +1461,11 @@ Endpoints (`web/src/routes/sync.ts`, `web/src/sync/`):
   Phones: device keys in SecureStore (`AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`),
   the admin key in an item with `requireAuthentication` (stored without it,
   and said so, on a phone with no passcode; an invalidated item shows
-  M34c). **Web, not yet as planned:** the device keys and bundle key sit in
-  `localStorage` (the fallback 4.1 allows), not as non-extractable
-  WebCrypto keys; that needs a signer/box/seal abstraction over WebCrypto
-  and is follow-up work before sync goes public. Checked with Playwright on
+  M34c). **Web:** non-extractable WebCrypto keys in IndexedDB (Ed25519,
+  X25519, AES-256-GCM for the bundle at rest; `mobile/src/lib/webDeviceKeys.ts`),
+  behind a `DeviceKeys` interface of operations (`src/sync/v2/context.ts`);
+  browsers without WebCrypto Ed25519/X25519, or that already keep raw keys
+  in `localStorage`, use raw keys there (`rawDeviceKeys.ts`). Checked with Playwright on
   the personal web export against a local server (create account, link a
   phone in mode 2 with matching codes, a second browser joining in mode 1
   and receiving the data). Not yet checked on devices: the camera, the OS

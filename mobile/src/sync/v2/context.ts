@@ -1,19 +1,28 @@
 import type { DB } from "../../data/db";
 import type { SyncV2Api } from "./api";
 
-/** The device's own secrets, in the platform keychain (expo-secure-store on
- * phones, non-extractable WebCrypto keys behind a module on the web, a Map
- * in tests). src/sync stays free of React Native, Expo and DOM imports:
- * the app injects these (docs/sync-v2-plan.md 6). */
-export type DeviceSecrets = {
+/** This device's own keys (docs/sync-v2-plan.md 4.1). The private halves
+ * never leave the platform: on the web they are non-extractable WebCrypto
+ * keys in IndexedDB, so this is an interface of operations rather than key
+ * bytes. Phones (and browsers without WebCrypto Ed25519/X25519) use raw
+ * keys behind the same interface (rawDeviceKeys.ts). src/sync stays free of
+ * React Native, Expo and DOM imports: the app injects these. */
+export type DeviceKeys = {
   deviceId: string;
-  /** Ed25519 seed: authenticates to the server */
-  signSeed: Uint8Array;
-  /** X25519 secret: opens the data part of envelopes */
-  boxSecret: Uint8Array;
-  /** XChaCha20 key the bundle is sealed under at rest */
-  bundleKey: Uint8Array;
+  /** Ed25519: authenticates to the server, signs head reports */
+  signPub: Uint8Array;
+  /** X25519: receives the data part of envelopes */
+  boxPub: Uint8Array;
+  sign(message: Uint8Array): Promise<Uint8Array>;
+  /** Opens something sealed to boxPub (keys.ts sealTo); null if it doesn't. */
+  open(sealed: Uint8Array, aad: Uint8Array): Promise<Uint8Array | null>;
+  /** The bundle at rest: sealed under a key that also never leaves. */
+  sealAtRest(plaintext: Uint8Array): Promise<Uint8Array>;
+  openAtRest(sealed: Uint8Array): Promise<Uint8Array | null>;
 };
+
+/** A device identity made but not kept yet (a link in progress). */
+export type NewDevice = DeviceKeys & { save(): Promise<void> };
 
 /** The admin key, which opens the seed part of envelopes (the account
  * signing key). On phones its private half is released only by Face ID,
@@ -34,8 +43,10 @@ export type AdminKey = {
 };
 
 export type V2SecretStore = {
-  getDevice(): Promise<DeviceSecrets | null>;
-  setDevice(secrets: DeviceSecrets | null): Promise<void>;
+  getDevice(): Promise<DeviceKeys | null>;
+  /** Makes a new identity; it is kept only once `save()` is called. */
+  newDevice(): Promise<NewDevice>;
+  clearDevice(): Promise<void>;
   admin: AdminKey;
 };
 

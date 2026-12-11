@@ -50,7 +50,7 @@ export class SyncV2Error extends Error {
 }
 
 /** What the API needs from the device: its id and a way to sign. */
-export type DeviceSigner = { deviceId: string; sign(message: Uint8Array): Uint8Array };
+export type DeviceSigner = { deviceId: string; sign(message: Uint8Array): Promise<Uint8Array> };
 
 export type SyncV2ApiOptions = {
   /** The server's origin, e.g. "https://pernce.vercel.app". It is also the
@@ -164,7 +164,7 @@ export class SyncV2Api {
       const res = await this.call<TokenResponse>("POST", "token", {
         deviceId: signer.deviceId,
         ts,
-        sig: toBase64(signer.sign(authMessage(this.audience, signer.deviceId, ts))),
+        sig: toBase64(await signer.sign(authMessage(this.audience, signer.deviceId, ts))),
       });
       this.opts.onState?.(res);
       this.token = { accessToken: res.accessToken, expiresAt: res.accessTokenExpiresAt };
@@ -294,7 +294,7 @@ export class SyncV2Api {
    * the token. */
   deleteAccount() {
     return this.signed(async (signer, ts) => {
-      const body = { ts, sig: toBase64(signer.sign(deleteAccountMessage(this.audience, signer.deviceId, ts))) };
+      const body = { ts, sig: toBase64(await signer.sign(deleteAccountMessage(this.audience, signer.deviceId, ts))) };
       return this.authed<{ ok: true }>("DELETE", "account", body);
     });
   }

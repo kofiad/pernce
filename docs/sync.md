@@ -14,7 +14,9 @@ Where the code is:
   `core/src/enc.ts`, `core/src/ed25519Checks.ts`;
 - the server: `web/src/sync/`, `web/src/routes/sync.ts`;
 - the client: `mobile/src/sync/v2/` and `mobile/src/sync/keys.ts`, wired in
-  by `mobile/src/lib/syncV2.ts`.
+  by `mobile/src/lib/syncV2.ts` (device keys: the keychain on phones,
+  non-extractable WebCrypto keys in IndexedDB on the web,
+  `mobile/src/lib/webDeviceKeys.ts`).
 
 Sync exists only in the **personal build** (`APP_VARIANT=personal`) until
 the public relay is deployed ([roadmap.md](roadmap.md)); app code reaches it

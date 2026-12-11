@@ -8,6 +8,7 @@ import {
   encodeBundle,
   encodeDeviceList,
   encodeTransition,
+  envelopeDataAad,
   envelopeSeedAad,
   formatLinkQr,
   fromBase64,
@@ -23,7 +24,6 @@ import {
   rotateBundle,
   toBase64,
   toBase64Url,
-  uuidFromRandom,
   formatHlc,
   type Bundle,
   type DeviceEntry,
@@ -37,13 +37,11 @@ import { formatRecoveryKey, parseRecoveryKey } from "../recoveryKey";
 import { notifyChange } from "../../data/changes";
 import { getMeta, setMeta } from "../../data/meta";
 import { SyncV2Error } from "./api";
-import { nowOf, type DeviceSecrets, type V2Context } from "./context";
+import { nowOf, type DeviceKeys, type NewDevice, type V2Context } from "./context";
 import {
-  boxKeyFromSecret,
+  checkEnvelopeData,
   makeEnvelope,
-  newBoxKey,
   newSignKey,
-  openEnvelopeData,
   openRecoveryBundle,
   randomBytes,
   recoveryKeys,
@@ -80,7 +78,7 @@ export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
 /** The seed part opens only with the admin key (D10): on phones, behind
  * the OS unlock. Null if the user declined or the key is gone. */
-async function openSeed(ctx: V2Context, secrets: DeviceSecrets, reason: string): Promise<Uint8Array | null> {
+async function openSeed(ctx: V2Context, secrets: DeviceKeys, reason: string): Promise<Uint8Array | null> {
   const sealed = getSealedSeed(ctx.db);
   const trust = requireTrust(ctx);
   if (!sealed || sealed.keyVersion !== trust.keyVersion) return null;
@@ -90,13 +88,13 @@ async function openSeed(ctx: V2Context, secrets: DeviceSecrets, reason: string):
   return seed;
 }
 
-async function requireSeed(ctx: V2Context, secrets: DeviceSecrets, reason: string): Promise<Uint8Array> {
+async function requireSeed(ctx: V2Context, secrets: DeviceKeys, reason: string): Promise<Uint8Array> {
   const seed = await openSeed(ctx, secrets, reason);
   if (!seed) throw new Error("This needs your device's unlock (Face ID, fingerprint or passcode).");
   return seed;
 }
 
-async function requireSecrets(ctx: V2Context): Promise<DeviceSecrets> {
+async function requireSecrets(ctx: V2Context): Promise<DeviceKeys> {
   const s = await ctx.secrets.getDevice();
   if (!s) {
     setV2State(ctx.db, "needs_link");
@@ -105,19 +103,18 @@ async function requireSecrets(ctx: V2Context): Promise<DeviceSecrets> {
   return s;
 }
 
-/** A fresh device identity: id, signing and box keys, the admin key, and
- * the bundle key. Stored only once the device joins. */
-async function newIdentity(ctx: V2Context) {
-  const sign = newSignKey();
-  const box = newBoxKey();
-  const adminPub = await ctx.secrets.admin.create(box.pub);
-  const secrets: DeviceSecrets = { deviceId: uuidFromRandom(randomBytes(16)), signSeed: sign.seed, boxSecret: box.secret, bundleKey: randomBytes(32) };
+/** A fresh device identity from the platform's secret store (on the web,
+ * non-extractable WebCrypto keys), plus the admin key. Kept only once the
+ * device joins. */
+async function newIdentity(ctx: V2Context): Promise<{ secrets: NewDevice; entry: DeviceEntry }> {
+  const secrets = await ctx.secrets.newDevice();
+  const adminPub = await ctx.secrets.admin.create(secrets.boxPub);
   const entry: DeviceEntry = {
     id: secrets.deviceId,
     name: normalizeDeviceName(ctx.deviceName) || "Device",
     platform: ctx.platform,
-    signPub: sign.pub,
-    boxPub: box.pub,
+    signPub: secrets.signPub,
+    boxPub: secrets.boxPub,
     adminPub,
     addedAt: nowOf(ctx),
   };
@@ -140,7 +137,7 @@ function queueEverything(ctx: V2Context) {
 async function join(
   ctx: V2Context,
   input: {
-    secrets: DeviceSecrets;
+    secrets: NewDevice;
     account: { accountId: string; email: string };
     trust: Trust;
     bundleBytes: Uint8Array;
@@ -153,7 +150,7 @@ async function join(
   },
 ) {
   const { db } = ctx;
-  await ctx.secrets.setDevice(input.secrets);
+  await input.secrets.save();
   db.transaction((tx) => {
     clearV2(tx);
     setV2Account(tx, { accountId: input.account.accountId, email: input.account.email, deviceId: input.secrets.deviceId, server: ctx.api.audience });
@@ -165,20 +162,20 @@ async function join(
     setV2State(tx, "on");
     queueEverything({ ...ctx, db: tx });
   });
-  storeBundle(ctx, input.secrets, input.bundleBytes);
+  await storeBundle(ctx, input.secrets, input.bundleBytes);
   ctx.api.forget();
   await postHead(ctx, input.secrets);
   notifyChange();
 }
 
 /** Posts this device's signed view of the chain, if it changed (D9). */
-export async function postHead(ctx: V2Context, secrets: DeviceSecrets) {
+export async function postHead(ctx: V2Context, secrets: DeviceKeys) {
   const trust = requireTrust(ctx);
   const head = trust.chainHeads[trust.keyVersion];
   const mark = `${trust.keyVersion}:${head}`;
   if (getMeta(ctx.db, "v2_head_posted") === mark) return;
   const chainHead = fromBase64(head);
-  const sig = signEd25519(secrets.signSeed, headReportMessage(secrets.deviceId, trust.keyVersion, chainHead));
+  const sig = await secrets.sign(headReportMessage(secrets.deviceId, trust.keyVersion, chainHead));
   await ctx.api.postHead({ keyVersion: trust.keyVersion, chainHead: head, sig: toBase64(sig) });
   setHeadPosted(ctx.db, mark);
 }
@@ -233,7 +230,7 @@ export type PendingLink = {
   linkId: Uint8Array;
   k: Uint8Array;
   pollToken: string;
-  secrets: DeviceSecrets;
+  secrets: NewDevice;
   entry: DeviceEntry;
   req: LinkRequest;
   /** mode 2: the matching code to show */
@@ -305,7 +302,7 @@ export async function pollLink(ctx: V2Context, pending: PendingLink): Promise<Li
   const envSeed = fromBase64(res.envelope.seed);
   const tag = linkApprovalTag(pending.k, pending.linkId, pending.req, { accountPub, listBytes: fromBase64(res.listBytes), envelopeData: envData, envelopeSeed: envSeed });
   if (!bytesEqual(tag, fromBase64(res.tag))) throw new Error("The approval doesn't match this link code. Start again.");
-  const opened = openEnvelopeData(boxKeyFromSecret(pending.secrets.boxSecret), pending.entry.id, res.keyVersion, envData, accountPub);
+  const opened = checkEnvelopeData(await pending.secrets.open(envData, envelopeDataAad(pending.entry.id, res.keyVersion)), res.keyVersion, accountPub);
   if (!opened) throw new Error("The keys from the other device don't check out. Start again.");
   const listBytes = fromBase64(res.listBytes);
   const list = parseDeviceList(listBytes);
@@ -360,7 +357,7 @@ export async function cancelJoin(ctx: V2Context, a: LinkApproved) {
   try {
     // Stored first: the leave needs a token, and on the web the admin key
     // is the box key.
-    await ctx.secrets.setDevice(a.pending.secrets);
+    await a.pending.secrets.save();
     ctx.api.forget();
     const seed = await ctx.secrets.admin.open(a.envelopeSeed, envelopeSeedAad(a.pending.entry.id, a.keyVersion), "Leave the account you didn't join");
     if (seed && seedMatchesAccount(seed, a.accountPub)) {
@@ -370,7 +367,7 @@ export async function cancelJoin(ctx: V2Context, a: LinkApproved) {
   } catch {
     // The entry stays until someone removes it.
   } finally {
-    await ctx.secrets.setDevice(null);
+    await ctx.secrets.clearDevice();
     await ctx.secrets.admin.clear();
     ctx.api.forget();
   }
@@ -424,7 +421,7 @@ export async function approveLink(ctx: V2Context, link: LinkToApprove, opts: { r
   const secrets = await requireSecrets(ctx);
   const seed = await requireSeed(ctx, secrets, `Link "${link.req.name}"`);
   for (let attempt = 0; ; attempt++) {
-    const bundle = adoptKeys(ctx, secrets, await ctx.api.keys(requireTrust(ctx).keyVersion));
+    const bundle = await adoptKeys(ctx, secrets, await ctx.api.keys(requireTrust(ctx).keyVersion));
     const trust = requireTrust(ctx);
     if (bundle.keyVersion !== trust.keyVersion) throw new Error("Keys changed; try again.");
     const current = parseDeviceList(fromBase64(trust.listBytes));
@@ -468,7 +465,7 @@ export type LinkedDevice = DeviceEntry & { lastSeenAt: number | null; thisDevice
 export async function listDevices(ctx: V2Context): Promise<LinkedDevice[]> {
   const secrets = await requireSecrets(ctx);
   // Follow any rotation first: a newer list is signed by the newer key.
-  adoptKeys(ctx, secrets, await ctx.api.keys(requireTrust(ctx).keyVersion));
+  await adoptKeys(ctx, secrets, await ctx.api.keys(requireTrust(ctx).keyVersion));
   const res = await ctx.api.devices();
   const trust = requireTrust(ctx);
   const list = checkList(ctx, res, fromBase64(trust.accountPub), trust, { allowSame: false });
@@ -490,7 +487,7 @@ export async function removeDevices(ctx: V2Context, ids: string[], opts: { newRe
   const secrets = await requireSecrets(ctx);
   const seed = await requireSeed(ctx, secrets, "Log out a device");
   for (let attempt = 0; ; attempt++) {
-    adoptKeys(ctx, secrets, await ctx.api.keys(requireTrust(ctx).keyVersion));
+    await adoptKeys(ctx, secrets, await ctx.api.keys(requireTrust(ctx).keyVersion));
     const trust = requireTrust(ctx);
     const current = parseDeviceList(fromBase64(trust.listBytes));
     const list: DeviceList = { ...current, listVersion: trust.listVersion + 1, issuedAt: nowOf(ctx), devices: current.devices.filter((d) => !ids.includes(d.id) || d.id === secrets.deviceId) };
@@ -521,7 +518,7 @@ export async function leave(ctx: V2Context) {
 
 /** Forgets the account on this device; local data stays. */
 export async function forget(ctx: V2Context) {
-  await ctx.secrets.setDevice(null);
+  await ctx.secrets.clearDevice();
   await ctx.secrets.admin.clear();
   ctx.api.forget();
   clearV2(ctx.db);
@@ -541,7 +538,7 @@ export async function rotate(ctx: V2Context, opts: { newRecoveryKey?: boolean; r
   return rotateWithSeed(ctx, secrets, seed, opts);
 }
 
-async function rotateWithSeed(ctx: V2Context, secrets: DeviceSecrets, seed: Uint8Array, opts: { newRecoveryKey?: boolean }): Promise<{ recoveryKey: string | null }> {
+async function rotateWithSeed(ctx: V2Context, secrets: DeviceKeys, seed: Uint8Array, opts: { newRecoveryKey?: boolean }): Promise<{ recoveryKey: string | null }> {
   for (let attempt = 1; ; attempt++) {
     const keys = await ctx.api.keys(requireTrust(ctx).keyVersion);
     adoptKeys(ctx, secrets, keys);
@@ -588,13 +585,13 @@ async function rotateWithSeed(ctx: V2Context, secrets: DeviceSecrets, seed: Uint
     } catch (e) {
       if (e instanceof SyncV2Error && e.code === "seq_changed" && attempt < ROTATE_ATTEMPTS) continue;
       if (e instanceof SyncV2Error && e.code === "key_changed") {
-        adoptKeys(ctx, secrets, await ctx.api.keys(requireTrust(ctx).keyVersion));
+        await adoptKeys(ctx, secrets, await ctx.api.keys(requireTrust(ctx).keyVersion));
         return { recoveryKey: null };
       }
       throw e;
     }
     const own = envelopes.find(({ d }) => d.id === secrets.deviceId)!;
-    storeBundle(ctx, secrets, nextBytes);
+    await storeBundle(ctx, secrets, nextBytes);
     setSealedSeed(ctx.db, { keyVersion: nextBundle.keyVersion, sealed: toBase64(own.env.seed) });
     setTrust(ctx.db, {
       ...withList({ ...trust, accountPub: toBase64(nextAccount.pub), keyVersion: nextBundle.keyVersion, chainHeads: { ...trust.chainHeads, [nextBundle.keyVersion]: toBase64(head) } }, signed, list),

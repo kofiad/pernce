@@ -73,7 +73,7 @@ async function syncOnce(ctx: V2Context, opts: { foreground: boolean }): Promise<
     pushed = await drainOutbox(ctx, secrets, bundle);
   } catch (e) {
     if (!(e instanceof SyncV2Error && e.code === "key_changed")) throw e;
-    bundle = adoptKeys(ctx, secrets, await ctx.api.keys(requireTrust(ctx).keyVersion));
+    bundle = await adoptKeys(ctx, secrets, await ctx.api.keys(requireTrust(ctx).keyVersion));
     pushed = await drainOutbox(ctx, secrets, bundle);
   }
 

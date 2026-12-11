@@ -8,11 +8,13 @@ import { fromBase64, toBase64 } from "@pernce/core";
 import { notifyChange, subscribeChanges } from "../data/changes";
 import { getMeta, setMeta } from "../data/meta";
 import { db } from "../db/client";
-import { boxKeyFromSecret, newBoxKey, openFrom, setRandomSource, signEd25519 } from "../sync/keys";
+import { boxKeyFromSecret, newBoxKey, openFrom, setRandomSource } from "../sync/keys";
 import { hasOutbox } from "../sync/outbox";
 import { clearV1SyncState, getServer } from "../sync/state";
 import { SyncV2Api } from "../sync/v2/api";
-import type { AdminKey, DeviceSecrets, V2Context, V2SecretStore } from "../sync/v2/context";
+import type { AdminKey, DeviceKeys, V2Context, V2SecretStore } from "../sync/v2/context";
+import { rawSecretStore } from "../sync/v2/rawDeviceKeys";
+import { webCryptoKeysSupported, webCryptoSecretStore } from "./webDeviceKeys";
 import { runSyncV2, type V2SyncResult } from "../sync/v2/engine";
 import { getV2Account, getV2State, getV2Status, setV2State } from "../sync/v2/store";
 import { SYNC_URL } from "./syncFeature";
@@ -56,36 +58,20 @@ const ROTATION_DUE = "v2_rotation_due";
 // moved to another device by a backup.
 const DEVICE_OPTIONS = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
 
-type StoredDevice = { deviceId: string; signSeed: string; boxSecret: string; bundleKey: string };
-const encodeDevice = (d: DeviceSecrets): string =>
-  JSON.stringify({ deviceId: d.deviceId, signSeed: toBase64(d.signSeed), boxSecret: toBase64(d.boxSecret), bundleKey: toBase64(d.bundleKey) } satisfies StoredDevice);
-const decodeDevice = (s: string): DeviceSecrets => {
-  const d = JSON.parse(s) as StoredDevice;
-  return { deviceId: d.deviceId, signSeed: fromBase64(d.signSeed), boxSecret: fromBase64(d.boxSecret), bundleKey: fromBase64(d.bundleKey) };
+/** Where raw device keys live: the keychain on phones (readable after the
+ * first unlock, so the background task can sign; never moved by a backup),
+ * `localStorage` for browsers without WebCrypto Ed25519/X25519. */
+const secureStoreIo = {
+  load: () => SecureStore.getItemAsync(DEVICE_KEY, DEVICE_OPTIONS),
+  save: async (json: string | null) => {
+    if (json) await SecureStore.setItemAsync(DEVICE_KEY, json, DEVICE_OPTIONS);
+    else await SecureStore.deleteItemAsync(DEVICE_KEY, DEVICE_OPTIONS);
+  },
 };
-
-/** The web keeps the device keys in this browser's storage. The plan's
- * non-extractable WebCrypto keys (4.1) aren't wired in yet: this is the
- * fallback it allows for browsers without WebCrypto X25519/Ed25519, used
- * everywhere for now (docs/sync-v2-plan.md, "As built (#29…)"). Anyone with
- * this browser profile can read them. */
-let deviceCache: DeviceSecrets | null | undefined;
-
-async function getDevice(): Promise<DeviceSecrets | null> {
-  if (deviceCache !== undefined) return deviceCache;
-  const raw = Platform.OS === "web" ? localStorage.getItem(DEVICE_KEY) : await SecureStore.getItemAsync(DEVICE_KEY, DEVICE_OPTIONS);
-  deviceCache = raw ? decodeDevice(raw) : null;
-  return deviceCache;
-}
-
-async function setDevice(d: DeviceSecrets | null) {
-  deviceCache = d;
-  if (Platform.OS === "web") {
-    if (d) localStorage.setItem(DEVICE_KEY, encodeDevice(d));
-    else localStorage.removeItem(DEVICE_KEY);
-  } else if (d) await SecureStore.setItemAsync(DEVICE_KEY, encodeDevice(d), DEVICE_OPTIONS);
-  else await SecureStore.deleteItemAsync(DEVICE_KEY, DEVICE_OPTIONS);
-}
+const localStorageIo = {
+  load: async () => localStorage.getItem(DEVICE_KEY),
+  save: async (json: string | null) => (json ? localStorage.setItem(DEVICE_KEY, json) : localStorage.removeItem(DEVICE_KEY)),
+};
 
 /** On phones, a separate X25519 key the OS releases only after Face ID,
  * fingerprint or the passcode (D10). A phone with no passcode can't make
@@ -133,19 +119,39 @@ const phoneAdmin: AdminKey = {
 
 /** The web has no OS unlock to tie the account key to: its admin key is
  * its box key, and opening needs no prompt (D10). */
-const webAdmin: AdminKey = {
+const webAdmin = (getDevice: () => Promise<DeviceKeys | null>): AdminKey => ({
   silent: true,
   async create(boxPub) {
     return boxPub;
   },
   async open(sealed, aad) {
     const d = await getDevice();
-    return d ? openFrom(boxKeyFromSecret(d.boxSecret), sealed, aad) : null;
+    return d ? d.open(sealed, aad) : null;
   },
   async clear() {},
-};
+});
 
-const secrets: V2SecretStore = { getDevice, setDevice, admin: Platform.OS === "web" ? webAdmin : phoneAdmin };
+/** Phones: raw keys in the keychain. The web: non-extractable WebCrypto
+ * keys in IndexedDB (webDeviceKeys.ts), or raw keys in `localStorage` where
+ * the browser lacks WebCrypto Ed25519/X25519, or where this browser already
+ * keeps them there (so it isn't unlinked by an update). */
+let chosen: Promise<V2SecretStore> | null = null;
+function store(): Promise<V2SecretStore> {
+  chosen ??= (async () => {
+    if (Platform.OS !== "web") return rawSecretStore(secureStoreIo, phoneAdmin);
+    const admin = webAdmin(() => secrets.getDevice());
+    if (localStorage.getItem(DEVICE_KEY) === null && (await webCryptoKeysSupported())) return webCryptoSecretStore(() => admin);
+    return rawSecretStore(localStorageIo, admin);
+  })();
+  return chosen;
+}
+
+const secrets: V2SecretStore = {
+  getDevice: async () => (await store()).getDevice(),
+  newDevice: async () => (await store()).newDevice(),
+  clearDevice: async () => (await store()).clearDevice(),
+  admin: Platform.OS === "web" ? webAdmin(() => secrets.getDevice()) : phoneAdmin,
+};
 
 /** Browser tabs share one device identity; they take turns signing (Web
  * Locks), so two tabs can't race on the auth timestamp. */
@@ -173,8 +179,8 @@ export const syncV2: V2Context = {
   api: new SyncV2Api({
     baseUrl: serverUrl,
     signer: async () => {
-      const d = await getDevice();
-      return d ? { deviceId: d.deviceId, sign: (m) => signEd25519(d.signSeed, m) } : null;
+      const d = await secrets.getDevice();
+      return d ? { deviceId: d.deviceId, sign: (m) => d.sign(m) } : null;
     },
     onEnded: (reason) => {
       setV2State(db, reason === "device_removed" ? "removed" : "account_reset");

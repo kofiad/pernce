@@ -16,9 +16,11 @@ import { createTestDb } from "../../mobile/src/data/test-utils";
 import { setupProfile } from "../../mobile/src/data/profile";
 import { createAccount, listAccounts, updateAccount } from "../../mobile/src/data/accounts";
 import type { DB } from "../../mobile/src/data/db";
-import { boxKeyFromSecret, newBoxKey, openFrom, setRandomSource, type BoxKey } from "../../mobile/src/sync/keys";
+import { newBoxKey, openFrom, setRandomSource, type BoxKey } from "../../mobile/src/sync/keys";
 import { SyncV2Api } from "../../mobile/src/sync/v2/api";
-import type { AdminKey, DeviceSecrets, V2Context } from "../../mobile/src/sync/v2/context";
+import type { AdminKey, DeviceKeys, V2Context, V2SecretStore } from "../../mobile/src/sync/v2/context";
+import { rawSecretStore } from "../../mobile/src/sync/v2/rawDeviceKeys";
+import { webCryptoSecretStore } from "../../mobile/src/lib/webDeviceKeys";
 import * as acct from "../../mobile/src/sync/v2/account";
 import { runSyncV2 } from "../../mobile/src/sync/v2/engine";
 import { getTrust, getV2State, getV2Status } from "../../mobile/src/sync/v2/store";
@@ -52,53 +54,98 @@ function phoneAdmin(): AdminKey & { declined: boolean; prompts: number } {
   };
 }
 
-function webAdmin(getDevice: () => DeviceSecrets | null): AdminKey {
+function webAdmin(getDevice: () => Promise<DeviceKeys | null>): AdminKey {
   return {
     silent: true,
     async create(boxPub) {
       return boxPub;
     },
     async open(sealed, aad) {
-      const d = getDevice();
-      return d ? openFrom(boxKeyFromSecret(d.boxSecret), sealed, aad) : null;
+      const d = await getDevice();
+      return d ? d.open(sealed, aad) : null;
     },
     async clear() {},
   };
 }
+
+/** A minimal in-memory IndexedDB, enough for webDeviceKeys.ts: one database
+ * name per test device, so web devices use the real non-extractable
+ * WebCrypto key store (Node has Ed25519 and X25519, not IndexedDB). */
+function installFakeIndexedDb() {
+  const dbs = new Map<string, Map<string, unknown>>();
+  let current = "default";
+  const request = <T>(fn: () => T) => {
+    const req: { result?: T; onsuccess?: () => void; onerror?: () => void; error?: unknown } = {};
+    queueMicrotask(() => {
+      req.result = fn();
+      req.onsuccess?.();
+    });
+    return req;
+  };
+  (globalThis as unknown as { indexedDB: unknown }).indexedDB = {
+    open() {
+      const name = current;
+      if (!dbs.has(name)) dbs.set(name, new Map());
+      const data = dbs.get(name)!;
+      const db = {
+        createObjectStore() {},
+        close() {},
+        transaction() {
+          const tx: { oncomplete?: () => void; objectStore: () => unknown } = {
+            objectStore: () => ({
+              get: (k: string) => request(() => data.get(k)),
+              put: (v: unknown, k: string) => request(() => void data.set(k, v)),
+              delete: (k: string) => request(() => void data.delete(k)),
+            }),
+          };
+          setTimeout(() => tx.oncomplete?.(), 0);
+          return tx;
+        },
+      };
+      return request(() => db);
+    },
+  };
+  return { use: (name: string) => void (current = name) };
+}
+const fakeIdb = installFakeIndexedDb();
 
 type Device = { name: string; ctx: V2Context; db: DB; admin: AdminKey };
 
 async function device(t: TestApp, name: string, platform: "ios" | "android" | "web"): Promise<Device> {
   const db = await createTestDb();
   setupProfile(db, { name, baseCurrency: "USD" });
-  let secrets: DeviceSecrets | null = null;
-  const admin = platform === "web" ? webAdmin(() => secrets) : phoneAdmin();
+  let secrets: V2SecretStore;
+  if (platform === "web") {
+    // Each web device gets its own key database; the store is selected per call.
+    const store = webCryptoSecretStore((getDevice) => webAdmin(getDevice));
+    const scoped = <T>(fn: () => Promise<T>) => {
+      fakeIdb.use(name);
+      return fn();
+    };
+    secrets = {
+      admin: store.admin,
+      getDevice: () => scoped(() => store.getDevice()),
+      newDevice: async () => {
+        const d = await scoped(() => store.newDevice());
+        return { ...d, save: () => scoped(() => d.save()) };
+      },
+      clearDevice: () => scoped(() => store.clearDevice()),
+    };
+  } else {
+    let json: string | null = null;
+    secrets = rawSecretStore({ load: async () => json, save: async (j) => void (json = j) }, phoneAdmin());
+  }
   const api: SyncV2Api = new SyncV2Api({
     baseUrl: () => "https://sync.test",
     signer: async () => {
-      if (!secrets) return null;
-      const s = secrets;
-      const { signEd25519 } = await import("../../mobile/src/sync/keys");
-      return { deviceId: s.deviceId, sign: (m) => signEd25519(s.signSeed, m) };
+      const d = await secrets.getDevice();
+      return d ? { deviceId: d.deviceId, sign: (m) => d.sign(m) } : null;
     },
     fetch: ((url: string, init?: RequestInit) => t.app.request(url, init, { SESSION_SECRET: "test-session-secret" })) as typeof fetch,
     now: () => t.clock.now,
   });
-  const ctx: V2Context = {
-    db,
-    api,
-    platform,
-    deviceName: name,
-    now: () => t.clock.now,
-    secrets: {
-      getDevice: async () => secrets,
-      setDevice: async (s) => {
-        secrets = s;
-      },
-      admin,
-    },
-  };
-  return { name, ctx, db, admin };
+  const ctx: V2Context = { db, api, platform, deviceName: name, now: () => t.clock.now, secrets };
+  return { name, ctx, db, admin: secrets.admin };
 }
 
 const names = (d: Device) => listAccounts(d.db).map((a) => a.name).sort();
@@ -115,6 +162,27 @@ describe("sync v2 client against the real server", async () => {
   const B = await device(t, "Chrome on Mac", "web");
   const C = await device(t, "Pixel", "android");
   let recoveryKey = "";
+
+  test("web device keys are non-extractable WebCrypto keys; only the public halves leave", async () => {
+    fakeIdb.use("keys-check");
+    const store = webCryptoSecretStore((g) => webAdmin(g));
+    const d = await store.newDevice();
+    await d.save();
+    const stored = await new Promise<Record<string, CryptoKey | Uint8Array>>((resolve) => {
+      const req = (indexedDB as unknown as { open(): { onsuccess?: () => void; result: { transaction(): { objectStore(): { get(k: string): { onsuccess?: () => void; result: Record<string, CryptoKey> } } } } } }).open();
+      req.onsuccess = () => {
+        // eslint-disable-next-line no-restricted-syntax -- IndexedDB's transaction, not D1's
+        const g = req.result.transaction().objectStore().get("device");
+        g.onsuccess = () => resolve(g.result);
+      };
+    });
+    for (const k of ["sign", "box", "bundle"]) assert.equal((stored[k] as CryptoKey).extractable, false, k);
+    await assert.rejects(webcrypto.subtle.exportKey("raw", stored.sign as CryptoKey));
+    assert.equal((stored.signPub as Uint8Array).length, 32);
+    // The bundle at rest round-trips under the AES-GCM key.
+    const sealed = await d.sealAtRest(new Uint8Array([1, 2, 3]));
+    assert.deepEqual(await d.openAtRest(sealed), new Uint8Array([1, 2, 3]));
+  });
 
   test("create an account: the first device syncs its local data in batches", async () => {
     createAccount(A.db, { name: "Checking", type: "bank", currency: "USD", color: "primary", openingBalance: 100_00 });
