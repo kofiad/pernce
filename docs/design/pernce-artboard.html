@@ -1150,6 +1150,22 @@ ms('Settings & data', 'M25', 'Your data', 'mobile/src/app/data.tsx',
   ${lbl('Import')}
   <div class="group">${setRow('down', 'Import data (JSON)')}${setRow('down', 'Import CSV')}</div>
   <div class="note" style="margin-top:16px">${I('shield', 's')}<span>Files are created on this phone and shared only where you send them.</span></div>`));
+ms('Settings & data', 'M25d', 'Your data — encrypted backup', 'mobile/src/app/data.tsx',
+  'Encrypted backup comes first under Export: a file only the recovery key opens (the same key as sync recovery). The first time on a device without sync, it makes a recovery key and shows it once (M30) before the file. "Back up" is only ever used for this; the JSON stays "Export data". Restoring is under Import (M25e).',
+  () => phone(`
+  ${navh('Your data')}
+  ${lbl('Export', 'margin-top:8px')}
+  <div class="card" style="margin-bottom:12px"><div class="rs" style="margin-bottom:12px">${I('lock')}<div><div class="bb">Encrypted backup</div><div class="cap mute">Everything, encrypted: only your recovery key opens it. Keep it in Files, iCloud Drive or Google Drive.</div></div></div>${btn('Back up now', 'p', 'upl')}<div class="cap stone" style="margin-top:12px">Last backup started Sep 2</div></div>
+  <div class="card" style="margin-bottom:12px"><div class="rs" style="margin-bottom:12px">${I('file')}<div><div class="bb">All your data (JSON)</div><div class="cap mute">Not encrypted: anyone with the file can read it.</div></div></div>${btn('Export data', 'o', 'upl')}</div>
+  ${lbl('Import')}
+  <div class="group">${setRow('down', 'Restore encrypted backup')}${setRow('down', 'Import data (JSON)')}${setRow('down', 'Import CSV')}</div>`));
+ms('Settings & data', 'M25e', 'Restore an encrypted backup', 'mobile/src/app/data.tsx',
+  'After picking the file: the recovery key, then Restore. Rows are added or updated, nothing here is deleted (the JSON import\'s rules), and the report is the import\'s (M25b). A wrong key or a damaged file says so in the error card.',
+  () => phone(`
+  <h1 class="h-lg" style="margin:8px 0 8px">Restore a backup</h1><p class="sm mute" style="margin-bottom:24px">pernce-backup-2026-09-02.pernce · made Sep 2</p>
+  ${field('Recovery key', '7KQ2-M9XD-4HTP-…', {mono: true, lead: I('key', 's'), focus: true})}
+  <div class="card inset cap mute">Rows in the backup are added or updated. Nothing on this phone is deleted.</div>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Restore')}${btn('Cancel', 'txt')}</div>`, {sheet: 'Restore'}));
 ms('Settings & data', 'M25c', 'Your data — did you save it?', 'mobile/src/components/BackupSaved.tsx',
   'Phones only, after "Export data": the share sheet can\'t say whether the file was kept, so the card asks in place of the button (as in M05k). "Yes, I saved it" sets "Last export started" and clears the backup reminder; "Not yet" brings the button back and changes nothing.',
   () => phone(`

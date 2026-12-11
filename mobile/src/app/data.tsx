@@ -2,7 +2,8 @@ import { useState } from "react";
 import { ActivityIndicator, Platform, View } from "react-native";
 import { BackupSavedPrompt, useBackupExport } from "../components/BackupSaved";
 import { Icon } from "../components/Icon";
-import { Button, Card, Group, GroupLabel, Inline, NavHeader, Note, Row, Screen, T } from "../components/ui";
+import { RecoveryKeyView } from "../components/RecoveryKeyView";
+import { Actions, Button, Card, ErrorCard, Field, Group, GroupLabel, Inline, InsetNote, NavHeader, Note, Row, Screen, T } from "../components/ui";
 import {
   exportTransactionsCsv,
   importBackup,
@@ -16,6 +17,7 @@ import { shortDate, translateError } from "../i18n";
 import { useData } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 import { pickTextFile, shareTextFile, stampedName } from "../lib/files";
+import { canBackUp, lastEncryptedBackup, newBackupRecoveryKey, pickEncryptedBackup, restoreBackup, shareEncryptedBackup } from "../lib/encryptedBackups";
 import { useTheme } from "../lib/theme";
 import { showAlert } from "../lib/alert";
 
@@ -78,6 +80,11 @@ export default function DataScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
   const backup = useBackupExport();
+  const backedUpAt = useData(() => lastEncryptedBackup());
+  const [newKey, setNewKey] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState<{ name: string; bytes: Uint8Array } | null>(null);
+  const [restoreKey, setRestoreKey] = useState("");
+  const [restoreError, setRestoreError] = useState<string | null>(null);
 
   async function run(key: string, fn: () => Promise<void>) {
     setBusy(key);
@@ -115,12 +122,94 @@ export default function DataScreen() {
       setReport(importTransactionsCsv(db, file.text));
     });
 
+  /** M25d: the first time on a device without a recovery key, make one and
+   * show it once (M30); the file follows. */
+  const backUp = () =>
+    run("backup", async () => {
+      if (!(await canBackUp())) return setNewKey(newBackupRecoveryKey());
+      await shareEncryptedBackup();
+    });
+
+  const pickRestore = () =>
+    run("restore", async () => {
+      const file = await pickEncryptedBackup();
+      if (!file) return;
+      setRestoreKey("");
+      setRestoreError(null);
+      setRestoring(file);
+    });
+
   const spinner = (key: string) => (busy === key ? <ActivityIndicator color={c.stone} /> : undefined);
+
+  if (newKey) {
+    return (
+      <Screen narrow>
+        <NavHeader parent={{ label: t.settings.title, href: "/settings" }} title={t.data.title} />
+        <RecoveryKeyView
+          recoveryKey={newKey}
+          onDone={() => {
+            setNewKey(null);
+            void run("backup", shareEncryptedBackup);
+          }}
+        />
+      </Screen>
+    );
+  }
+
+  if (restoring) {
+    return (
+      <Screen narrow>
+        <NavHeader title={t.data.restoreTitle} onBack={() => setRestoring(null)} />
+        <T variant="bodySm" color={c.mute} style={{ marginBottom: 24 }}>
+          {t.data.restoreFile(restoring.name)}
+        </T>
+        <Field label={t.data.recoveryKeyLabel} value={restoreKey} onChangeText={setRestoreKey} lead="key" autoCapitalize="characters" autoCorrect={false} />
+        <InsetNote icon="info">{t.data.restoreNote}</InsetNote>
+        {restoreError ? (
+          <ErrorCard title={t.common.somethingWentWrong} style={{ marginTop: 16 }}>
+            {restoreError}
+          </ErrorCard>
+        ) : null}
+        <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
+          <Button
+            label={t.data.restore}
+            disabled={restoreKey.replace(/[\s-]/g, "").length < 52}
+            onPress={() => {
+              try {
+                setReport(restoreBackup(restoring.bytes, restoreKey));
+                setRestoring(null);
+              } catch (e) {
+                setRestoreError(e instanceof Error ? e.message : String(e));
+              }
+            }}
+          />
+          <Button label={t.data.cancel} variant="text" onPress={() => setRestoring(null)} />
+        </Actions>
+      </Screen>
+    );
+  }
 
   return (
     <Screen narrow>
       <NavHeader parent={{ label: t.settings.title, href: "/settings" }} title={t.data.title} />
       <GroupLabel first>{t.data.export}</GroupLabel>
+      <Card style={{ marginBottom: 12 }}>
+        <Inline style={{ marginBottom: 12, alignItems: "flex-start" }}>
+          <Icon name="lock" color={c.text} />
+          <View style={{ flex: 1 }}>
+            <T variant="bodyBold">{t.data.encryptedTitle}</T>
+            <T variant="caption" color={c.mute}>
+              {t.data.encryptedBody}
+            </T>
+          </View>
+        </Inline>
+        <Button label={t.data.backUpNow} icon="upload" onPress={backUp} loading={busy === "backup"} />
+        {backedUpAt ? (
+          <T variant="caption" color={c.stone} style={{ marginTop: 12 }}>
+            {t.data.lastBackup(shortDate(new Date(backedUpAt), t))}
+          </T>
+        ) : null}
+      </Card>
       <Card style={{ marginBottom: 12 }}>
         <Inline style={{ marginBottom: 12, alignItems: "flex-start" }}>
           <Icon name="file" color={c.text} />
@@ -134,7 +223,7 @@ export default function DataScreen() {
         {backup.asking ? (
           <BackupSavedPrompt onAnswer={backup.answer} />
         ) : (
-          <Button label={t.data.exportBackup} icon="upload" onPress={backup.start} loading={backup.exporting} />
+          <Button label={t.data.exportBackup} variant="outline" icon="upload" onPress={backup.start} loading={backup.exporting} />
         )}
         {exportedAt ? (
           <T variant="caption" color={c.stone} style={{ marginTop: 12 }}>
@@ -157,6 +246,7 @@ export default function DataScreen() {
 
       <GroupLabel>{t.data.import}</GroupLabel>
       <Group>
+        <Row icon="download" title={t.data.restoreEncrypted} right={spinner("restore")} onPress={pickRestore} />
         <Row icon="download" title={t.data.importJson} right={spinner("import-json")} onPress={importJson} />
         <Row icon="download" title={t.data.importCsv} right={spinner("import-csv")} onPress={importCsv} />
       </Group>

@@ -267,6 +267,15 @@ export const fr: Messages = {
     icon: "Icône",
   },
 
+  recoveryKey: {
+    title: "Enregistrez votre clé de récupération",
+    body: "Si vous perdez tous vos appareils, cette clé est le seul moyen de retrouver vos données synchronisées et vos sauvegardes chiffrées.",
+    keepSafe: "Conservez-la en lieu sûr, hors ligne : un gestionnaire de mots de passe ou une copie imprimée. Nous ne pouvons pas la retrouver pour vous.",
+    save: "Enregistrer ou copier…",
+    continue: "Continuer",
+    shared: (key: string) => `Clé de récupération Pernce : ${key}`,
+  },
+
   data: {
     title: "Vos données",
     kinds: { "mobile-backup": "l’export Pernce", "web-backup": "l’export Pernce web", csv: "le CSV" },
@@ -291,6 +300,17 @@ export const fr: Messages = {
     importJson: "Importer des données (JSON)",
     importCsv: "Importer un CSV",
     privacy: "Les fichiers sont créés sur ce téléphone et partagés uniquement là où vous les envoyez.",
+    encryptedTitle: "Sauvegarde chiffrée",
+    encryptedBody: "Tout, chiffré : seule votre clé de récupération l’ouvre. Gardez-la dans Fichiers, iCloud Drive ou Google Drive.",
+    backUpNow: "Sauvegarder",
+    lastBackup: (date: string) => `Dernière sauvegarde lancée le ${date}`,
+    restoreEncrypted: "Restaurer une sauvegarde chiffrée",
+    restoreTitle: "Restaurer une sauvegarde",
+    restoreFile: (name: string) => name,
+    restoreNote: "Les lignes de la sauvegarde sont ajoutées ou mises à jour. Rien n’est supprimé sur ce téléphone.",
+    restore: "Restaurer",
+    recoveryKeyLabel: "Clé de récupération",
+    cancel: "Annuler",
     lastExport: (date: string) => `Dernière exportation lancée : ${date}`,
     savedQuestion: `Avez-vous enregistré le fichier${NB}?`,
     savedBody: "Le menu de partage ne peut pas le savoir. Seul un fichier conservé ailleurs peut restaurer vos données.",

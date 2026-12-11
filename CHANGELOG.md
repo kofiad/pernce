@@ -28,6 +28,15 @@ release pages are not public.
 
 - Sync v1 (password, Argon2id, refresh tokens) and `react-native-libsodium`.
 
+### Added (backups)
+
+- **Encrypted backup files** (Settings → Your data → Back up now /
+  Restore encrypted backup, every build): everything in one `.pernce` file
+  that only the recovery key opens (the same key as sync recovery; a device
+  without sync makes one the first time). Chunked XChaCha20-Poly1305, so a
+  cut or rearranged file is refused. Automatic backups to iCloud and Google
+  Drive come next.
+
 ### Added
 
 - A landing page at https://pernce.com/ (plain HTML, CSS and a little
