@@ -233,6 +233,18 @@ body.hide-dark .fw[data-mode="dark"], body.hide-light .fw[data-mode="light"]{dis
 .code6 span{flex:1;height:60px;border-radius:var(--r-md);background:var(--field);border:1px solid var(--field-b);display:grid;place-items:center;font-size:24px;font-weight:500}
 .code6 span.on{border-color:var(--text);box-shadow:0 0 0 1px var(--text)}
 .rkey{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+/* link-code (sync v2): QR always dark on a white plate; the camera; the 6-digit matching code */
+.qr{display:block;border-radius:12px;box-shadow:0 0 0 1px var(--hair)}
+.code6.big span{height:64px;font-size:28px;font-weight:600;font-variant-numeric:tabular-nums}
+.ph.dark{background:#0b0b0c;color:#fff}
+.ph.dark .btn.o{color:#fff;border-color:rgba(255,255,255,.55);background:transparent}
+.vf{position:absolute;inset:0;background:radial-gradient(120% 80% at 50% 40%,#3a3d42 0,#15161a 70%);display:grid;place-items:center}
+.vf-g{position:relative;width:240px;height:240px}
+.vf-g i{position:absolute;width:40px;height:40px;border:4px solid #fff;border-radius:6px}
+.vf-g i:nth-child(1){top:0;left:0;border-right:0;border-bottom:0}.vf-g i:nth-child(2){top:0;right:0;border-left:0;border-bottom:0}
+.vf-g i:nth-child(3){bottom:0;left:0;border-right:0;border-top:0}.vf-g i:nth-child(4){bottom:0;right:0;border-left:0;border-top:0}
+.vf-t{position:absolute;top:calc(50% + 150px);left:24px;right:24px;text-align:center;font-size:15px;color:#fff}
+
 .rkey span{font-family:var(--mono);font-size:15px;text-align:center;padding:12px 0;border-radius:var(--r-sm);background:var(--inset);letter-spacing:.5px}
 .chart-axis{font-size:12px;color:var(--stone);letter-spacing:0}
 /* trend(): the scrub readout floats above the plot, centred on the finger, inverted like a toast */
@@ -461,7 +473,7 @@ body.hide-dark .fw[data-mode="dark"], body.hide-light .fw[data-mode="light"]{dis
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
     <symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15"/></symbol>
     <symbol id="i-offline" viewBox="0 0 24 24"><path d="M7 18.5h10.5a4 4 0 0 0 1.8-.4M20.9 15a4 4 0 0 0-2.8-4.5 6 6 0 0 0-8.6-4.6M6.6 9.3a6 6 0 0 0-.1 2.8A3.3 3.3 0 0 0 7 18.5M3.5 3.5l17 17"/></symbol>
-    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></symbol><symbol id="i-qr" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="6" height="6" rx="1"/><rect x="14.5" y="3.5" width="6" height="6" rx="1"/><rect x="3.5" y="14.5" width="6" height="6" rx="1"/><path d="M14.5 14.5h2.5v2.5M20.5 14.5v0M14.5 20.5h0M17.5 20.5h3v-3"/></symbol><symbol id="i-scan" viewBox="0 0 24 24"><path d="M3.5 8V5.5a2 2 0 0 1 2-2H8M16 3.5h2.5a2 2 0 0 1 2 2V8M20.5 16v2.5a2 2 0 0 1-2 2H16M8 20.5H5.5a2 2 0 0 1-2-2V16M7 12h10"/></symbol><symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4.5" y="5" width="15" height="10.5" rx="1.5"/><path d="M2.5 19h19"/></symbol>
     <symbol id="i-lang" viewBox="0 0 24 24"><path d="M3.5 6h10M8.5 3.5V6M6 6c.8 3 2.8 5.4 5.5 6.6M11 6c-.8 3.2-3 5.8-6.5 7.2M12.5 20.5l4-9 4 9M13.8 17.5h5.4"/></symbol>
   </defs>
 </svg>
@@ -1148,75 +1160,187 @@ ms('Settings & data', 'M25c', 'Your data — did you save it?', 'mobile/src/comp
   ${lbl('Import')}
   <div class="group">${setRow('down', 'Import data (JSON)')}${setRow('down', 'Import CSV')}</div>`));
 
-/* ---- Sync ---- */
+/* ---- Sync (v2: linked devices, docs/sync-v2-plan.md section 7) ---- */
+/* qrPlate(): a link code. Always dark modules on a white plate with a
+   4-module quiet zone, in dark mode too (scanners need the contrast). The
+   pattern is decorative: a fixed pseudo-random fill with the three finder
+   squares. */
+function qrPlate(size = 220) {
+  const n = 29, m = size / (n + 8);
+  let seed = 7, cells = '';
+  const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  const finder = (x, y) => `<rect x="${(x + 4) * m}" y="${(y + 4) * m}" width="${7 * m}" height="${7 * m}" fill="#111"/><rect x="${(x + 5) * m}" y="${(y + 5) * m}" width="${5 * m}" height="${5 * m}" fill="#fff"/><rect x="${(x + 6) * m}" y="${(y + 6) * m}" width="${3 * m}" height="${3 * m}" fill="#111"/>`;
+  const inFinder = (x, y) => (x < 8 && y < 8) || (x > n - 9 && y < 8) || (x < 8 && y > n - 9);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (!inFinder(x, y) && rnd() > .52) cells += `<rect x="${(x + 4) * m}" y="${(y + 4) * m}" width="${m + .2}" height="${m + .2}" fill="#111"/>`;
+  return `<svg class="qr" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="Link code"><rect width="${size}" height="${size}" rx="12" fill="#fff"/>${cells}${finder(0, 0)}${finder(n - 7, 0)}${finder(0, n - 7)}</svg>`;
+}
+/* viewfinder(): the camera, full bleed, with a 240 square guide. */
+const viewfinder = () => `<div class="vf"><div class="vf-g"><i></i><i></i><i></i><i></i></div><div class="vf-t">Point the camera at the code on the other device</div></div>`;
+const matchCode = c => `<div class="code6 big" aria-label="Matching code ${c}">${c.split('').map((d, i) => `<span${i === 2 ? ' style="margin-right:12px"' : ''}>${d}</span>`).join('')}</div>`;
+const devRow = (ic, name, sub, right = '') => `<div class="li"><span class="ib sm">${I(ic, 's')}</span><span class="grow"><span class="smb" style="display:block">${name}</span><span class="cap mute">${sub}</span></span><span class="v">${right}</span></div>`;
+const togRow = (t, sub, on = true) => `<div class="li"><span class="grow"><span style="display:block">${t}</span>${sub ? `<span class="cap mute">${sub}</span>` : ''}</span><span class="tg ${on ? 'on' : ''}" role="switch" aria-checked="${on}"></span></div>`;
+const warnCard = (t, b) => `<div class="card rs" style="gap:12px;align-items:flex-start;border-color:var(--warning)"><span class="ib sm" style="color:var(--warning)">${I('alert', 's')}</span><div><div class="smb">${t}</div><div class="cap mute">${b}</div></div></div>`;
+
 ms('Sync', 'M26', 'Sync — intro', 'mobile/src/app/sync.tsx',
-  'Signed-out state. Explains the trust model before asking for an account.',
+  'Not linked. Three ways in: a new account, linking to a device that already syncs (the usual one), or recovery when no device is left. No password anywhere. Free, and said so.',
   () => phone(`
   ${navh('Sync')}
   <div class="ib" style="width:72px;height:72px;margin-top:16px">${I('cloud', 'xl')}</div>
-  <h1 class="h-lg" style="margin:24px 0 12px">Sync between your phones</h1>
-  <p class="b mute" style="margin-bottom:28px">Your data is encrypted on this phone before it leaves. The server stores data it can’t read.</p>
-  <div class="col" style="gap:16px">${[['lock','End-to-end encrypted','Only your password or recovery key unlocks it.'],['refresh','Works offline','Changes queue up and upload when you’re back online.'],['key','Recovery key','A backup key in case you forget your password.']].map(r => `<div class="rs" style="align-items:flex-start"><span class="ib sm">${I(r[0], 's')}</span><div><div class="smb">${r[1]}</div><div class="cap mute">${r[2]}</div></div></div>`).join('')}</div>
-  <div class="col" style="gap:12px;margin-top:auto">${btn('Create a sync account')}${btn('Sign in', 'o')}</div>`));
+  <h1 class="h-lg" style="margin:24px 0 12px">Sync between your devices</h1>
+  <p class="b mute" style="margin-bottom:28px">Free. Your data is encrypted on this phone before it leaves, and the server deletes it after 30 days.</p>
+  <div class="col" style="gap:16px">${[['qr','No password','Add a device by scanning a code from one that already syncs.'],['lock','End-to-end encrypted','Only your devices hold the keys.'],['key','Recovery key','In case you lose every device.']].map(r => `<div class="rs" style="align-items:flex-start"><span class="ib sm">${I(r[0], 's')}</span><div><div class="smb">${r[1]}</div><div class="cap mute">${r[2]}</div></div></div>`).join('')}</div>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Link with another device', 'p', 'qr')}${btn('Create an account', 'o')}${btn('I don’t have my other devices', 'txt')}</div>`));
 
-ms('Sync', 'M27', 'Sync — sign in', 'mobile/src/components/SyncAuthFlow.tsx',
-  'Server address is collapsed by default; self-hosters can change it.',
+ms('Sync', 'M27', 'Sync — create account', 'mobile/src/components/SyncAuthFlow.tsx',
+  'Email only: it is for the code, recovery and notices, never a sign-in. If it already has an account, the email says so and no code is sent (the screen answers the same either way).',
   () => phone(`
-  <h1 class="h-lg" style="margin:8px 0 8px">Sign in to sync</h1><p class="sm mute" style="margin-bottom:24px">Use the account you created on your other phone.</p>
-  ${field('Email', 'ama@example.com', {lead: I('mail', 's')})}
-  ${field('Password', '••••••••••••', {lead: I('lock', 's'), trail: I('eye', 's'), focus: true})}
-  <div style="text-align:right;margin:-8px 0 20px"><span class="link sm">Forgot password?</span></div>
-  ${field('Sync server', 'https://sync.pernce.app', {lead: I('globe', 's'), trail: '<span class="link cap">Change</span>'})}
-  <div class="col" style="gap:12px;margin-top:auto">${btn('Sign in')}${btn('Create an account', 'txt')}</div>`, {sheet: 'Sync account'}));
+  <h1 class="h-lg" style="margin:8px 0 8px">Create a sync account</h1><p class="sm mute" style="margin-bottom:24px">We’ll email you a code. You won’t need a password: other devices join by scanning a code from this one.</p>
+  ${field('Email', 'ama@example.com', {lead: I('mail', 's'), focus: true})}
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Send code')}${btn('I already sync on another device', 'txt')}</div>`, {sheet: 'Sync account'}));
 
-ms('Sync', 'M28', 'Sync — create account', 'mobile/src/components/SyncAuthFlow.tsx',
-  'Password strength stated plainly; mismatches inline.',
-  () => phone(`
-  <h1 class="h-lg" style="margin:8px 0 8px">Create a sync account</h1><p class="sm mute" style="margin-bottom:24px">Your password encrypts your data. We can’t reset what we can’t read — you’ll get a recovery key next.</p>
-  ${field('Email', 'ama@example.com', {lead: I('mail', 's')})}
-  ${field('Password', '••••••••••••', {lead: I('lock', 's'), help: 'At least 12 characters.'})}
-  ${field('Repeat password', '•••••••••', {lead: I('lock', 's'), err: true, help: 'The passwords don’t match.'})}
-  <div class="col" style="gap:12px;margin-top:auto">${btn('Create account')}${btn('I already have an account', 'txt')}</div>`, {sheet: 'Sync account'}));
-
-ms('Sync', 'M29', 'Sync — check your email', 'mobile/src/components/SyncAuthFlow.tsx',
-  'Six-digit code, one box per digit, with resend.',
+ms('Sync', 'M28', 'Sync — check your email', 'mobile/src/components/SyncAuthFlow.tsx',
+  'Six-digit code, one box per digit, with resend. The same step serves create account (M27), recovery (M35) and start over (M37); only the line above the boxes changes.',
   () => phone(`
   <div class="ib" style="width:64px;height:64px;margin:8px 0 20px">${I('mail', 'l')}</div>
-  <h1 class="h-lg" style="margin-bottom:8px">Check your email</h1><p class="sm mute" style="margin-bottom:28px">Finish signing up: we’ve emailed a code to <b style="color:var(--text)">ama@example.com</b>.</p>
+  <h1 class="h-lg" style="margin-bottom:8px">Check your email</h1><p class="sm mute" style="margin-bottom:28px">We’ve emailed a code to <b style="color:var(--text)">ama@example.com</b>.</p>
   <label class="fl-l">6-digit code</label><div class="code6" style="margin-bottom:20px"><span>4</span><span>8</span><span>2</span><span class="on">0</span><span></span><span></span></div>
   <div class="cap mute">Didn’t get it? <span class="link">Send a new code</span></div>
-  <div class="col" style="gap:12px;margin-top:auto">${btn('Verify')}${btn('Back to sign in', 'txt')}</div>`, {sheet: 'Sync account'}));
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Continue')}${btn('Back', 'txt')}</div>`, {sheet: 'Sync account'}));
+
+ms('Sync', 'M29', 'Link — this device shows a code', 'mobile/src/components/SyncLink.tsx',
+  'The new device (mode 1). The code holds a one-time secret, so it expires in 3 minutes (countdown, then "Make a new code"). If the other device has no camera (the web), "Scan its code instead" opens M33 here and the roles flip (mode 2).',
+  () => phone(`
+  <h1 class="h-lg" style="margin:8px 0 8px">Link with another device</h1><p class="sm mute" style="margin-bottom:20px">On a device that already syncs, open <b style="color:var(--text)">Sync → Linked devices → Link a device</b> and scan this code.</p>
+  <div style="display:grid;place-items:center;margin-bottom:16px">${qrPlate(232)}</div>
+  <div class="cap mute" style="text-align:center;margin-bottom:8px">Expires in 2:41</div>
+  <div class="col" style="gap:12px;margin-top:auto"><div class="cap mute" style="text-align:center">The other device can’t scan?</div>${btn('Scan its code instead', 'o', 'scan')}${btn('Cancel', 'txt')}</div>`, {sheet: 'Link a device'}));
+
+ms('Sync', 'M29a', 'Link — join the account?', 'mobile/src/components/SyncLink.tsx',
+  'The new device, once approved, before anything is uploaded: a code on a screen can be seen by others, so the device confirms whose account it joins (the email comes from the server\'s records). Cancel takes it out of the list again; nothing on this phone is uploaded.',
+  () => phone(`
+  <div class="ib" style="width:64px;height:64px;margin:8px 0 20px">${I('user', 'l')}</div>
+  <h1 class="h-lg" style="margin-bottom:8px">Join the account of ama@example.com?</h1>
+  <p class="sm mute" style="margin-bottom:24px">This phone’s data will be added to that account and kept in sync with its devices. Only join an account that’s yours.</p>
+  <div class="group">${setRow('phone', 'This phone', 'Pixel 8', ' ')}${setRow('cloud', 'Approved by', 'iPhone', ' ')}</div>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Join')}${btn('Cancel', 'txt')}</div>`, {sheet: 'Link a device'}));
+
+ms('Sync', 'M29b', 'Link — matching code (new device)', 'mobile/src/components/SyncLink.tsx',
+  'Mode 2, after scanning the other device\'s code: both screens show the same 6 digits. If someone else used that code first, this phone shows "That code was already used" instead, and no code.',
+  () => phone(`
+  <h1 class="h-lg" style="margin:8px 0 8px">Check the other device</h1><p class="sm mute" style="margin-bottom:28px">It should show the same code. Approve there only if they match.</p>
+  ${matchCode('482913')}
+  <div class="rs cap mute" style="gap:8px;margin-top:20px">${I('refresh', 's')}Waiting for approval…</div>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Cancel', 'txt')}</div>`, {sheet: 'Link a device'}));
 
 ms('Sync', 'M30', 'Sync — save recovery key', 'mobile/src/components/SyncAuthFlow.tsx',
-  'The one moment the key is shown. Continue stays secondary until it is saved or copied.',
+  'The one moment the key is shown (account created, new key made, start over). Continue stays secondary until it is saved or copied. It opens sync recovery, and later the encrypted backups.',
   () => phone(`
   <div class="ib" style="width:64px;height:64px;margin:8px 0 20px">${I('key', 'l')}</div>
-  <h1 class="h-lg" style="margin-bottom:8px">Save your recovery key</h1><p class="sm mute" style="margin-bottom:24px">If you forget your password, this key is the only way back into your synced data.</p>
-  <div class="card" style="margin-bottom:16px"><div class="rkey">${['7KQ2','M9XD','4HTP','WB3R','Z8NC','2FJL','QV6E','R5UA','K1YS'].map(k => `<span>${k}</span>`).join('')}</div></div>
-  <div class="card inset rs" style="gap:10px;align-items:flex-start">${I('alert', 's')}<span class="cap mute">Store it somewhere safe and offline — a password manager or printed copy. We can’t recover it for you.</span></div>
+  <h1 class="h-lg" style="margin-bottom:8px">Save your recovery key</h1><p class="sm mute" style="margin-bottom:24px">If you lose every device, this key and your email are the only way back in.</p>
+  <div class="card" style="margin-bottom:16px"><div class="rkey">${['7KQ2','M9XD','4HTP','WB3R','Z8NC','2FJL','QV6E','R5UA','K1YS','D3MW','8PXH','N4QT','6CRB'].map(k => `<span>${k}</span>`).join('')}</div></div>
+  <div class="card inset rs" style="gap:10px;align-items:flex-start">${I('alert', 's')}<span class="cap mute">Store it somewhere safe and offline: a password manager or a printed copy. We can’t recover it for you.</span></div>
   <div class="col" style="gap:12px;margin-top:auto">${btn('Save or copy…', 'p', 'copy')}${btn('Continue', 'o')}</div>`, {sheet: 'Sync account'}));
 
 ms('Sync', 'M31', 'Sync — status', 'mobile/src/app/sync.tsx',
-  'Signed-in state with last sync, pending changes, recovery and account management.',
+  'Linked. Last sync, changes waiting, the linked devices (M34), the recovery key, and leaving. "Log out this device" keeps local data; on the last device its confirm warns that getting back in needs the recovery key (M34b).',
   () => phone(`
   ${navh('Sync')}
   <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="background:var(--chip-on);color:var(--chip-on-t)">${I('check')}</span><div><div class="bb">Up to date</div><div class="cap mute">End-to-end encrypted</div></div></div>${btn('Sync now', 'p', 'refresh')}</div>
-  <div class="group">${setRow('', 'Last synced', 'Today, 9:39', ' ')}${setRow('', 'Changes waiting to upload', '0', ' ')}${setRow('', 'Devices', '2', ' ')}</div>
-  ${lbl('Account')}<div class="group">${setRow('mail', 'ama@example.com', '', ' ')}${setRow('globe', 'Server', 'sync.pernce.app', ' ')}</div>
-  ${lbl('Recovery key')}<div class="group">${setRow('key', 'Make a new recovery key')}</div>
-  <div class="col" style="gap:12px;margin-top:28px">${btn('Sign out', 'o', 'out')}${btn('Delete cloud account', 'danger', 'trash')}</div>`));
+  <div class="group">${setRow('', 'Last synced', 'Today, 9:39', ' ')}${setRow('', 'Changes waiting to upload', '0', ' ')}</div>
+  ${lbl('Devices')}<div class="group">${setRow('qr', 'Linked devices', '3')}${setRow('plus', 'Link a device')}</div>
+  ${lbl('Account')}<div class="group">${setRow('mail', 'ama@example.com', '', ' ')}${setRow('key', 'Make a new recovery key')}</div>
+  <div class="col" style="gap:12px;margin-top:28px">${btn('Log out this device', 'o', 'out')}${btn('Delete cloud account', 'danger', 'trash')}</div>`));
 
-ms('Sync', 'M32', 'Sync — unlock synced data', 'mobile/src/app/sync.tsx',
-  'Needed on a new device or after the key is dropped from the keychain. "Lost both?" leads to start over.',
+ms('Sync', 'M32', 'Sync — logged out', 'mobile/src/app/sync.tsx',
+  'Another device logged this one out (or, with the other title, "The cloud copy was reset" after a start over). Local data is untouched. Link again goes to M29; the old entry is replaced, not duplicated.',
   () => phone(`
   ${navh('Sync')}
-  <div class="ib" style="width:64px;height:64px;margin:16px 0 20px">${I('lock', 'l')}</div>
-  <h1 class="h-lg" style="margin-bottom:8px">Unlock your synced data</h1><p class="sm mute" style="margin-bottom:24px">Enter your password, or your recovery key if you’ve forgotten it.</p>
-  ${field('Password', '••••••••••••', {lead: I('lock', 's'), trail: I('eye', 's')})}
-  <div class="row cap stone" style="margin:-4px 0 16px"><span style="flex:1;height:1px;background:var(--hair)"></span>or<span style="flex:1;height:1px;background:var(--hair)"></span></div>
-  ${field('Recovery key', 'XXXX-XXXX-…', {ph: true, mono: true, lead: I('key', 's')})}
-  ${btn('Unlock')}
-  <div class="card inset" style="margin-top:auto"><div class="smb" style="margin-bottom:4px">Lost both?</div><p class="cap mute" style="margin-bottom:12px">Start over erases the cloud copy. Data on this phone stays.</p>${btn('Start over', 'danger', '', 'sm')}</div>`));
+  <div class="ib" style="width:64px;height:64px;margin:16px 0 20px">${I('out', 'l')}</div>
+  <h1 class="h-lg" style="margin-bottom:8px">This device was logged out</h1><p class="sm mute" style="margin-bottom:24px">Another of your devices logged it out of sync. Everything on this phone is still here.</p>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Link again', 'p', 'qr')}${btn('Keep using offline', 'txt')}</div>`));
+
+ms('Sync', 'M33', 'Link — scan a code', 'mobile/src/components/SyncScan.tsx',
+  'The camera, full screen: the approving phone scanning a new device (mode 1), or a new phone scanning the web (mode 2). A code for another server, or that isn\'t Pernce\'s, says so under the guide and keeps scanning.',
+  () => `<div class="ph dark">${'<div class="sbar" style="color:#fff"><span>9:41</span>' + sbarIcons + '</div>'}<div class="pb" style="padding:0">${viewfinder()}<div style="position:absolute;left:24px;right:24px;bottom:48px">${btn('Cancel', 'o')}</div></div><span class="homeind"></span></div>`);
+
+ms('Sync', 'M33a', 'Link — approve', 'mobile/src/components/SyncLink.tsx',
+  'After scanning: the new device\'s name and platform, as it signed them. Link asks for Face ID, fingerprint or the passcode (the OS prompt, no frame): approving needs the account key, which the unlock guards. In mode 2 a line asks to check the matching code first.',
+  () => phone(`
+  <div class="ib" style="width:64px;height:64px;margin:8px 0 20px">${I('laptop', 'l')}</div>
+  <h1 class="h-lg" style="margin-bottom:8px">Link “Chrome on Mac”?</h1>
+  <p class="sm mute" style="margin-bottom:24px">It will see all your synced data and be able to change it. Only link a device you’re holding or can see.</p>
+  <div class="group">${setRow('laptop', 'Device', 'Chrome on Mac', ' ')}${setRow('globe', 'Platform', 'Web', ' ')}</div>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Link', 'p', 'face')}${btn('Cancel', 'txt')}</div>`, {sheet: 'Link a device'}));
+
+ms('Sync', 'M33b', 'Link — approve, replacing a device', 'mobile/src/components/SyncLink.tsx',
+  'When the request replaces an old entry (a reset phone), a warning, never a plain line: the requester sets that field itself. With 8 devices already, the same card asks which one to log out instead.',
+  () => phone(`
+  <div class="ib" style="width:64px;height:64px;margin:8px 0 20px">${I('phone', 'l')}</div>
+  <h1 class="h-lg" style="margin-bottom:16px">Link “iPhone 16”?</h1>
+  ${warnCard('This will log out “iPhone”', 'Last active 3 Dec. Only continue if that phone was reset or replaced.')}
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Link and log out “iPhone”', 'p', 'face')}${btn('Cancel', 'txt')}</div>`, {sheet: 'Link a device'}));
+
+ms('Sync', 'M34', 'Linked devices', 'mobile/src/components/LinkedDevices.tsx',
+  'Every device in the signed list: name, platform, last active, "This device". "Never joined": a link that was cancelled on the new device and never finished; log it out. Devices can\'t be renamed (the name is signed); link again for a new one.',
+  () => phone(`
+  ${navh('Linked devices')}
+  <div class="group" style="margin-top:8px">${devRow('phone', 'iPhone', 'This device · iOS', '')}${devRow('laptop', 'Chrome on Mac', 'Web · Active 2 min ago', '<span class="link sm">Log out</span>')}${devRow('phone', 'Pixel 8', 'Android · Active 3 days ago', '<span class="link sm">Log out</span>')}${devRow('phone', 'Pixel 8', 'Android · Never joined', '<span class="link sm">Log out</span>')}</div>
+  <div class="cap mute" style="margin:12px 4px 24px">Up to 8 devices. Logging one out renews the keys, so it can’t read anything new.</div>
+  ${btn('Link a device', 'p', 'plus')}`));
+
+ms('Sync', 'M34a', 'Linked devices — log out a device', 'mobile/src/components/LinkedDevices.tsx',
+  'Confirm, then the OS unlock. "Also make a new recovery key" is on by default: a logged-out device knows enough to help forge a recovery. With it on, M30 follows. The device is out at once; the keys renew right after.',
+  () => phone(`
+  <h1 class="h-lg" style="margin:8px 0 8px">Log out “Pixel 8”?</h1><p class="sm mute" style="margin-bottom:24px">It stops syncing at once and can’t read anything added after this. What it already has stays on it.</p>
+  <div class="group">${togRow('Also make a new recovery key', 'Recommended. Your old key stops working.')}</div>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Log out', 'danger-p', 'face')}${btn('Cancel', 'txt')}</div>`, {sheet: 'Log out a device'}));
+
+ms('Sync', 'M34b', 'Sync — log out the last device', 'mobile/src/app/sync.tsx',
+  '"Log out this device" when no other device is linked.',
+  () => phone(`
+  <h1 class="h-lg" style="margin:8px 0 8px">Log out this device?</h1><p class="sm mute" style="margin-bottom:24px">It’s your only linked device. To get back into sync you’ll need your email and recovery key. Data on this phone stays.</p>
+  ${warnCard('Have your recovery key?', 'Without it, the only way back is to start over, which erases the cloud copy.')}
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Log out', 'danger-p')}${btn('Cancel', 'txt')}</div>`, {sheet: 'Log out'}));
+
+ms('Sync', 'M34c', 'Linked devices — this phone can\'t approve', 'mobile/src/components/LinkedDevices.tsx',
+  'The OS dropped the key behind the unlock (Android does when fingerprints change). Sync keeps working; approving, logging out and new recovery keys need linking this phone again. A phone without a passcode shows "Set a passcode to protect these actions" instead.',
+  () => phone(`
+  ${navh('Linked devices')}
+  ${warnCard('This phone can’t approve or log out devices', 'Its unlock changed, so it lost the key that protects these actions. Syncing still works.')}
+  <div style="margin-top:16px">${btn('Link this phone again', 'o', 'qr')}</div>`));
+
+ms('Sync', 'M35', 'Sync — recover', 'mobile/src/components/SyncAuthFlow.tsx',
+  'After the email code (M28): the recovery key, and "Log out all other devices", on by default (a lost or stolen device is the usual reason to be here). Without a backup and with no device left, only the last 30 days of changes come back, and the screen says so first.',
+  () => phone(`
+  <h1 class="h-lg" style="margin:8px 0 8px">Enter your recovery key</h1><p class="sm mute" style="margin-bottom:24px">The 52 characters you saved when you set up sync.</p>
+  ${field('Recovery key', '7KQ2-M9XD-4HTP-…', {mono: true, lead: I('key', 's'), focus: true})}
+  <div class="group" style="margin-bottom:16px">${togRow('Log out all other devices', 'Recommended if a device was lost or stolen.')}</div>
+  <div class="card inset cap mute">Changes from the last 30 days come back from the server. Older ones are only on your devices and backups.</div>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Recover')}${btn('Lost the key too?', 'txt')}</div>`, {sheet: 'Recover sync'}));
+
+ms('Sync', 'M36', 'Sync — keys don\'t check out', 'mobile/src/app/sync.tsx',
+  'keys_untrusted, when another device signed a different view of the keys (it may have been sent false keys while offline). Names it, and offers the fix: log it out with a new recovery key, then link it again. The other variant (a change that doesn\'t open) names the record and offers "Copy details".',
+  () => phone(`
+  ${navh('Sync')}
+  <div class="ib" style="width:64px;height:64px;margin:16px 0 20px;color:var(--warning)">${I('shield', 'l')}</div>
+  <h1 class="h-lg" style="margin-bottom:8px">Sync is paused</h1><p class="sm mute" style="margin-bottom:24px">“MacBook” disagrees about your account’s keys. It may have been sent false keys while it was offline. Nothing more is uploaded until this is fixed.</p>
+  <div class="card inset cap mute" style="margin-bottom:16px">The fix logs “MacBook” out and makes a new recovery key. Then link it again: its own data is merged back in.</div>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Log out “MacBook”', 'p', 'face')}${btn('Copy details', 'txt', 'copy')}</div>`));
+
+ms('Sync', 'M37', 'Sync — start over', 'mobile/src/components/SyncAuthFlow.tsx',
+  'Lost every device and the recovery key. After the email code (M28), a destructive confirm. Runs at once; every other device sees M32 with "The cloud copy was reset".',
+  () => phone(`
+  <div class="ib" style="width:64px;height:64px;margin:8px 0 20px;color:var(--neg-t)">${I('trash', 'l')}</div>
+  <h1 class="h-lg" style="margin-bottom:8px">Start over?</h1><p class="sm mute" style="margin-bottom:24px">This erases your cloud copy and logs out every device. Data on each device stays, and this phone’s data is uploaded again. You’ll get a new recovery key.</p>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Erase and start over', 'danger-p')}${btn('Cancel', 'txt')}</div>`, {sheet: 'Start over'}));
+
+ms('Sync', 'M38', 'Sync — renew your keys', 'mobile/src/app/sync.tsx',
+  'Keys renew after a device is logged out and every month. The web does it silently; a phone folds it into the next action that asks for the unlock anyway. Only if neither happened within a day does a phone ask, once a day, with the reason. After 35 days without it, sync pauses on this screen.',
+  () => phone(`
+  ${navh('Sync')}
+  <div class="ib" style="width:64px;height:64px;margin:16px 0 20px">${I('refresh', 'l')}</div>
+  <h1 class="h-lg" style="margin-bottom:8px">Renew your sync keys</h1><p class="sm mute" style="margin-bottom:24px">A device was logged out. Renewing makes sure it can’t read anything new. It takes a second.</p>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Renew now', 'p', 'face')}${btn('Later', 'txt')}</div>`));
 
 /* =========================================================================
    Web shell + screens: the personal build in a browser, 768px and wider.
@@ -1419,19 +1543,42 @@ wsx('Settings & sync pages', 'W12a', 'Settings — rail (768)', 'mobile/src/app/
   'The same page beside the rail; the ringed avatar marks Settings as the current place.',
   () => web('Settings', settingsWide(), {md: true, narrow: true}));
 
-wsx('Settings & sync pages', 'W13', 'Sync — sign in', 'mobile/src/components/SyncAuthFlow.tsx · mobile/src/app/sync.tsx',
-  'M26 as a centred page, with M27 in a dialog over it. The whole account flow (M27–M30) stays inside the one dialog, step by step, like the phone\'s sheet.',
+wsx('Settings & sync pages', 'W13', 'Sync — intro', 'mobile/src/app/sync.tsx',
+  'M26 as a centred page. A browser can\'t scan, so "Link with your phone" shows this browser\'s code (W29); a phone that can\'t reach the web\'s screen links the other way round (W33). Web to web needs a phone in between, or recovery (D7).',
   () => web('Settings', `
   ${wtop('Sync', '', `<span class="link" style="font-weight:500">Settings</span>${I('cr', 'xs')}Sync`)}
   <div class="ib" style="width:72px;height:72px">${I('cloud', 'xl')}</div>
-  <h2 class="h-lg" style="margin:24px 0 12px">Sync between your phones</h2>
-  <p class="b mute" style="margin-bottom:28px">Your data is encrypted on this device before it leaves. The server stores data it can’t read.</p>
-  <div class="rs" style="gap:12px">${btn('Create a sync account', 'p', '', 'auto')}${btn('Sign in', 'o', '', 'auto')}</div>`, {narrow: true, overlay: dlg('Sync account', `
-  <h1 class="h-lg" style="margin-bottom:8px">Sign in to sync</h1><p class="sm mute" style="margin-bottom:24px">Use the account you created on your other phone.</p>
-  ${field('Email', 'ama@example.com', {lead: I('mail', 's')})}
-  ${field('Password', '••••••••••••', {lead: I('lock', 's'), trail: I('eye', 's'), focus: true})}
-  <div style="text-align:right;margin:-8px 0 20px"><span class="link sm">Forgot password?</span></div>
-  ${field('Sync server', 'https://sync.example.com', {lead: I('globe', 's'), trail: '<span class="link cap">Change</span>'})}`, `<span style="margin-right:auto">${btn('Create an account', 'txt', '', 'auto')}</span>${btn('Sign in', 'p', '', 'auto')}`)}));
+  <h2 class="h-lg" style="margin:24px 0 12px">Sync between your devices</h2>
+  <p class="b mute" style="margin-bottom:28px">Free. Your data is encrypted in this browser before it leaves, and the server deletes it after 30 days.</p>
+  <div class="rs" style="gap:12px">${btn('Link with your phone', 'p', 'qr', 'auto')}${btn('Create an account', 'o', '', 'auto')}${btn('I don’t have my other devices', 'txt', '', 'auto')}</div>`, {narrow: true}));
+
+wsx('Settings & sync pages', 'W29', 'Link — this browser shows a code', 'mobile/src/components/SyncLink.tsx',
+  'M29 in the sync dialog. Code only: the browser has no camera path. Then W29a.',
+  () => web('Settings', `${wtop('Sync', '', `<span class="link" style="font-weight:500">Settings</span>${I('cr', 'xs')}Sync`)}`, {narrow: true, overlay: dlg('Link a device', `
+  <p class="sm mute" style="margin-bottom:20px">On your phone, open Pernce → <b style="color:var(--text)">Sync → Linked devices → Link a device</b>, and scan this code.</p>
+  <div style="display:grid;place-items:center;margin-bottom:12px">${qrPlate(232)}</div>
+  <div class="cap mute" style="text-align:center">Expires in 2:41</div>`, btn('Cancel', 'txt', '', 'auto'))}));
+
+wsx('Settings & sync pages', 'W29a', 'Link — join the account?', 'mobile/src/components/SyncLink.tsx',
+  'M29a in the same dialog, before anything in this browser is uploaded.',
+  () => web('Settings', `${wtop('Sync', '', `<span class="link" style="font-weight:500">Settings</span>${I('cr', 'xs')}Sync`)}`, {narrow: true, overlay: dlg('Link a device', `
+  <h1 class="h-lg" style="margin-bottom:8px">Join the account of ama@example.com?</h1>
+  <p class="sm mute" style="margin-bottom:20px">This browser’s data will be added to that account and kept in sync with its devices. Only join an account that’s yours.</p>
+  <div class="group">${setRow('laptop', 'This browser', 'Chrome on Mac', ' ')}${setRow('phone', 'Approved by', 'iPhone', ' ')}</div>`, `<span style="margin-right:auto">${btn('Cancel', 'txt', '', 'auto')}</span>${btn('Join', 'p', '', 'auto')}`)}));
+
+wsx('Settings & sync pages', 'W33', 'Link a device from the web', 'mobile/src/components/SyncLink.tsx',
+  'Mode 2: the web approves a new phone. It shows a code for the phone to scan (M33 there), then, once the phone has joined, both show the same 6 digits; Link only if they match (anyone who saw this code could race to join first). No unlock on the web: the owner gets an email instead.',
+  () => web('Settings', `${wtop('Linked devices', '', `<span class="link" style="font-weight:500">Sync</span>${I('cr', 'xs')}Linked devices`)}`, {narrow: true, overlay: dlg('Link a phone', `
+  <h1 class="h-lg" style="margin-bottom:8px">Link “Pixel 8”?</h1>
+  <p class="sm mute" style="margin-bottom:20px">Check that the phone shows the same code. If it doesn’t, cancel: someone else may have used the code.</p>
+  ${matchCode('482913')}`, `<span style="margin-right:auto">${btn('Cancel', 'txt', '', 'auto')}</span>${btn('They match: link', 'p', '', 'auto')}`)}));
+
+wsx('Settings & sync pages', 'W34', 'Linked devices', 'mobile/src/components/LinkedDevices.tsx',
+  'M34 as a centred page; log out opens M34a in a dialog (no unlock prompt on the web).',
+  () => web('Settings', `
+  ${wtop('Linked devices', btn('Link a phone', 'p', 'plus', 'auto sm'), `<span class="link" style="font-weight:500">Sync</span>${I('cr', 'xs')}Linked devices`)}
+  <div class="group">${devRow('laptop', 'Chrome on Mac', 'This browser · Web', '')}${devRow('phone', 'iPhone', 'iOS · Active 2 min ago', '<span class="link sm">Log out</span>')}${devRow('phone', 'Pixel 8', 'Android · Active 3 days ago', '<span class="link sm">Log out</span>')}</div>
+  <div class="cap mute" style="margin:12px 4px">Up to 8 devices. Logging one out renews the keys, so it can’t read anything new.</div>`, {narrow: true}));
 
 /* ---- First run ---- */
 wsx('First run', 'W14', 'Onboarding — welcome', 'mobile/src/app/onboarding.tsx',
@@ -1643,7 +1790,7 @@ const DESC = {
   'Transactions':'The add menu, the full form for each type, editing and validation.',
   'Budgets & categories':'Budget and category management, and the shared look pickers (custom colour, icon pack).',
   'Settings & data':'Preferences, exchange rates, import / export.',
-  'Sync':'End-to-end encrypted sync: intro, auth flow, recovery key, status, unlock.',
+  'Sync':'Free, end-to-end encrypted sync with linked devices: link by QR code in either direction, approve behind the phone\'s unlock, linked devices, recovery, start over, renewing keys.',
   'Shell':'The web app from 768 up. Under 768 it is the mobile frames, full width. 768–1023: the dock becomes a 72px rail. 1024 and up: a 240px sidebar.',
   'Tab pages':'The four tabs on a wide page (up to 1200): grids instead of rails, tables instead of rows where there are columns to show.',
   'Detail pages':'Account and budget detail: the list on the left, the summary on the right, a crumb back instead of a back button.',
