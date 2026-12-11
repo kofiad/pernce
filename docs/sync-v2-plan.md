@@ -1134,8 +1134,15 @@ GET  /batches?since=<cursor>                    → {batches: [{seq, keyVersion,
   effective cutoff of `w` (4.1), else `keys_untrusted`. A batch above the
   device's own version makes it fetch `/keys` first.
 - **The sender** is bound by the AAD and repeated inside the plaintext;
-  the two must match the batch's `deviceId`. A batch from a device that
-  isn't in any list this device has accepted is rejected.
+  the two must match the batch's `deviceId`. A batch under the **current**
+  key from a device that isn't in any list this device has accepted is
+  rejected. Under an older key it is accepted (a device removed before this
+  one joined; the cutoff bounds what it could have written).
+- **First catch-up** (as built, #29). A device that joins without a
+  snapshot (a recovery, which starts at the oldest kept batch) has no chain
+  map, and senders' chains start mid-way. Until its first pull catches up,
+  it takes each sender's first batch as that sender's start, and accepts
+  senders it hasn't seen. After that, the normal rules apply.
 - **Hash chains** (from the research doc, 7.2). Each device numbers its
   batches from `deviceSeq` 1, with `prevHash` 32 zero bytes for the first,
   then the `batchHash` of its previous batch. A receiver keeps, per
@@ -1429,6 +1436,22 @@ Endpoints (`web/src/routes/sync.ts`, `web/src/sync/`):
   one suite that runs the real client against the real Hono app on
   in-memory libSQL, so the client is tested against the real server and
   not only against the fake.
+- **As built (#29, #30, #31, #33, 2026-12-11).** The v2 client lives in
+  `mobile/src/sync/v2/` next to v1 until phase 5 switches the screens to it
+  and deletes v1: `api.ts` (signed tokens, single flight, `clock_skew` and
+  `auth_replay` retries), `store.ts` (trust state, cursor, chains, the
+  sealed bundle and seed, the batch queue in `sync_outbox_batches`),
+  `trust.ts` (transition chain, bundle and list checks, rollback marks,
+  list expiry, fork detection), `relay.ts` (batches, hash chains, the
+  effective cutoff, handoffs), `account.ts` (every flow above) and
+  `engine.ts` (one run; the background task never rotates; a silent web
+  device rotates in the foreground; phones get `rotation` back for the
+  UI). The admin key and device secrets are injected (`context.ts`). Start
+  over: a device that lost everything doesn't know the key version, so a
+  wrong one is answered with `nextKeyVersion` once the code checks out (the
+  code isn't used up), and the client retries. Tests: `web/test-client/`
+  runs the real client, on the app's own SQLite code, against the real
+  server (`pnpm --filter @pernce/web test:client`, in CI's verify job).
 - QR codes:
   - **Showing:** `react-native-qrcode-svg` (on the existing
     `react-native-svg`), on phones and the web.

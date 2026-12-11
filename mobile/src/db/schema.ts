@@ -183,6 +183,29 @@ export const syncOversized = sqliteTable("sync_oversized", {
   collection: text("collection").notNull(),
 });
 
+/** Sync v2: batches this device has queued but the relay hasn't
+ * confirmed yet (src/sync/v2/outbox.ts), as their exact plaintext, so a
+ * retry sends the same batch (same deviceSeq, same hash) under whatever key
+ * is current. Device-local; never synced or backed up. */
+export const syncOutboxBatches = sqliteTable("sync_outbox_batches", {
+  deviceSeq: integer("device_seq").primaryKey(),
+  /** base64 of the batch plaintext (core syncBatch.ts) */
+  plaintext: text("plaintext").notNull(),
+});
+
+/** Sync v2: pulled records that decrypted but broke a rule here, kept to
+ * try again (the cursor is already past their batch). Their payload is
+ * plaintext, like the rest of the local database. Device-local. */
+export const syncRelayQuarantine = sqliteTable("sync_relay_quarantine", {
+  id: text("id").primaryKey(),
+  collection: text("collection").notNull(),
+  hlc: text("hlc").notNull(),
+  deleted: integer("deleted", { mode: "boolean" }).notNull(),
+  /** the record's JSON payload; empty for a tombstone */
+  payload: text("payload").notNull(),
+  reason: text("reason").notNull(),
+});
+
 /** Device-local key/value settings that never sync: this device's HLC node
  * id and last timestamp, app lock preference, onboarding state. */
 export const meta = sqliteTable("meta", {

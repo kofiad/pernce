@@ -58,6 +58,11 @@ jobs:
       # handlers over a local D1.
       - run: pnpm --filter @pernce/web test
       - run: pnpm run db:verify
+      # The real sync v2 client (mobile/src/sync/v2) against the real server.
+      - name: Install the app's dependencies for the client tests
+        working-directory: mobile
+        run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @pernce/web run test:client
       # The same sync checks on a local Cloudflare D1 (workerd, no login).
       - run: pnpm --filter @pernce/web run db:verify:d1
       # The API Worker's bundle, as `wrangler deploy` would upload it (no

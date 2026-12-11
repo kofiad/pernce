@@ -111,7 +111,7 @@ async function sendCode(email: string, purpose: Purpose, ctx: SyncContext) {
 /** Checks an emailed code and uses it up. Every guess counts, and the
  * count goes up before the comparison, so parallel guesses can't share one
  * attempt. */
-async function consumeCode(email: string, purpose: Purpose, code: string, ctx: SyncContext): Promise<void> {
+async function consumeCode(email: string, purpose: Purpose, code: string, ctx: SyncContext, { keep = false }: { keep?: boolean } = {}): Promise<void> {
   const where = and(eq(emailCodes.email, email), eq(emailCodes.purpose, purpose));
   const [token] = await ctx.db
     .update(emailCodes)
@@ -122,6 +122,8 @@ async function consumeCode(email: string, purpose: Purpose, code: string, ctx: S
   const expected = Buffer.from(token.codeHash, "hex");
   const given = Buffer.from(hashEmailCode(ctx.config.sessionSecret, email, purpose, code), "hex");
   if (!timingSafeEqual(expected, given)) throw invalidCode();
+  // Checked, but left for the real request (start over's key version answer).
+  if (keep) return;
   // Conditional on the hash, so two requests with the right code can't both use it.
   const [used] = await ctx.db
     .delete(emailCodes)
@@ -350,8 +352,13 @@ export async function startOverFinish(input: StartOverInput, ctx: SyncContext): 
   const pub = accountKey(input.accountPublicKey);
   const { list, listBytes, listSig } = await checkSignedList(ctx, input, pub);
   const keyVersion = account.keyVersion + 1;
-  if (list.listVersion !== 1 || list.keyVersion !== keyVersion || list.devices.length !== 1) {
-    throw invalidList(`a start over's list is version 1 at key version ${keyVersion}, with one device`);
+  if (list.listVersion !== 1 || list.devices.length !== 1) throw invalidList("a start over's list is version 1 with one device");
+  if (list.keyVersion !== keyVersion) {
+    // A device that lost everything can't know the key version. Tell it,
+    // but only once the code checks out (the code isn't used up), so the
+    // number of rotations doesn't leak to anyone who knows the email.
+    await consumeCode(input.email, "start_over", input.code, ctx, { keep: true });
+    throw new SyncHttpError(400, "invalid_list", `Sign the list at key version ${keyVersion}.`, { nextKeyVersion: keyVersion });
   }
   const device = list.devices[0];
   if (!(await deviceIsFree(ctx, device.id))) throw badRequest("That device id is already in use. Make a new one.");

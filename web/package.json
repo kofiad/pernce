@@ -27,6 +27,7 @@
     "db:migrate:d1:local": "wrangler d1 migrations apply DB --local",
     "db:seed": "tsx scripts/seed.ts",
     "db:verify": "tsx scripts/verify-sync.ts",
+    "test:client": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test --test-reporter=spec test-client/*.test.ts",
     "db:verify:d1": "tsx scripts/verify-d1.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tools.json && tsc --noEmit -p tests/site/tsconfig.json"
   },
