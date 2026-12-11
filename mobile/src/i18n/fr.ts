@@ -434,7 +434,7 @@ export const fr: Messages = {
     matchPhone: "Comme le téléphone",
     yourData: "Vos données",
     exportData: "Exporter les données",
-    importCsv: "Importer un CSV",
+    importData: "Importer des données",
     security: "Sécurité",
     appLock: "Verrouillage",
     noPasscodeBody: "Définissez d’abord un code (ou Face ID / empreinte) dans les réglages du téléphone.",

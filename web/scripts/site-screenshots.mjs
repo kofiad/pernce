@@ -50,7 +50,7 @@ async function loaded(browser, colorScheme) {
   await page.locator("input").first().fill("Demo");
   await page.getByText("Get started").click();
   await page.getByText("Settings").first().click();
-  await page.getByText("Import CSV").first().click();
+  await page.getByText("Import data", { exact: true }).first().click();
   const chooser = page.waitForEvent("filechooser");
   await page.getByText("Import data (JSON)").first().click();
   (await chooser).setFiles(backup);

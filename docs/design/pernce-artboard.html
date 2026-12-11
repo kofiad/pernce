@@ -1096,7 +1096,7 @@ ms('Settings & data', 'M23', 'Settings', 'mobile/src/app/settings.tsx',
   ${lbl('Preferences')}<div class="group">${setRow('user', 'Name', 'Ama')}${setRow('globe', 'Base currency', 'USD')}${setRow('tag', 'Categories', '14')}${setRow('swap', 'Exchange rates', 'Auto')}${setRow('mode', 'Appearance', 'System')}</div>
   ${lbl('Sync')}<div class="group">${setRow('cloud', 'Sync', '<span class="rs" style="gap:6px"><span class="dot" style="background:var(--pos)"></span>2 min ago</span>')}</div>
   <p class="cap stone" style="margin-top:8px">End-to-end encrypted. The server can’t read your data.</p>
-  ${lbl('Your data')}<div class="group">${setRow('upl', 'Export data')}${setRow('down', 'Import CSV')}</div>
+  ${lbl('Your data')}<div class="group">${setRow('upl', 'Export data')}${setRow('down', 'Import data')}</div>
   ${lbl('Security')}<div class="group">${setRow('face', 'App lock', '<span class="cap stone">Face ID</span>', '<span class="tg on"></span>')}</div>
   <div class="group" style="margin-top:24px"><div class="li"><span class="ib sm" style="color:var(--neg-t)">${I('trash', 's')}</span><span class="neg">Delete local data</span></div></div>
   <p class="cap stone" style="text-align:center;margin-top:24px">Pernce · 2026.10.0</p>`));
@@ -1409,7 +1409,7 @@ const settingsWide = () => `
   ${lbl('Preferences')}<div class="group">${setRow('user', 'Name', 'Ama')}${hov(setRow('globe', 'Base currency', 'USD'))}${setRow('tag', 'Categories', '14')}${setRow('swap', 'Exchange rates', 'Auto')}${setRow('mode', 'Appearance', 'System').replace('class="li"', 'class="li kf"')}</div>
   ${lbl('Sync')}<div class="group">${setRow('cloud', 'Sync', '<span class="rs" style="gap:6px"><span class="dot" style="background:var(--pos)"></span>2 min ago</span>')}</div>
   <p class="cap stone" style="margin-top:8px">End-to-end encrypted. The server can’t read your data.</p>
-  ${lbl('Your data')}<div class="group">${setRow('upl', 'Export data')}${setRow('down', 'Import CSV')}</div>
+  ${lbl('Your data')}<div class="group">${setRow('upl', 'Export data')}${setRow('down', 'Import data')}</div>
   <div class="group" style="margin-top:24px"><div class="li"><span class="ib sm" style="color:var(--neg-t)">${I('trash', 's')}</span><span class="neg">Delete local data</span></div></div>
   <p class="cap stone" style="text-align:center;margin-top:24px">Pernce · 2026.10.0</p>`;
 wsx('Settings & sync pages', 'W12', 'Settings', 'mobile/src/app/settings.tsx',

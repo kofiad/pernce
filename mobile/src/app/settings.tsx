@@ -145,7 +145,7 @@ export default function Settings() {
       <GroupLabel>{t.settings.yourData}</GroupLabel>
       <Group>
         <Row icon="upload" title={t.settings.exportData} onPress={() => router.push("/data")} />
-        <Row icon="download" title={t.settings.importCsv} onPress={() => router.push("/data")} />
+        <Row icon="download" title={t.settings.importData} onPress={() => router.push("/data")} />
       </Group>
 
       {/* No Face ID or passcode in a browser, so no app lock on web. */}

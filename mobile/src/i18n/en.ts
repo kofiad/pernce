@@ -435,7 +435,7 @@ export const en = {
     matchPhone: "Match your phone",
     yourData: "Your data",
     exportData: "Export data",
-    importCsv: "Import CSV",
+    importData: "Import data",
     security: "Security",
     appLock: "App lock",
     noPasscodeBody: "Set a device passcode (or Face ID / fingerprint) in your phone's settings first.",
