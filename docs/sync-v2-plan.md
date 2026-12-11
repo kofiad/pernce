@@ -1,9 +1,18 @@
 # Sync v2: linked devices instead of a shared password
 
-Status: **feature proposal**, going ahead as refined by
+Status: **being built** (epic #25), as refined by
 `docs/whatsapp-research.md` (see [roadmap.md](roadmap.md)). Revised after four
-reviews; decisions D1 to D10 are settled (section 10). Nothing here is
-built yet. `docs/sync.md` still describes the code as it is.
+reviews; decisions D1 to D10 are settled (section 10), D11 to D15 come
+from the relay revision. `docs/sync.md` still describes v1 until phase 7.
+
+**Relay revision (2026-12-11).** The research doc's section 7 is now
+folded into this plan, with exact formats. Where this plan and the
+research doc disagree, **this plan is now the newer one**. In short:
+the server keeps sealed **batches** for 30 days instead of every record
+(4.10), new devices catch up through a **handoff** stored in database
+chunks (4.11), the signed device list expires after 35 days and keys
+rotate monthly (4.5), devices are capped at 8, and recovery has no
+`recover/pull` (4.6).
 
 **Update 2026-12-06:** Pernce is now fully free, and sync goes in every
 build. The server becomes a **relay**: it holds undelivered changes, not
@@ -63,11 +72,12 @@ How it works, in short:
   is re-encrypted. Old keys can't be used to write records dated after a
   removal: each rotation fixes a cutoff that records under older keys must
   stay below (a backdated gap remains until phase 6, 4.5).
-- **Records, push/pull, HLC merge, quotas and limits stay as they are.**
-  Identity, authentication and key distribution change, and the record
-  AAD gains `keyVersion`, `hlc` and `deleted` (4.10), since the migration
-  wipes every record anyway. That also closes an integrity gap in today's
-  format (4.9).
+- **The server is a relay.** Devices send sealed **batches** of records
+  (4.10). The server numbers them, keeps them for 30 days and never sees
+  record ids, HLCs or tombstones. A newly linked or long-offline device
+  catches up from a **handoff**: a snapshot another device seals for it
+  (4.11). The HLC merge on the device stays as it is. That also closes an
+  integrity gap in today's format (4.9).
 
 **Cost.** About 6 to 8 weeks of focused work (section 11), for a sync that
 has one user today. That is why the plan is paused: it is worth building
@@ -181,10 +191,12 @@ Recovery:
                   (recovery needs the signing key, so its wrap holds both)
 
 Signed device list (replaces per-device certificates):
-  listBytes     = enc("pernce-devices-v1", listVersion, keyVersion, n,
+  listBytes     = enc("pernce-devices-v1", listVersion, keyVersion, issuedAt, n,
                       for each device, sorted by id:
                         id, name, platform, signPub, boxPub, adminPub, addedAt)
-  listSig       = Ed25519(accountSign, listBytes)
+  listSig       = Ed25519(accountSign, enc("pernce-devices-sig-v1", SHA-256(listBytes)))
+  issuedAt      when the list was signed (ms). A list older than 35 days
+                (listMaxAgeMs) is expired (4.5); n is at most 8 (maxDevices)
 
 Key transition (one per rotation, kept by the server as exact bytes):
   transitionBytes = enc("pernce-rotate-v1", fromVersion, toVersion,
@@ -303,7 +315,18 @@ Rules that the rest of the design depends on:
   it because `recoveryPub` and `recoveryAuth` are in the bundle and the
   secret isn't needed for sealing.
 - **The keyring only grows** (until a start over, 4.7). It adds 32 bytes per
-  rotation.
+  rotation, so about 400 bytes a year with monthly rotation. Batches live
+  30 days, so in practice only the last two or three versions are still
+  used, but keeping all of them costs nothing and keeps the rules simple.
+- **Lists expire** (D12). A device rejects a list whose `issuedAt` is more
+  than 35 days before its own clock, or more than `authSkewMs` after it.
+  Every rotation signs a new list, and keys rotate monthly (4.5), so an
+  honest account always has a fresh one. A stale list kept alive by a
+  removed device and the server stops working after 35 days at most.
+- **Every signature has its own label.** Lists and bundles are signed as
+  `enc(label, SHA-256(bytes))`, transitions, auth and head reports as
+  `enc(label, …)` directly, so no signed message can be mistaken for
+  another.
 
 Libraries and storage:
 
@@ -515,8 +538,10 @@ isn't its own sync server.
  accountPublicKey; B in list';
  keep env.seed sealed as it came
  "Join the account of <accountEmail>?"
- only after Join: POST /token, pull,
- push local data
+ only after Join: POST /token, wait
+ for A's handoff (4.11), import it,
+ pull batches after its seq, push
+ local data
 ```
 
 **The new device confirms which account it joins.** QR codes on a screen
@@ -581,7 +606,7 @@ Details:
 - **One approval per link.** The approve is conditional on the link not
   being approved yet. A second approval, from the same account or another
   one, gets `link_taken`.
-- **Device limit:** 10 per account. If the list is full, A's confirm screen
+- **Device limit:** 8 per account (`maxDevices`, D13). If the list is full, A's confirm screen
   asks which device to remove. The removal goes into the same `list'`, and A
   rotates right after the approval (4.5). These are two requests. If A
   crashes or goes offline between them, the approval has already set
@@ -597,6 +622,13 @@ Details:
   shows as a plain line of text.
 - **Notices.** Linking emails the account owner ("A new device, Pixel 8, was
   linked") and shows in the device list.
+- **History.** Right after a successful approve, A pulls up to the
+  server's current `seq` S and posts a handoff for B (4.11): the whole
+  synced state at S, sealed so only a holder of the current data key can
+  open it, and bound to B's device id. B imports it after **Join**, sets
+  its cursor to S and pulls the batches after S. If A goes away before the
+  upload finishes, B's handoff request stays open and any other device
+  answers it on its next sync.
 
 ### 4.5 Linked devices, removal and key rotation
 
@@ -655,7 +687,7 @@ re-encryption, so it is cheap:
 
 1. Fetch the current keys, list and transitions; verify them (below). Open
    the seed (the OS unlock on phones).
-2. **Pull everything** up to the server's current `seq`, applying it as
+2. **Pull every batch** up to the server's current `seq`, applying it as
    usual. The HLC receive rule leaves the device's HLC at or above every
    record it pulled. `cutoffHlc` = the device's HLC after that pull.
 3. Generate `dataKey_{v+1}` and `accountSign'`. `keyring' = keyring` with
@@ -836,6 +868,27 @@ What rotation protects, stated plainly:
   Until then it is a residual risk, listed in 4.9.
 - Re-encrypting old records would add nothing, so the plan doesn't do it.
 
+**Monthly rotation and list expiry** (D12). Keys also rotate when the
+current key version is 30 days old (`rotateAfterMs`), with nothing
+removed. The server records when each version started (`keyCreatedAt`:
+account creation, the last rotation or start over) and reports it. A
+server that lies about it can only delay the rotation, which it could do
+anyway by withholding, and list expiry still bounds what that buys. The
+same automatic-rotation rules apply as for `needs_rotation`: a web device
+does it silently on a foreground sync, a phone folds it into the next
+sensitive action, and otherwise a phone asks once a day from day 31
+("Pernce renews your sync keys every month"). Pull and token responses
+carry `keyCreatedAt` so every device knows when it is due. If no
+device rotates within 35 days, the list expires: devices stop pushing and
+pulling in state `keys_expired` ("Renew your sync keys to keep syncing")
+until a foreground device rotates. Local data is untouched, and nothing on
+the server is lost before the 30-day batch window closes.
+
+This bounds the damage a removed device and the server can do together:
+a fork or a kept-alive old list (above) stops being accepted 35 days
+after it was signed, and the old data keys stop opening anything new at
+the next monthly rotation.
+
 Limits:
 
 - Rotation runs only in the foreground app, never in the background sync
@@ -866,30 +919,32 @@ owner once when a device hasn't been active for 90 days.
    code (the request is silent whether or not the account exists).
 2. `POST /recover/confirm {email, code}` returns `{wrappedRecovery,
    accountPublicKey, keyVersion, list, listSig, transitions, recoverToken}`.
-   The token lasts 10 minutes and is renewed by each pull page it serves
-   (below), up to 2 hours in all. It finishes exactly one recovery.
+   The token lasts 10 minutes and finishes exactly one recovery.
 3. The user types the recovery key. The device derives `recoveryBox` and
    `recoveryAuth` and **checks the MAC first** (it rejects a wrap the server
    forged). Then it opens the wrap (bundle and seed), checks that the
    public key derived from the seed equals `accountPublicKey`, checks
    `bundleSig` and the list signature, and takes `chainHead` and the
    cutoffs from the bundle.
-4. **"Log out all other devices"** is checked by default. With it:
-   1. the device generates its keys and calls `POST /recover/remove
-      {recoverToken, listBytes', listSig'}`: a list holding only itself,
-      signed with the current `accountSign`. Every other device is out at
-      once and can't push (the same reason as removal in 4.5);
-   2. it **pulls everything** with the `recoverToken` (a read-only pull,
-      the same pages as `/pull`), applying the records to its local
-      database. Its HLC after the pull is the `cutoffHlc`;
-   3. it finishes with `POST /recover/finish {recoverToken, …rotation
-      fields}` (4.5, including `pulledSeq`), which also gets the `seq`
-      check.
+4. The device generates its keys and calls `POST /recover/finish
+   {recoverToken, listBytes', listSig', envelope}`: the current list plus
+   itself, signed with the current `accountSign`, and its own two-part
+   envelope (the seed sealed to its own `adminPub`).
+   **"Log out all other devices"** is checked by default. With it, `list'`
+   holds only the recovering device, so every other device is out at once
+   and can't push (the same reason as removal in 4.5), and the server sets
+   `needs_rotation`. There is no read-only `recover/pull` (D14): the
+   device now has its own token and pulls like any linked device.
+5. If a backup was restored first (`docs/whatsapp-research.md` 7.4), the
+   device sets its cursor to the backup's `seq` and pulls the batches
+   after it; otherwise it pulls everything the relay still keeps. With
+   "Log out all other devices", it then rotates right away (4.5), with the
+   seed it already holds in memory, so the cutoff comes after the pull.
+6. The owner gets an email: "A device was added with your recovery key".
 
-   Unchecked, it only adds itself (`list` + itself, signed with the current
-   `accountSign`, through `recover/finish`), with no removal and no
-   rotation. It then pulls with its own token as any linked device does.
-5. The owner gets an email: "A device was added with your recovery key".
+Without a backup and without a surviving device, recovery gets the
+account and its keys back, but only the changes still in the relay (the
+last 30 days). The recovery screen says so before it starts.
 
 Who can do what:
 
@@ -913,14 +968,15 @@ account key is the only way forward.
    `POST /start-over/finish {email, code, accountPublicKey, list (version
    1, only itself), envelope (both parts), wrappedRecovery}`. It runs at once, with no
    delay (D6). The server:
-   - wipes the records, transitions and devices in one `runBatch`;
+   - wipes the batches, handoffs, transitions and devices in one
+     `runBatch`;
    - sets `keyVersion + 1`, with **no** transition signature: the chain is
      broken on purpose, and a new one starts at this version (`chainHead_s`
      in 4.1, with `s` the new version). The list restarts at version 1;
    - emails the owner: "Your cloud copy was reset".
 
    The new device starts with a keyring holding only the new key, because
-   the old records are gone. The key version still goes up, so that no
+   the old batches are gone. The key version still goes up, so that no
    ciphertext from before can be confused with the new account's.
 3. A device that links again after `account_reset` first clears its
    high-water marks, chain heads and the device keys it remembered. Its
@@ -1026,8 +1082,10 @@ New:
     were offline during the removal, forge a recovery wrap until the next
     new recovery key, or slip in backdated records under old keys
     (detected, closed by default, or limited by the cutoff, as above);
-  - drop or roll back whole records (only the phase 6 digest detects
-    this);
+  - drop, reorder or replay batches: the per-sender hash chains (4.10)
+    detect it once a later batch from the same sender arrives; holding
+    back a sender's newest batches goes unnoticed until the phase 6
+    digest;
   - delete everything.
 
 Fixed by v2:
@@ -1043,28 +1101,128 @@ Unchanged:
 - The metadata leak, now including device count, names and last-active
   times.
 
-### 4.10 Record format
+### 4.10 Batches (the relay's record format)
 
-The migration (section 8) wipes every record on the server, so v2 changes
-the record format now rather than in a later phase that would need a
-per-record format flag and a downgrade check:
+The migration (section 8) wipes the server, so v2 changes the wire format
+now. The server no longer stores records. A device sends **batches**:
 
 ```text
-aad        = enc("pernce-record-v2", collection, id, keyVersion, hlc, deleted)
-ciphertext = seal(keyring[keyVersion], payload, aad)       live rows
-ciphertext = seal(keyring[keyVersion], empty, aad)         tombstones
+record      = enc("pernce-record-v2", collection, id, hlc, deleted, payload)
+                payload: UTF-8 JSON of the row; empty for a tombstone
+plaintext   = enc("pernce-batch-v1", deviceId, deviceSeq, prevHash, n,
+                  record_1, …, record_n)
+batchHash   = SHA-256(plaintext)
+aad         = enc("pernce-batch-aad-v1", keyVersion, deviceId)
+ciphertext  = nonce (24) || XChaCha20-Poly1305(keyring[keyVersion], nonce, plaintext, aad)
+POST /batches {keyVersion, ciphertext}          → {seq}
+GET  /batches?since=<cursor>                    → {batches: [{seq, keyVersion,
+                                                   deviceId, ciphertext}…], cursor,
+                                                   hasMore, keyVersion, listVersion,
+                                                   needsRotation, keyCreatedAt}
 ```
 
-- Tombstones carry a ciphertext too, so a device accepts a delete only if
-  it opens under the account's keys.
-- The server still sees `hlc`, `deleted` and `keyVersion` in plaintext
-  (merge order, cleanup, quotas need them). Changing any of them makes the
-  record fail to open, and it is rejected like any other record that
-  doesn't check out.
-- A record under an older key version must also be dated at or before
-  that version's `cutoffHlc` (4.5), so old keys can't be used to write
-  changes dated after a removal.
-- Today the AAD is only `(collection, id)` (`mobile/src/sync/crypto.ts`).
+- **The server sees** only the account, the sending device, the key
+  version, the size and the time. Record kinds, ids, HLCs and tombstones
+  are inside the ciphertext. Padding sizes is hardening (#40).
+- **Limits.** One batch is at most 64 KiB of ciphertext (`batchBytes`) and
+  200 records (`batchRecords`); a device splits a bigger outbox into
+  several batches. A pull page returns at most 200 batches.
+- **Key version.** `POST /batches` requires the account's current
+  `keyVersion` (else `key_changed`); the AAD binds it, so the server can't
+  relabel a batch. A pulled batch under an older version `w` opens with
+  `keyring[w]`, and **each record in it** must have an HLC at or below the
+  effective cutoff of `w` (4.1), else `keys_untrusted`. A batch above the
+  device's own version makes it fetch `/keys` first.
+- **The sender** is bound by the AAD and repeated inside the plaintext;
+  the two must match the batch's `deviceId`. A batch from a device that
+  isn't in any list this device has accepted is rejected.
+- **Hash chains** (from the research doc, 7.2). Each device numbers its
+  batches from `deviceSeq` 1, with `prevHash` 32 zero bytes for the first,
+  then the `batchHash` of its previous batch. A receiver keeps, per
+  sender, the last `(deviceSeq, batchHash)` it applied:
+  - `deviceSeq` = last + 1 and `prevHash` = last hash: apply it;
+  - the same `deviceSeq` and the same hash: a retry, skip it;
+  - anything else is a gap, a reorder, a replay or a fork. The receiver
+    stops at that batch and doesn't move its cursor past it. It tries
+    again on later syncs; after a day it shows an error and files a
+    handoff request (4.11), whose snapshot and chain map replace its own.
+- **The outbox seals a batch once** and keeps the ciphertext until the
+  server returns a `seq`, sending one batch at a time. A retry therefore
+  sends the same plaintext and never skips a `deviceSeq`. If the batch is
+  refused with `key_changed`, it is re-sealed under the new key: the same
+  plaintext, so the same `deviceSeq` and hash.
+- **Kept 30 days** (`batchTtlMs`), whether or not every device has read
+  them, because a device restored from a backup made at `seq` S needs
+  every batch after S (D11). The daily cron deletes older batches and
+  records the highest deleted `seq` as the account's `pruned_seq`. A pull
+  with `since < pruned_seq` gets `410 cursor_expired`, and the device
+  catches up through a handoff.
+- **No per-device cursor on the server.** Each device keeps its own and
+  sends it with each pull, so a pull writes nothing.
+- **What the AAD and the seal give.** The server can't invent or change a
+  record, a tombstone or an HLC, because all of them are inside the
+  authenticated plaintext. Today's format leaves `hlc` and `deleted` in
+  plaintext outside the AAD (4.9). A removed device with old keys is the
+  exception, bounded by the cutoff.
+
+### 4.11 Handoffs (catching up without a server copy)
+
+A **handoff** carries the whole synced state from one device to another.
+It is used after a link (4.4), when a device's cursor has expired, and when
+its hash chains can't be repaired.
+
+```text
+snapshot    = enc("pernce-snapshot-v1", S, m,
+                  for each sender, sorted by id: deviceId, deviceSeq, batchHash,
+                  n, record_1, …, record_n)
+                S: the seq the source had applied when it took the snapshot;
+                the chain map is the source's per-sender state at S;
+                records are every synced row, tombstones included, in the
+                record form of 4.10
+blobKey     = 32 random bytes
+blob        = nonce (24) || XChaCha20-Poly1305(blobKey, nonce, snapshot,
+                                              enc("pernce-snapshot-aad-v1", handoffId))
+descriptor  = enc("pernce-handoff-v1", handoffId, targetDeviceId, sourceDeviceId,
+                  S, SHA-256(blob), size, blobKey)
+sealedDesc  = nonce || XChaCha20-Poly1305(keyring[keyVersion], nonce, descriptor,
+                                         enc("pernce-handoff-aad-v1", keyVersion,
+                                             handoffId, targetDeviceId))
+```
+
+- **Sealed under the current data key**, not to the target's `boxPub`:
+  `sealTo` is anonymous, so the server could seal a snapshot of its own to
+  the target, while only a device holding the current data key can make a
+  descriptor that opens. The target checks that `keyVersion` is the current
+  one, that the descriptor names it, and the blob's hash and size. A
+  removed device holds only older keys, so it can't make a handoff after
+  the rotation that removed it (D15).
+- **Storage: database chunks** (D16: D1/libSQL, not R2). The blob is
+  uploaded in chunks of at most 512 KiB (`handoffChunkBytes`), as rows of
+  `sync_handoff_chunks`, up to 16 MiB in all (`handoffBytes`). Chunk rows
+  stay under D1's 2 MB row limit and Vercel's 4.5 MB body limit.
+- **Flow.**
+  1. The target asks: after a link, `POST /handoffs/request` is implied by
+     the approve; after `cursor_expired` or a broken chain, the target
+     sends it. The request is a flag on its device row with a time.
+  2. Pull responses list the open requests (`handoffRequests: [deviceId…]`)
+     to every other device. The first one that sees a request (a
+     foreground sync or the background task) pulls up to the server's
+     `seq`, takes the snapshot at that S, and calls `POST /handoffs
+     {targetDeviceId, sealedDesc, size, chunks}`, then `PUT
+     /handoffs/:id/chunks/:n` for each chunk, then `POST
+     /handoffs/:id/complete`. A second source gets `handoff_taken` until
+     the first one's handoff expires unfinished (10 minutes).
+  3. The target polls `GET /handoffs` (its own, completed), downloads the
+     chunks, checks everything above, imports the records through the
+     usual merge (HLC last-writer-wins, so its own unsynced edits survive),
+     replaces its chain map with the snapshot's, sets its cursor to S and
+     sends `DELETE /handoffs/:id`, which deletes the chunks. Then it pulls
+     the batches after S.
+  4. A handoff that isn't collected is deleted after 7 days
+     (`handoffTtlMs`). S is never older than the batches still kept,
+     because batches live 30 days.
+- **No other device.** A target with no peer left restores a backup
+  (research doc 7.4) or recovers (4.6).
 
 ## 5. Server changes (`web/`)
 
@@ -1072,20 +1230,23 @@ Schema (`web/src/db/schema.ts`, then `pnpm run db:generate`; D1-compatible):
 
 | Table | Change |
 |---|---|
-| `sync_users` | Drop `auth_hash`, `kdf`, `wrapped_key_password`, `verified_at` (accounts are created verified). Replace `wrapped_key_recovery` with `wrapped_recovery`. Add `account_public_key`, `device_list` (the exact signed `listBytes`, a blob), `device_list_sig`, `list_version`, `needs_rotation`, `reset_at`. Keep `email`, `key_version`, `seq`, `storage_bytes`. |
-| `sync_devices` (new) | `id` (client UUID, primary key, unique across all accounts: a link or verify with an id that exists is rejected), `user_id`, `name`, `platform`, `sign_public_key`, `box_public_key`, `admin_public_key`, `envelope_data` and `envelope_seed` (the two parts, current version only: the keyring makes older envelopes unnecessary), `head_key_version`, `head_chain`, `head_sig`, `last_auth_ts`, `last_seen_at` (written at most hourly), `idle_notified_at`, `created_at`. Index on `user_id`. Rewritten from the signed list on every list change, in the same batch. |
+| `sync_users` | Drop `auth_hash`, `kdf`, `wrapped_key_password`, `verified_at` (accounts are created verified). Replace `wrapped_key_recovery` with `wrapped_recovery`. Add `account_public_key`, `device_list` (the exact signed `listBytes`, a blob), `device_list_sig`, `list_version`, `needs_rotation`, `key_created_at`, `pruned_seq`, `reset_at`. Keep `email`, `key_version`, `seq`, `storage_bytes` (now the size of the kept batches and handoffs). |
+| `sync_devices` (new) | `id` (client UUID, primary key, unique across all accounts: a link or verify with an id that exists is rejected), `user_id`, `name`, `platform`, `sign_public_key`, `box_public_key`, `admin_public_key`, `envelope_data` and `envelope_seed` (the two parts, current version only: the keyring makes older envelopes unnecessary), `head_key_version`, `head_chain`, `head_sig`, `last_auth_ts`, `last_seen_at` (written at most hourly), `idle_notified_at`, `handoff_requested_at`, `created_at`. Index on `user_id`. Rewritten from the signed list on every list change, in the same batch. |
 | `sync_reset_devices` (new) | Device ids deleted by a start over, with `user_id` and `reset_at`, so they get `account_reset` rather than `device_removed`. Pruned after 90 days. |
 | `sync_key_transitions` (new) | `(user_id, to_version)` primary key, `transition_bytes` (the exact signed bytes, a blob: from and to version, new public key, list version, `cutoffHlc`), `sig`. Small, never pruned, deleted by start over. |
 | `sync_links` (new) | `id` (client-made `linkId`), `kind` (`request`/`offer`), `user_id` (for offers, and set on approval), `poll_token_hash`, the request fields and `mac`, the approval fields (`list`, `list_sig`, `envelope`, `tag`, `approved_at`; approve is conditional on `approved_at` being null), `expires_at`. Expired rows are ignored on read and pruned by `pruneSyncData`. |
 | `sync_sessions` | Drop. |
-| `email_tokens` | Purposes become `verify`, `recover`, `start_over`. |
-| `sync_records` | Unchanged columns. Tombstones now carry a ciphertext (4.10), so `ciphertext` is no longer null for deleted rows; the record AAD itself is invisible to the server. |
+| `email_tokens` | Keyed by `(email, purpose)` instead of the user id, because accounts exist only once verified. Purposes become `verify`, `recover`, `start_over`. |
+| `sync_records` | Drop (D11). |
+| `sync_batches` (new) | `(user_id, seq)` primary key, `key_version`, `device_id`, `ciphertext` (base64, ≤ 64 KiB of bytes), `size`, `created_at`. Deleted by the daily cron after 30 days, which raises `pruned_seq`. |
+| `sync_handoffs` (new) | `id` (server UUID), `user_id`, `target_device_id`, `source_device_id`, `sealed_desc`, `size`, `chunks`, `completed_at`, `expires_at` (10 minutes until completed, then 7 days). |
+| `sync_handoff_chunks` (new) | `(handoff_id, n)` primary key, `data` (base64, ≤ 512 KiB of bytes). Deleted with their handoff. |
 
 Endpoints (`web/src/routes/sync.ts`, `web/src/sync/`):
 
 | Remove | Add or keep |
 |---|---|
-| `prelogin`, `login`, `refresh`, `logout`, `reset`, `reset/confirm`, `PUT keys` | `signup` (email only), `verify` (creates the account and first device), `token`, `link` (POST: a request from a new device, or an offer with an access token), `link/:id` (GET: by the new device with its poll token, by the approver with an access token), `link/:id/join`, `link/:id/approve`, `devices` (GET, with head reports), `devices/remove`, `devices/leave`, `devices/head` (POST: this device's head report), `rotate`, `keys` (GET: own envelope, transitions since `?from=`, list and signature, account public key, head reports, `needs_rotation`), `recover`, `recover/confirm`, `recover/remove`, `recover/pull` (read-only, with the `recoverToken`), `recover/finish`, `start-over`, `start-over/finish`. Kept as is: `push`, `pull` (responses also carry `keyVersion`, `listVersion`, `needs_rotation`), `records` (DELETE), `account` (DELETE now needs a fresh device signature in the body, `Ed25519(deviceSign, enc("pernce-delete-account-v1", audience, deviceId, ts))`, checked with the same audience, ±2-minute and `last_auth_ts` rules as `/token`, instead of the auth key). |
+| `prelogin`, `login`, `refresh`, `logout`, `reset`, `reset/confirm`, `PUT keys` | `signup` (email only), `verify` (creates the account and first device), `token`, `link` (POST: a request from a new device, or an offer with an access token), `link/:id` (GET: by the new device with its poll token, by the approver with an access token), `link/:id/join`, `link/:id/approve`, `devices` (GET, with head reports), `devices/remove`, `devices/leave`, `devices/head` (POST: this device's head report), `rotate`, `keys` (GET: own envelope, transitions since `?from=`, list and signature, account public key, head reports, `needs_rotation`), `recover`, `recover/confirm`, `recover/finish`, `start-over`, `start-over/finish`, `batches` (POST a batch, GET after a cursor; 4.10), `handoffs` (GET own; POST from a source), `handoffs/request`, `handoffs/:id/chunks/:n` (PUT, GET), `handoffs/:id/complete`, `handoffs/:id` (DELETE). Removed with the records: `push`, `pull`, `records` (DELETE: a start over or account deletion clears the relay). Kept: `account` (DELETE now needs a fresh device signature in the body, `Ed25519(deviceSign, enc("pernce-delete-account-v1", audience, deviceId, ts))`, checked with the same audience, ±2-minute and `last_auth_ts` rules as `/token`, instead of the auth key). |
 
 - **List rules** (the core of the server's job). An accepted list must
   have `listVersion = current + 1` and a valid signature, and may differ
@@ -1097,8 +1258,7 @@ Endpoints (`web/src/routes/sync.ts`, `web/src/sync/`):
   | `devices/remove` | remove one or more other devices, never the caller, same `keyVersion` | current key (sets `needs_rotation`) |
   | `devices/leave` | remove the calling device only | current key |
   | `rotate` | no change to the devices; `keyVersion + 1`; also `seq = pulledSeq` and the transition fields of 4.5 | new key, plus the transition |
-  | `recover/remove` | remove every device (the recovering device isn't in the list yet), same `keyVersion` | current key (sets `needs_rotation`) |
-  | `recover/finish` | add itself (with a rotation after `recover/remove`, or without one) | new key plus transition, or the current key |
+  | `recover/finish` | add itself, optionally remove every other device, same `keyVersion` | current key (removals set `needs_rotation`) |
   | `start-over/finish` | a new version-1 list | new account key |
 
 - **Signatures** are verified over the exact bytes received. New public
@@ -1121,7 +1281,8 @@ Endpoints (`web/src/routes/sync.ts`, `web/src/sync/`):
   - `link` and `link/:id/join` per IP (unauthenticated writes);
   - `token` per device;
   - `recover` and `start-over` the same as `reset` today;
-  - `recover/pull` per `recoverToken`, with the token's 2-hour cap.
+  - `batches` (POST) and `handoffs` per device, with the storage quota
+    (kept batches plus handoffs, 64 MiB per account) as the hard bound.
 
   The in-memory limiter is close to useless on Workers
   (`docs/web-deployment.md`), so these endpoints need the durable limiter
@@ -1140,9 +1301,9 @@ Endpoints (`web/src/routes/sync.ts`, `web/src/sync/`):
     approve whose added entry differs from the stored request), each
     transition-field check on `rotate`, `seq_changed` when a push lands
     between pull and rotate, a removed device's push rejected right after
-    `devices/remove`, the recovery sequence (`recover/remove`,
-    `recover/pull` renewing the token, `recover/finish` with the `seq`
-    check), a second approve (`link_taken`), two token requests with the
+    `devices/remove`, recovery with and without logging out the others,
+    `cursor_expired` after the prune, a handoff from request to delete
+    (one source only, chunks, expiry), a second approve (`link_taken`), two token requests with the
     same `ts`, the Ed25519 registration and canonical-`S` checks, a
     small-order public key rejected, both envelope parts stored and
     returned, rotation chunking under the
@@ -1178,26 +1339,34 @@ Endpoints (`web/src/routes/sync.ts`, `web/src/sync/`):
     check when a seed is opened;
   - the recovery-key derivations, the recovery MAC, the link MAC, tag and
     matching code;
-  - the v2 record AAD and sealed tombstones (4.10).
+  - batch sealing and opening, record encoding, the per-sender hash
+    chain, snapshots and handoff descriptors (4.10, 4.11).
 
   Drop `derivePasswordKeys`.
 - `mobile/src/sync/account.ts`: rewritten around `createAccount`,
   `startLink`/`joinLink`/`pollLink` (new device), `offerLink`/`approveLink`
   (linked device), `listDevices`/`removeDevices` (remove, then rotate)/
-  `leave`, `recover*` (with `recover/remove`, the read-only pull and the
-  rotation),
+  `leave`, `recover*` (with "Log out all other devices", then a pull and
+  the rotation),
   `newRecoveryKey` (a rotation), `requestStartOver`/`finishStartOver`, `deleteCloudAccount`.
 - `mobile/src/sync/api.ts`: access tokens from `POST /token`, with the
   single-flight and retry rules of 4.3 (shared with account deletion). A
   401 gets a new token once. `device_removed` and `account_reset` call
   `onSessionEnded` with the reason.
 - `mobile/src/sync/engine.ts`:
-  - Decrypt pulled records with `keyring[record.keyVersion]`, and reject
-    records under an older version dated after its effective cutoff
-    (`keys_untrusted`, naming the record).
-  - A record with a `keyVersion` above the device's own triggers `/keys`
-    and adoption, then the pull continues. A record that should open but
-    doesn't stops sync in `keys_untrusted`, naming the record.
+  - The outbox becomes a queue of sealed batches (4.10): rows are
+    gathered, encoded, sealed once and kept until the server returns a
+    `seq`.
+  - Open pulled batches with `keyring[batch.keyVersion]`, check the
+    sender's hash chain, and reject records in a batch under an older
+    version dated after its effective cutoff (`keys_untrusted`, naming
+    the record).
+  - A batch with a `keyVersion` above the device's own triggers `/keys`
+    and adoption, then the pull continues. A batch that should open but
+    doesn't stops sync in `keys_untrusted`, naming the batch.
+  - `cursor_expired` or a chain gap older than a day files a handoff
+    request; open requests from other devices are answered (4.11), in the
+    background task too.
   - Before rotating, pull up to the server's `seq` and use the HLC after
     that pull as `cutoffHlc`; on `seq_changed`, pull again and retry, up
     to five times. Removals go through `devices/remove` first.
@@ -1206,8 +1375,8 @@ Endpoints (`web/src/routes/sync.ts`, `web/src/sync/`):
   - Adopting a rotation checks `bundleSig` and stores the seed part
     unopened, so it works in the background task.
   - On a key change, verify the transition chain and adopt the new bundle
-    without a resync. Keep the resync only for a start over, which wipes the
-    records.
+    without a resync. A start over wipes the relay; linking again starts
+    from a handoff.
   - Rotate when `needs_rotation` is set, only when the caller says it's a
     foreground run (`runSync({ foreground: true })`), following the
     automatic-rotation rules of 4.5 (web first, then with the next
@@ -1220,8 +1389,9 @@ Endpoints (`web/src/routes/sync.ts`, `web/src/sync/`):
   - Check head reports from every device ever seen, on every `/keys` and
     `/devices` response, post this device's own, and go to `keys_untrusted`
     on a mismatch, naming the device that disagrees (4.5).
-  - Read `needs_rotation`, `keyVersion` and `listVersion` from token and
-    pull responses.
+  - Read `needs_rotation`, `keyVersion`, `listVersion`, `keyCreatedAt` and
+    `handoffRequests` from token and pull responses; reject an expired
+    list (`keys_expired`) and rotate when the key is 30 days old (4.5).
 - `mobile/src/sync/secretKeys.ts` / `context.ts`: store the device keys,
   the bundle key, and the version high-water marks in the secret store; the
   bundle sealed under the bundle key in the database (4.1). Remove
@@ -1243,7 +1413,7 @@ Endpoints (`web/src/routes/sync.ts`, `web/src/sync/`):
   "Link again" instead.
 - `mobile/src/sync/state.ts`: states `on`, `linking`, `needs_link`,
   `removed` (replaces `signed_out`: "This device was logged out from
-  another device"), `account_reset`, `keys_untrusted`.
+  another device"), `account_reset`, `keys_untrusted`, `keys_expired`.
 - `mobile/src/sync/test-server.ts`: move the fake server to v2. Also add
   one suite that runs the real client against the real Hono app on
   in-memory libSQL, so the client is tested against the real server and
@@ -1257,8 +1427,8 @@ Endpoints (`web/src/routes/sync.ts`, `web/src/sync/`):
     `plugins/withoutSyncModules.js`, together with the camera permission
     text.
 
-  Both are personal-build only and are reached only through `syncApp()`
-  (the ESLint rule). Camera and QR code live in components.
+  Both are personal-build only until #38 ships sync in the store app, and
+  are reached only through `syncApp()` (the ESLint rule). Camera and QR code live in components.
 
 ## 7. UI and design (`docs/design/` first)
 
@@ -1334,8 +1504,9 @@ don't:
    to "not yet pushed"), so edits that never reached the server aren't
    lost. It keeps its local data and goes to the Sync intro.
 6. On the device with the most complete data, create a new account. Link
-   the others. Each pulls first, then pushes all its rows, and the HLC
-   merge settles overlaps as it does today.
+   the others. Each imports the handoff from the approving device first,
+   then pushes all its rows in batches, and the HLC merge settles overlaps
+   as it does today.
 
 For the record, the rejected option B (an in-place upgrade through a
 `POST /migrate` authenticated with a v1 session) would have needed a new
@@ -1348,9 +1519,9 @@ not the bundle.
 |---|---|---|
 | 0 | ~~Diagnose the password-reset bug.~~ **Done 2026-11-27** (section 2): autofill, fixed in v1. | — |
 | 1 | Design frames (section 7). | Frames reviewed. |
-| 2 | Core: wire types, `enc()`, the list and bundle encoders, crypto (`@noble/curves`, one Ed25519 behaviour, public key checks), `sealTo`, list, transition (with `cutoffHlc`) and chain-head verification, chain start, head reports, recovery derivations, link MAC/tag/SAS, `bundleSig` and two-part envelopes, the v2 record AAD and the effective-cutoff rule, the HLC drift bound, test vectors including the Ed25519 edge cases. | `pnpm test` and mobile `pnpm test` green; every verifier agrees on the registration and canonical-`S` checks, and the other Ed25519 answers are recorded. |
-| 3 | Server: schema, endpoints, list rules, `devices/remove`, the recovery endpoints (`recover/remove`, `recover/pull`), two-part envelopes, transition-field checks, the `seq` check on `rotate`, one approval per link, head reports, `account_reset`, `SYNC_PUBLIC_ORIGIN`, rate limits, prune, the new emails, hourly `last_seen_at`, checks on libSQL and D1, HTTP tests, Worker dry run and the CPU measurement. | Full CI set green (`db:verify`, `db:verify:d1`, `test:web`, `build:worker`), CPU within the free plan. |
-| 4 | Client: account, linking (both modes, account confirmation, matching code, Cancel as leave), devices, two-step removal, rotation with pull-then-cutoff, keyring with effective cutoffs, fork detection against every device ever seen, the bundle sealed at rest, two-part envelopes with the seed kept sealed to the admin key, recovery with remove, read-only pull and rotation, the automatic-rotation rules, the v2 record format, engine changes, v2 fake server plus one real-server suite. | Mobile tests cover: link in both modes; remove and rotate (with and without a new recovery key); a device that keeps pushing still gets removed (remove first, then the rotation succeeds); recovery with "Log out all other devices" pulling with the `recoverToken` across a token renewal, then rotating; an inflated earlier cutoff not widening the effective cutoff; a remote HLC beyond the drift bound ignored by the clock; a transition with a far-future `cutoffHlc` rejected; adopting a rotation in the background without opening the seed; a forged data part paired with a genuine seed part rejected (`bundleSig`); an opened seed whose public key doesn't match; an offline device catching up across **two** rotations; two rotations racing; a push racing a rotation (`seq_changed`, then success); two token requests racing; recover with and without logging out the others; start over (`account_reset`, then linking again clears the marks); a device removed mid-sync; a crash between approve and rotate; Cancel at "Join the account of …?" uploads nothing and takes B out of the list; a record with a `keyVersion` above the device's own; a newly linked device checking head reports with the `chainHead` from its bundle; and rejection of: a forged envelope at link time (bad tag), a forged bundle whose seed doesn't match the account public key, a bundle whose `chainHead` doesn't match the transitions, a forged recovery wrap (bad MAC), a server re-adding a removed device, an unsigned key transition, a transition with mismatched fields, a rolled-back list, the Ed25519 edge cases, a forked chain from a removed device whose list leaves out the honest devices (caught on the honest side), a record under an old key dated after its effective cutoff (`keys_untrusted`), a tombstone or HLC changed by the server, and a second join in mode 2 (`link_taken`). |
+| 2 | Core: wire types, `enc()`, the list and bundle encoders, crypto (`@noble/curves`, one Ed25519 behaviour, public key checks), `sealTo`, list, transition (with `cutoffHlc`) and chain-head verification, chain start, head reports, recovery derivations, link MAC/tag/SAS, `bundleSig` and two-part envelopes, list expiry, the batch format with per-sender hash chains, snapshots and handoff descriptors, the effective-cutoff rule, the HLC drift bound, test vectors including the Ed25519 edge cases (#27). | `pnpm test` and mobile `pnpm test` green; every verifier agrees on the registration and canonical-`S` checks, and the other Ed25519 answers are recorded. |
+| 3 | Server (#28): schema, endpoints, list rules, `devices/remove`, the recovery endpoints, batches with the 30-day prune and `cursor_expired`, handoffs in database chunks, two-part envelopes, transition-field checks, the `seq` check on `rotate`, one approval per link, head reports, `account_reset`, `SYNC_PUBLIC_ORIGIN`, rate limits, prune, the new emails, hourly `last_seen_at`, checks on libSQL and D1, HTTP tests, Worker dry run and the CPU measurement. | Full CI set green (`db:verify`, `db:verify:d1`, `test:web`, `build:worker`), CPU within the free plan. |
+| 4 | Client (#29, #30, #31, #33): account, linking, the batch outbox and pull with hash chains, handoffs (answering and importing), list expiry and monthly rotation, (both modes, account confirmation, matching code, Cancel as leave), devices, two-step removal, rotation with pull-then-cutoff, keyring with effective cutoffs, fork detection against every device ever seen, the bundle sealed at rest, two-part envelopes with the seed kept sealed to the admin key, recovery with remove, read-only pull and rotation, the automatic-rotation rules, the v2 record format, engine changes, v2 fake server plus one real-server suite. | Mobile tests cover: link in both modes; remove and rotate (with and without a new recovery key); a device that keeps pushing still gets removed (remove first, then the rotation succeeds); recovery with "Log out all other devices" pulling with the `recoverToken` across a token renewal, then rotating; an inflated earlier cutoff not widening the effective cutoff; a remote HLC beyond the drift bound ignored by the clock; a transition with a far-future `cutoffHlc` rejected; adopting a rotation in the background without opening the seed; a forged data part paired with a genuine seed part rejected (`bundleSig`); an opened seed whose public key doesn't match; an offline device catching up across **two** rotations; two rotations racing; a push racing a rotation (`seq_changed`, then success); two token requests racing; recover with and without logging out the others; start over (`account_reset`, then linking again clears the marks); a device removed mid-sync; a crash between approve and rotate; Cancel at "Join the account of …?" uploads nothing and takes B out of the list; a record with a `keyVersion` above the device's own; a newly linked device checking head reports with the `chainHead` from its bundle; and rejection of: a forged envelope at link time (bad tag), a forged bundle whose seed doesn't match the account public key, a bundle whose `chainHead` doesn't match the transitions, a forged recovery wrap (bad MAC), a server re-adding a removed device, an unsigned key transition, a transition with mismatched fields, a rolled-back list, the Ed25519 edge cases, a forked chain from a removed device whose list leaves out the honest devices (caught on the honest side), a record under an old key dated after its effective cutoff (`keys_untrusted`), a tombstone or HLC changed by the server, and a second join in mode 2 (`link_taken`). |
 | 5 | UI: screens, QR code and camera, the admin key behind the OS unlock (personal build only), non-extractable WebCrypto keys and the AES-GCM bundle key on the web, Playwright on the web build, device test on iOS and Android (including a biometrics change on Android invalidating the admin key). | Link phone→web (mode 1), web→phone (mode 2, matching codes), phone→phone. Remove a device, and the others keep syncing. Sensitive actions on phones can't run without the unlock, and the server's copy of a phone's envelope can't be opened into the account key with the device keys alone. Removing a device doesn't by itself cause a Face ID prompt on another phone when a web device is active. |
 | 6 | Hardening: a state digest (LTHash-like) over `(id, hlc, keyVersion)` to detect dropped or rolled-back records. Each rotation also commits to the digest of the records under the old version, which closes the backdated-record gap (4.5). | Optional and separately reviewable. |
 | 7 | Migration (section 8, in its order), rewrite `docs/sync.md`, update `mobile/README.md` "Sync", `docs/web-deployment.md` (owner's checklist before sync goes public: durable rate limiter, start-over delay), `CHANGELOG.md`. | Old code and tables gone, docs match the code. |
@@ -1417,6 +1588,23 @@ bug's cause.
   *Rejected alternative (fourth review):* a UI-only check, which is
   simpler but leaves the account key readable to anyone with the device
   keys.
+
+- **D11. Relay, not a copy.** *Settled 2026-12-06 (roadmap), formats
+  2026-12-11.* The server keeps sealed batches for 30 days, whether read or
+  not, and no record table (4.10). Deleting a batch as soon as every device
+  has read it was rejected: a single-device user's batches would vanish in
+  seconds, and a restore from a backup would have nothing to catch up from.
+- **D12. List expiry and monthly rotation.** *Settled 2026-12-11.* Lists
+  older than 35 days are rejected, and keys rotate when the current version
+  is 30 days old, under the automatic-rotation rules (4.5).
+- **D13. At most 8 devices**, down from 10, to bound handoff and list work.
+- **D14. No `recover/pull`.** *Settled 2026-12-11.* A recovering device joins
+  the list through `recover/finish` and pulls with its own token (4.6).
+- **D15. Handoff descriptors are sealed under the current data key**, not
+  to the target's `boxPub` (4.11). `sealTo` is anonymous, so a sealed box
+  alone would let the server hand a device a snapshot it made itself.
+- **D16. Handoff blobs live in database chunks** (D1 on Workers, libSQL on
+  Vercel), not R2, so both hosts work the same and nothing new is set up.
 
 ## 11. Risks
 

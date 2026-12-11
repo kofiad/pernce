@@ -469,8 +469,14 @@ device online, or a backup, to catch up. Section 9 records this trade-off.
 
 ## 7. Proposed design for Pernce
 
-This is a sketch for the issues. The exact formats belong in the v2 plan
-once its phases restart.
+This is a sketch for the issues. **The exact formats are now in the v2
+plan** (2026-12-11: sections 4.10 batches, 4.11 handoffs, 4.5 list expiry
+and monthly rotation, 4.6 recovery, decisions D11 to D16), and where they
+differ from this section, the plan is newer. The main differences: handoff
+descriptors are sealed under the current data key rather than to the
+target's `boxPub` (D15), handoff blobs live in database chunks rather than
+R2 (D16), and the batch AAD leaves out the account id, which the data key
+already implies.
 
 ### 7.1 What the server stores (relay-only)
 
