@@ -171,6 +171,7 @@ describe("sync v2 client against the real server", async () => {
     const stored = await new Promise<Record<string, CryptoKey | Uint8Array>>((resolve) => {
       const req = (indexedDB as unknown as { open(): { onsuccess?: () => void; result: { transaction(): { objectStore(): { get(k: string): { onsuccess?: () => void; result: Record<string, CryptoKey> } } } } } }).open();
       req.onsuccess = () => {
+        // eslint-disable-next-line no-restricted-syntax -- IndexedDB's transaction, not D1's
         const g = req.result.transaction().objectStore().get("device");
         g.onsuccess = () => resolve(g.result);
       };
