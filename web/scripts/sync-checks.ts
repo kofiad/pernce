@@ -350,7 +350,9 @@ export async function runSyncChecks(db: DbClient): Promise<number> {
     wrappedRecovery: b64(300),
     envelope: envelope(),
   });
-  check("A start over must go up one key version", err(await call("POST", "/start-over/finish", soBody(2))) === "invalid_list");
+  const wrongVersion = await call("POST", "/start-over/finish", soBody(2));
+  check("A start over at the wrong key version is told the next one, once the code checks out", err(wrongVersion) === "invalid_list" && wrongVersion.body.nextKeyVersion === 3);
+  check("...but not with a wrong code", (await call("POST", "/start-over/finish", { ...soBody(2), code: lastCode(email) === "000000" ? "111111" : "000000" })).body.nextKeyVersion === undefined);
   const so = await call("POST", "/start-over/finish", soBody(3));
   check("Start over runs at once, with the latest seq as the cursor", so.status === 200 && so.body.cursor === 4, JSON.stringify(so.body));
   check("The old devices get account_reset, not device_removed", err(await call("POST", "/token", authBody(R, AUDIENCE, now))) === "account_reset");

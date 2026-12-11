@@ -1,0 +1,195 @@
+import { asc, count, eq } from "drizzle-orm";
+import { fromBase64, toBase64 } from "@pernce/core";
+import type { DB } from "../../data/db";
+import { getMeta, setMeta } from "../../data/meta";
+import { syncOutboxBatches, syncRelayQuarantine } from "../../db/schema";
+
+/** What the v2 client keeps on the device (docs/sync-v2-plan.md 4.1, 4.5,
+ * 4.10), in the device-local `meta` table so screens can read it
+ * synchronously. Secrets live in the platform keychain (secrets.ts); what
+ * is here is either public, or sealed under the bundle key (the bundle and
+ * the seed part of the envelope).
+ *
+ * The trust state is what the device has accepted and won't go back on:
+ * the account key of its current version, the chain head of every version
+ * it accepted, every device it has seen in an accepted list, and the
+ * highest list and key versions. Only linking again after `account_reset`
+ * clears it. */
+
+export type V2State =
+  /** linked and syncing */
+  | "on"
+  /** this device was logged out from another device */
+  | "removed"
+  /** the account was started over; link again */
+  | "account_reset"
+  /** the server sent keys, a list or a record that doesn't check out */
+  | "keys_untrusted"
+  /** the device list is older than 35 days: a foreground device must rotate */
+  | "keys_expired"
+  /** the device's keys are gone (a restore, a cleared keychain) */
+  | "needs_link";
+
+export type V2Account = { accountId: string; email: string; deviceId: string; server: string };
+
+export type Trust = {
+  /** base64 of the current version's account public key */
+  accountPub: string;
+  keyVersion: number;
+  listVersion: number;
+  /** base64 of the exact listBytes and signature of the accepted list */
+  listBytes: string;
+  listSig: string;
+  /** version -> base64 chain head, for every version accepted */
+  chainHeads: Record<string, string>;
+  /** device id -> base64 signPub, for every device seen in an accepted list */
+  seenDevices: Record<string, string>;
+};
+
+export type ChainLinkJson = { deviceSeq: number; hash: string };
+
+/** Why sync stopped in keys_untrusted, for the screen (M36a). */
+export type Untrusted = { kind: "fork"; deviceId: string } | { kind: "record"; detail: string } | { kind: "keys"; detail: string };
+
+const K = {
+  state: "v2_state",
+  account: "v2_account",
+  trust: "v2_trust",
+  bundle: "v2_bundle",
+  seed: "v2_seed",
+  cursor: "v2_cursor",
+  chains: "v2_chains",
+  own: "v2_own_chain",
+  gapSince: "v2_gap_since",
+  handoffWanted: "v2_handoff_wanted",
+  headPosted: "v2_head_posted",
+  untrusted: "v2_untrusted",
+  lastSyncAt: "v2_last_at",
+  lastError: "v2_last_error",
+  rotationAskedAt: "v2_rotation_asked_at",
+  firstCatchUp: "v2_first_catch_up",
+} as const;
+
+const json = <T>(db: DB, key: string): T | null => {
+  const v = getMeta(db, key);
+  return v === null ? null : (JSON.parse(v) as T);
+};
+const setJson = (db: DB, key: string, value: unknown) => setMeta(db, key, value === null ? null : JSON.stringify(value));
+
+export const getV2State = (db: DB) => getMeta(db, K.state) as V2State | null;
+export const setV2State = (db: DB, state: V2State | null) => setMeta(db, K.state, state);
+
+export const getV2Account = (db: DB) => json<V2Account>(db, K.account);
+export const setV2Account = (db: DB, a: V2Account | null) => setJson(db, K.account, a);
+
+export const getTrust = (db: DB) => json<Trust>(db, K.trust);
+export const setTrust = (db: DB, t: Trust | null) => setJson(db, K.trust, t);
+
+/** The bundle, sealed under the bundle key (keys.ts sealBundleAtRest). */
+export const getSealedBundle = (db: DB) => {
+  const v = getMeta(db, K.bundle);
+  return v ? fromBase64(v) : null;
+};
+export const setSealedBundle = (db: DB, b: Uint8Array | null) => setMeta(db, K.bundle, b ? toBase64(b) : null);
+
+/** The seed part of this device's envelope, as it came (sealed to the
+ * admin key), with the key version it belongs to. */
+export type SealedSeed = { keyVersion: number; sealed: string };
+export const getSealedSeed = (db: DB) => json<SealedSeed>(db, K.seed);
+export const setSealedSeed = (db: DB, s: SealedSeed | null) => setJson(db, K.seed, s);
+
+export const getCursor = (db: DB) => Number(getMeta(db, K.cursor) ?? 0);
+export const setCursor = (db: DB, c: number) => setMeta(db, K.cursor, String(c));
+
+export const getChains = (db: DB) => json<Record<string, ChainLinkJson>>(db, K.chains) ?? {};
+export const setChains = (db: DB, c: Record<string, ChainLinkJson>) => setJson(db, K.chains, c);
+
+/** This device's own chain: the last batch it queued. */
+export const getOwnChain = (db: DB) => json<ChainLinkJson>(db, K.own);
+export const setOwnChain = (db: DB, c: ChainLinkJson | null) => setJson(db, K.own, c);
+
+export const getGapSince = (db: DB) => getMeta(db, K.gapSince);
+export const setGapSince = (db: DB, at: string | null) => setMeta(db, K.gapSince, at);
+
+/** This device is waiting for a handoff (after a link, an expired cursor or
+ * a chain it can't repair). */
+export const handoffWanted = (db: DB) => getMeta(db, K.handoffWanted) === "1";
+export const setHandoffWanted = (db: DB, wanted: boolean) => setMeta(db, K.handoffWanted, wanted ? "1" : null);
+
+export const getHeadPosted = (db: DB) => getMeta(db, K.headPosted);
+export const setHeadPosted = (db: DB, v: string | null) => setMeta(db, K.headPosted, v);
+
+export const getUntrusted = (db: DB) => json<Untrusted>(db, K.untrusted);
+export const setUntrusted = (db: DB, u: Untrusted | null) => setJson(db, K.untrusted, u);
+
+/** Set while a device that joined without a snapshot (a recovery, which
+ * starts at the oldest kept batch) catches up for the first time: it has
+ * no chain map, so it takes each sender's first batch as that sender's
+ * start (docs/sync-v2-plan.md 4.10). Cleared once caught up. */
+export const inFirstCatchUp = (db: DB) => getMeta(db, K.firstCatchUp) === "1";
+export const setFirstCatchUp = (db: DB, on: boolean) => setMeta(db, K.firstCatchUp, on ? "1" : null);
+
+export const getRotationAskedAt = (db: DB) => getMeta(db, K.rotationAskedAt);
+export const setRotationAskedAt = (db: DB, at: string | null) => setMeta(db, K.rotationAskedAt, at);
+
+export function recordV2Result(db: DB, error: string | null, at = new Date().toISOString()) {
+  if (error === null) setMeta(db, K.lastSyncAt, at);
+  setMeta(db, K.lastError, error);
+}
+
+export type V2Status = {
+  state: V2State | "off";
+  account: V2Account | null;
+  lastSyncAt: string | null;
+  lastError: string | null;
+  untrusted: Untrusted | null;
+  outbox: number;
+};
+
+export function getV2Status(db: DB): V2Status {
+  return {
+    state: getV2State(db) ?? "off",
+    account: getV2Account(db),
+    lastSyncAt: getMeta(db, K.lastSyncAt),
+    lastError: getMeta(db, K.lastError),
+    untrusted: getUntrusted(db),
+    outbox: db.select({ n: count() }).from(syncOutboxBatches).get()?.n ?? 0,
+  };
+}
+
+/** Forgets the account on this device (logged out, removed, or before
+ * linking again after a reset). Local data stays; queued batches go, since
+ * no account will take them. `keepTrust` keeps the trust state (removed:
+ * the device may be shown the list again). */
+export function clearV2(db: DB, { keepTrust = false }: { keepTrust?: boolean } = {}) {
+  db.transaction((tx) => {
+    for (const [name, key] of Object.entries(K)) {
+      if (keepTrust && name === "trust") continue;
+      setMeta(tx, key, null);
+    }
+    tx.delete(syncOutboxBatches).run();
+    tx.delete(syncRelayQuarantine).run();
+  });
+}
+
+// ---- the outbox queue ----
+
+export type QueuedBatch = { deviceSeq: number; plaintext: Uint8Array };
+
+export function queuedBatches(db: DB, limit = 1): QueuedBatch[] {
+  return db
+    .select()
+    .from(syncOutboxBatches)
+    .orderBy(asc(syncOutboxBatches.deviceSeq))
+    .limit(limit)
+    .all()
+    .map((r) => ({ deviceSeq: r.deviceSeq, plaintext: fromBase64(r.plaintext) }));
+}
+
+export function dropQueued(db: DB, deviceSeq: number) {
+  db.delete(syncOutboxBatches).where(eq(syncOutboxBatches.deviceSeq, deviceSeq)).run();
+}
+
+export function queueBatch(db: DB, deviceSeq: number, plaintext: Uint8Array) {
+  db.insert(syncOutboxBatches).values({ deviceSeq, plaintext: toBase64(plaintext) }).run();
+}

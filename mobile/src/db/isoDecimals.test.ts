@@ -163,7 +163,8 @@ test("a failure half way through converting undoes everything", async () => {
 });
 
 test("upgrades from every earlier version", async () => {
-  assert.equal(migrations.journal.entries.length, BEFORE + 1);
+  // The conversion is the migration right after every version it upgrades from.
+  assert.equal(migrations.journal.entries[BEFORE].tag, "0005_iso_decimals");
   for (let from = 1; from <= BEFORE; from++) {
     const db = await createTestDb(from);
     account(db, "jpy", "JPY", 100_55);

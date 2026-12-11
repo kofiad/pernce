@@ -1,0 +1,398 @@
+import { asc, gt, inArray } from "drizzle-orm";
+import {
+  batchHash,
+  chainVerdict,
+  encodeBatch,
+  encodeRecord,
+  encodeSnapshot,
+  fromBase64,
+  parseBatch,
+  parseSnapshot,
+  recordWithinCutoff,
+  RELAY_LIMITS,
+  SEAL_OVERHEAD,
+  sha256,
+  toBase64,
+  utf8Decode,
+  utf8Encode,
+  uuidFromRandom,
+  ZERO_HASH,
+  type Bundle,
+  type PullBatchesResponse,
+  type RelayRecord,
+  type SyncCollection,
+} from "@pernce/core";
+import { accounts, syncRelayQuarantine } from "../../db/schema";
+import { notifyChange } from "../../data/changes";
+import { allPages, type DB } from "../../data/db";
+import { COLLECTIONS, toPayload } from "../collections";
+import { applyIncoming, type IncomingRecord } from "../merge";
+import { collectOutbox, collectOversized, finishPush, type OutboxRow } from "../outbox";
+import { SyncV2Error } from "./api";
+import { nowOf, type DeviceSecrets, type V2Context } from "./context";
+import { keyFor, openBatch, openHandoffDescriptor, openSnapshot, randomBytes, sealBatch, sealHandoffDescriptor, sealSnapshot } from "../keys";
+import {
+  dropQueued,
+  getChains,
+  getCursor,
+  getGapSince,
+  getOwnChain,
+  handoffWanted,
+  inFirstCatchUp,
+  queueBatch,
+  queuedBatches,
+  setChains,
+  setCursor,
+  setGapSince,
+  setFirstCatchUp,
+  setHandoffWanted,
+  setOwnChain,
+  type ChainLinkJson,
+} from "./store";
+import { adoptKeys, cutoffsOf, loadBundle, requireTrust, untrusted } from "./trust";
+
+/** The relay's data path (docs/sync-v2-plan.md 4.10, 4.11): local rows
+ * become records, records go out in sealed batches one at a time, pulled
+ * batches are checked against their sender's hash chain and the effective
+ * cutoff, then merged by last-writer-wins (merge.ts, unchanged), and
+ * snapshots carry everything to a device that needs catching up. */
+
+/** Room for the batch header inside the 64 KiB ciphertext cap. */
+const BATCH_PLAINTEXT_BYTES = RELAY_LIMITS.batchBytes - SEAL_OVERHEAD - 256;
+/** A chain gap that lasts this long asks a peer for a handoff. */
+const GAP_HANDOFF_MS = 24 * 3_600_000;
+/** Records merged per transaction when importing a snapshot. */
+const IMPORT_CHUNK = 500;
+
+type AnyTable = typeof accounts;
+
+export function rowToRecord(collection: SyncCollection, row: Record<string, unknown> & { id: string; updatedAt: string; deleted: boolean }): RelayRecord {
+  return {
+    collection,
+    id: row.id,
+    hlc: row.updatedAt,
+    deleted: row.deleted,
+    payload: row.deleted ? new Uint8Array(0) : utf8Encode(JSON.stringify(toPayload(row))),
+  };
+}
+
+function toIncoming(r: RelayRecord): IncomingRecord {
+  let payload: unknown = null;
+  if (!r.deleted) {
+    try {
+      payload = JSON.parse(utf8Decode(r.payload));
+    } catch {
+      payload = undefined; // invalid: the collection's parse rejects it
+    }
+  }
+  return { id: r.id, collection: r.collection, hlc: r.hlc, deleted: r.deleted, payload };
+}
+
+// ---------------------------------------------------------------------------
+// Outbox: rows → queued batch plaintexts → sealed and posted, one at a time
+
+/** Moves this device's changed rows into the batch queue, in one
+ * transaction with the push mark, so a crash can't lose or double them.
+ * Returns how many rows were too large for any batch. */
+export function fillOutbox(ctx: V2Context, deviceId: string): number {
+  const { db } = ctx;
+  let tooLargeCount = 0;
+  db.transaction((tx) => {
+    const { rows, mark } = collectOutbox(tx);
+    const inOutbox = new Set(rows.map(({ row }) => row.id));
+    const all = [...rows, ...collectOversized(tx).filter((o) => !inOutbox.has(o.row.id))];
+    if (all.length === 0) return;
+    const tooLarge: OutboxRow[] = [];
+    const queued: OutboxRow[] = [];
+    let own = getOwnChain(tx) ?? { deviceSeq: 0, hash: toBase64(ZERO_HASH) };
+    let current: RelayRecord[] = [];
+    let size = 0;
+    const flush = () => {
+      if (current.length === 0) return;
+      const plaintext = encodeBatch({ deviceId, deviceSeq: own.deviceSeq + 1, prevHash: fromBase64(own.hash), records: current });
+      own = { deviceSeq: own.deviceSeq + 1, hash: toBase64(batchHash(plaintext)) };
+      queueBatch(tx, own.deviceSeq, plaintext);
+      current = [];
+      size = 0;
+    };
+    for (const o of all) {
+      const record = rowToRecord(o.def.collection, o.row);
+      const bytes = encodeRecord(record).length + 4;
+      if (bytes > BATCH_PLAINTEXT_BYTES) {
+        tooLarge.push(o);
+        continue;
+      }
+      if (size + bytes > BATCH_PLAINTEXT_BYTES || current.length >= RELAY_LIMITS.batchRecords) flush();
+      current.push(record);
+      size += bytes;
+      queued.push(o);
+    }
+    flush();
+    setOwnChain(tx, own);
+    finishPush(tx, mark, queued.map((o) => o.row), tooLarge);
+    tooLargeCount = tooLarge.length;
+  });
+  return tooLargeCount;
+}
+
+/** Seals and posts queued batches in order, each under the current key.
+ * Returns how many went out. A `key_changed` means a rotation happened:
+ * the caller adopts the keys and calls again (the plaintext is the same,
+ * so the chain is unbroken). */
+export async function drainOutbox(ctx: V2Context, secrets: DeviceSecrets, bundle: Bundle): Promise<number> {
+  let sent = 0;
+  for (;;) {
+    const [next] = queuedBatches(ctx.db);
+    if (!next) return sent;
+    const key = keyFor(bundle, bundle.keyVersion)!;
+    const ciphertext = sealBatch(key, bundle.keyVersion, secrets.deviceId, next.plaintext);
+    await ctx.api.postBatch(bundle.keyVersion, toBase64(ciphertext));
+    ctx.db.transaction((tx) => {
+      dropQueued(tx, next.deviceSeq);
+      // Our own batch, as a receiver will see it: pulling it back is a skip.
+      setChains(tx, { ...getChains(tx), [secrets.deviceId]: { deviceSeq: next.deviceSeq, hash: toBase64(batchHash(next.plaintext)) } });
+    });
+    sent++;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Pull: batches after the cursor, checked and merged
+
+export type PullOutcome = {
+  applied: number;
+  rejected: number;
+  /** the last page, for its account state */
+  page: PullBatchesResponse | null;
+  /** stopped at a chain gap (not caught up) */
+  gap: boolean;
+  /** the relay no longer keeps batches this old */
+  expired: boolean;
+};
+
+/** Pulls and applies until caught up, or until a gap. Adopts new keys (and
+ * learns new devices) on the way when a batch needs them. */
+export async function pullAll(ctx: V2Context, secrets: DeviceSecrets): Promise<PullOutcome & { bundle: Bundle }> {
+  const { db, api } = ctx;
+  let bundle = loadBundle(ctx, secrets);
+  const out: PullOutcome = { applied: 0, rejected: 0, page: null, gap: false, expired: false };
+  for (;;) {
+    let page: PullBatchesResponse;
+    try {
+      page = await api.pullBatches(getCursor(db));
+    } catch (e) {
+      if (e instanceof SyncV2Error && e.code === "cursor_expired") {
+        out.expired = true;
+        await askForHandoff(ctx);
+        return { ...out, bundle };
+      }
+      throw e;
+    }
+    out.page = page;
+    if (page.keyVersion > requireTrust(ctx).keyVersion) bundle = adoptKeys(ctx, secrets, await api.keys(requireTrust(ctx).keyVersion));
+    for (const b of page.batches) {
+      let trust = requireTrust(ctx);
+      const firstCatchUp = inFirstCatchUp(db);
+      const known = () => !!trust.seenDevices[b.deviceId] || !!getChains(db)[b.deviceId];
+      if (b.keyVersion > trust.keyVersion || !known()) {
+        bundle = adoptKeys(ctx, secrets, await api.keys(trust.keyVersion));
+        trust = requireTrust(ctx);
+        // A sender this device never saw: fine under an older key (a device
+        // removed before this one joined; the cutoff bounds it) or during the
+        // first catch-up; under the current key it must be in the list.
+        if (!known() && b.keyVersion === trust.keyVersion && !firstCatchUp) {
+          untrusted(ctx, { kind: "record", detail: `batch ${b.seq} from an unknown device ${b.deviceId}` });
+        }
+      }
+      const key = keyFor(bundle, b.keyVersion);
+      const plain = key && openBatch(key, b.keyVersion, b.deviceId, fromBase64(b.ciphertext));
+      if (!plain) untrusted(ctx, { kind: "record", detail: `batch ${b.seq} (key version ${b.keyVersion}) doesn't open` });
+      let batch;
+      try {
+        batch = parseBatch(plain);
+      } catch (e) {
+        return untrusted(ctx, { kind: "record", detail: `batch ${b.seq}: ${(e as Error).message}` });
+      }
+      if (batch.deviceId !== b.deviceId) untrusted(ctx, { kind: "record", detail: `batch ${b.seq} names another sender` });
+      const hash = batchHash(plain);
+      const chains = getChains(db);
+      const last = chains[b.deviceId];
+      const verdict = !last && inFirstCatchUp(db) ? "apply" : chainVerdict(last && { deviceSeq: last.deviceSeq, hash: fromBase64(last.hash) }, batch, hash);
+      if (verdict === "gap") {
+        out.gap = true;
+        const since = getGapSince(db);
+        if (!since) setGapSince(db, new Date(nowOf(ctx)).toISOString());
+        else if (nowOf(ctx) - new Date(since).getTime() > GAP_HANDOFF_MS) await askForHandoff(ctx);
+        return { ...out, bundle };
+      }
+      const link: ChainLinkJson = { deviceSeq: batch.deviceSeq, hash: toBase64(hash) };
+      if (verdict === "skip") {
+        setCursor(db, b.seq);
+        continue;
+      }
+      const cutoffs = cutoffsOf(bundle);
+      for (const r of batch.records) {
+        if (!recordWithinCutoff(r.hlc, b.keyVersion, bundle.keyVersion, cutoffs)) {
+          untrusted(ctx, { kind: "record", detail: `${r.collection} ${r.id}: dated after its key version's cutoff` });
+        }
+      }
+      const incoming = batch.records.map(toIncoming);
+      const rejected = applyIncoming(db, incoming, (tx, failed) => {
+        quarantine(tx, batch.records, failed);
+        setChains(tx, { ...getChains(tx), [b.deviceId]: link });
+        setCursor(tx, b.seq);
+        setGapSince(tx, null);
+      });
+      out.applied += incoming.length - rejected.length;
+      out.rejected += rejected.length;
+      if (incoming.length) notifyChange();
+    }
+    if (page.batches.length === 0) setCursor(db, Math.max(getCursor(db), page.cursor));
+    if (!page.hasMore) {
+      setFirstCatchUp(db, false);
+      if (out.applied > 0) out.applied += retryQuarantine(ctx);
+      return { ...out, bundle };
+    }
+  }
+}
+
+function quarantine(tx: DB, records: RelayRecord[], failed: { id: string; reason: string }[]) {
+  for (const f of failed) {
+    const r = records.find((x) => x.id === f.id);
+    if (!r) continue;
+    const values = { collection: r.collection, hlc: r.hlc, deleted: r.deleted, payload: utf8Decode(r.payload), reason: f.reason };
+    tx.insert(syncRelayQuarantine).values({ id: r.id, ...values }).onConflictDoUpdate({ target: syncRelayQuarantine.id, set: values }).run();
+  }
+}
+
+/** Tries quarantined records again: what was wrong may have been put right
+ * by a later record. Returns how many settled. */
+function retryQuarantine(ctx: V2Context): number {
+  const held = ctx.db.select().from(syncRelayQuarantine).all();
+  if (held.length === 0) return 0;
+  const incoming = held.map((h) => toIncoming({ collection: h.collection as SyncCollection, id: h.id, hlc: h.hlc, deleted: h.deleted, payload: utf8Encode(h.payload) }));
+  const rejected = applyIncoming(ctx.db, incoming, (tx, failed) => {
+    const still = new Set(failed.map((f) => f.id));
+    const settled = held.filter((h) => !still.has(h.id)).map((h) => h.id);
+    if (settled.length) tx.delete(syncRelayQuarantine).where(inArray(syncRelayQuarantine.id, settled)).run();
+  });
+  return incoming.length - rejected.length;
+}
+
+// ---------------------------------------------------------------------------
+// Handoffs
+
+export async function askForHandoff(ctx: V2Context) {
+  setHandoffWanted(ctx.db, true);
+  await ctx.api.requestHandoff();
+}
+
+/** Every synced row, tombstones included, in record form. */
+export function snapshotRecords(db: DB): RelayRecord[] {
+  const out: RelayRecord[] = [];
+  for (const def of COLLECTIONS) {
+    const t = def.table as unknown as AnyTable;
+    const rows = allPages((afterId, limit) =>
+      db
+        .select()
+        .from(t)
+        .where(afterId === null ? undefined : gt(t.id, afterId))
+        .orderBy(asc(t.id))
+        .limit(limit)
+        .all(),
+    );
+    for (const row of rows) out.push(rowToRecord(def.collection, row as never));
+  }
+  return out;
+}
+
+/** Answers another device's handoff request (4.11): the whole synced state
+ * at the seq this device has applied, sealed so only a holder of the
+ * current data key can open the descriptor, bound to the target. Call
+ * only right after a pull that caught up. Returns false if another device
+ * is already answering. */
+export async function answerHandoff(ctx: V2Context, secrets: DeviceSecrets, bundle: Bundle, targetDeviceId: string): Promise<boolean> {
+  const snapshot = encodeSnapshot({
+    seq: getCursor(ctx.db),
+    chains: Object.entries(getChains(ctx.db)).map(([deviceId, c]) => ({ deviceId, deviceSeq: c.deviceSeq, hash: fromBase64(c.hash) })),
+    records: snapshotRecords(ctx.db),
+  });
+  const handoffId = uuidFromRandom(randomBytes(16));
+  const blobKey = randomBytes(32);
+  const blob = sealSnapshot(blobKey, handoffId, snapshot);
+  const chunkSize = RELAY_LIMITS.handoffChunkBytes;
+  const chunks = Math.ceil(blob.length / chunkSize);
+  const sealedDesc = sealHandoffDescriptor(keyFor(bundle, bundle.keyVersion)!, bundle.keyVersion, {
+    handoffId,
+    targetDeviceId,
+    sourceDeviceId: secrets.deviceId,
+    seq: getCursor(ctx.db),
+    blobHash: sha256(blob),
+    size: blob.length,
+    blobKey,
+  });
+  try {
+    await ctx.api.createHandoff({ handoffId, targetDeviceId, keyVersion: bundle.keyVersion, sealedDesc: toBase64(sealedDesc), size: blob.length, chunks });
+  } catch (e) {
+    if (e instanceof SyncV2Error && (e.code === "handoff_taken" || e.code === "not_found")) return false;
+    throw e;
+  }
+  for (let n = 0; n < chunks; n++) await ctx.api.putHandoffChunk(handoffId, n, toBase64(blob.subarray(n * chunkSize, (n + 1) * chunkSize)));
+  await ctx.api.completeHandoff(handoffId);
+  return true;
+}
+
+/** Imports a handoff addressed to this device, if one has arrived: checks
+ * the descriptor (current key, names this device), the blob's hash and
+ * size, merges every record by last-writer-wins (so this device's own
+ * unsynced edits survive), takes the snapshot's chain map and seq, and
+ * deletes it. True if one was imported. */
+export async function importHandoff(ctx: V2Context, secrets: DeviceSecrets, bundle: Bundle): Promise<boolean> {
+  if (!handoffWanted(ctx.db)) return false;
+  const { handoffs } = await ctx.api.listHandoffs();
+  for (const h of handoffs) {
+    const trust = requireTrust(ctx);
+    if (h.keyVersion !== bundle.keyVersion || !trust.seenDevices[h.sourceDeviceId]) {
+      await ctx.api.deleteHandoff(h.handoffId);
+      continue;
+    }
+    const d = openHandoffDescriptor(keyFor(bundle, h.keyVersion)!, h.keyVersion, h.handoffId, secrets.deviceId, fromBase64(h.sealedDesc));
+    if (!d || d.sourceDeviceId !== h.sourceDeviceId || d.size !== h.size) {
+      await ctx.api.deleteHandoff(h.handoffId);
+      continue;
+    }
+    const parts: Uint8Array[] = [];
+    for (let n = 0; n < h.chunks; n++) parts.push(fromBase64((await ctx.api.getHandoffChunk(h.handoffId, n)).data));
+    const blob = new Uint8Array(parts.reduce((s, p) => s + p.length, 0));
+    let o = 0;
+    for (const p of parts) {
+      blob.set(p, o);
+      o += p.length;
+    }
+    const plain = blob.length === d.size && toBase64(sha256(blob)) === toBase64(d.blobHash) ? openSnapshot(d.blobKey, d.handoffId, blob) : null;
+    if (!plain) {
+      await ctx.api.deleteHandoff(h.handoffId);
+      continue;
+    }
+    const snapshot = parseSnapshot(plain);
+    for (let i = 0; i < snapshot.records.length; i += IMPORT_CHUNK) {
+      const chunk = snapshot.records.slice(i, i + IMPORT_CHUNK).map(toIncoming);
+      applyIncoming(ctx.db, chunk, (tx, failed) => quarantine(tx, snapshot.records.slice(i, i + IMPORT_CHUNK), failed));
+    }
+    ctx.db.transaction((tx) => {
+      const chains: Record<string, ChainLinkJson> = {};
+      for (const c of snapshot.chains) chains[c.deviceId] = { deviceSeq: c.deviceSeq, hash: toBase64(c.hash) };
+      // This device's own batches still waiting keep their place in its chain.
+      const own = getChains(tx)[secrets.deviceId];
+      if (own) chains[secrets.deviceId] = own;
+      setChains(tx, chains);
+      setCursor(tx, snapshot.seq);
+      setGapSince(tx, null);
+      setHandoffWanted(tx, false);
+    });
+    await ctx.api.deleteHandoff(h.handoffId);
+    notifyChange();
+    return true;
+  }
+  return false;
+}

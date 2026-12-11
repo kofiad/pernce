@@ -43,6 +43,13 @@
       "when": 1796558297703,
       "tag": "0005_iso_decimals",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796969073528,
+      "tag": "0006_fair_wong",
+      "breakpoints": true
     }
   ]
 }
