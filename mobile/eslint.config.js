@@ -7,11 +7,13 @@ const expoConfig = require("eslint-config-expo/flat");
 // reaches them through syncApp() in src/lib/syncFeature.ts.
 const SYNC_WIRING = [
   "src/lib/sync.ts",
+  "src/lib/syncV2.ts",
   "src/lib/backgroundSync.ts",
   "src/lib/syncApp.ts",
   "src/lib/syncCrypto*.ts",
   "src/components/Sync*.tsx",
   "src/components/useSyncRefresh.tsx",
+  "src/components/LinkedDevices.tsx",
 ];
 
 module.exports = defineConfig([
@@ -26,13 +28,13 @@ module.exports = defineConfig([
       "no-restricted-imports": [
         "error",
         {
-          paths: ["react-native-libsodium", "expo-secure-store", "expo-background-task", "expo-task-manager"].map((name) => ({
+          paths: ["react-native-libsodium", "expo-secure-store", "expo-background-task", "expo-task-manager", "expo-camera"].map((name) => ({
             name,
             message: "Personal build only: use it from the sync wiring, reached via syncApp() (src/lib/syncFeature.ts).",
           })),
           patterns: [
             {
-              regex: "(^|/)(lib/(sync|backgroundSync|syncApp|syncCrypto)|components/(Sync\\w*|useSyncRefresh))$",
+              regex: "(^|/)(lib/(sync|syncV2|backgroundSync|syncApp|syncCrypto)|components/(Sync\\w*|useSyncRefresh|LinkedDevices))$",
               message: "Personal build only: reach the sync wiring through syncApp() (src/lib/syncFeature.ts).",
             },
           ],

@@ -1,100 +1,84 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { View } from "react-native";
-import { RecoveryKeyView, UnlockView } from "./SyncAuthFlow";
-import {
-  Actions,
-  Button,
-  Card,
-  ConfirmDialog,
-  ErrorCard,
-  Field,
-  Group,
-  GroupLabel,
-  IconButton,
-  Inline,
-  NavHeader,
-  Row,
-  Screen,
-  T,
-} from "./ui";
+import { Platform, Share, View } from "react-native";
+import { fromBase64, parseDeviceList } from "@pernce/core";
 import { db } from "../db/client";
 import { useData } from "../lib/hooks";
-import { authenticate, isLockEnabled } from "../lib/lock";
-import { requestSync, syncContext } from "../lib/sync";
-import { dateLabel, type Messages } from "../i18n";
-import { useT } from "../lib/i18n";
+import { requestSync, rotationDue, syncV2, timeAgo } from "../lib/syncV2";
 import { useTheme } from "../lib/theme";
-import { deleteCloudAccount, newRecoveryKey, signOut } from "../sync/account";
-import { describeError, PULL_SAVE_FAILED } from "../sync/engine";
 import { countOutbox } from "../sync/outbox";
-import { getSyncStatus } from "../sync/state";
+import { deleteCloudAccount, forget, leave, newRecoveryKey, removeDevices, rotate } from "../sync/v2/account";
+import { clearV2, getTrust, getV2Status, setUntrusted, setV2State } from "../sync/v2/store";
+import { Intro, RecoveryKeyView, syncMessage, WarnCard } from "./SyncParts";
+import { Actions, Button, Card, ConfirmDialog, ErrorCard, Group, GroupLabel, IconButton, Inline, InsetNote, NavHeader, Row, Screen, T } from "./ui";
 
-/** "Today, 09:39", "Sep 12, 18:05", or "Never". */
-function lastSynced(iso: string | null, t: Messages) {
-  if (!iso) return "Never";
-  const d = new Date(iso);
-  const day = dateLabel(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, t);
-  return `${day.split(",")[0]}, ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
-}
+/** Settings → Sync (docs/design M26, M31, M32, M36, M38): the intro when
+ * not linked, the status when linked, and a screen for each way sync can
+ * stop. English only, like the other sync screens. */
 
 const FEATURES = [
-  { icon: "lock", title: "End-to-end encrypted", body: "Only your password or recovery key unlocks it." },
-  { icon: "refresh", title: "Works offline", body: "Changes queue up and upload when you’re back online." },
-  { icon: "key", title: "Recovery key", body: "A backup key in case you forget your password." },
+  { icon: "qr", title: "No password", body: "Add a device by scanning a code from one that already syncs." },
+  { icon: "lock", title: "End-to-end encrypted", body: "Only your devices hold the keys." },
+  { icon: "key", title: "Recovery key", body: "In case you lose every device." },
 ];
 
-/** Settings -> Sync (docs/mobile-scope.md §7): M26 intro when off, M31
- * status when on, M32 unlock when the key is missing. */
 export function SyncScreen() {
   const { c } = useTheme();
-  const t = useT();
-  const status = useData(getSyncStatus);
-  const pending = useData((d) => (status.state === "on" ? countOutbox(d) : 0), [status.state]);
+  const status = useData(getV2Status);
+  const pending = useData((d) => (status.state === "on" ? countOutbox(d) + status.outbox : 0), [status.state, status.outbox]);
+  const due = useData(() => rotationDue());
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<"signout" | "delete" | null>(null);
-  const [password, setPassword] = useState("");
+  const [dialog, setDialog] = useState<"leave" | "delete" | null>(null);
+  const web = Platform.OS === "web";
+  const deviceCount = useData((d) => {
+    const t = getTrust(d);
+    return t ? parseDeviceList(fromBase64(t.listBytes)).devices.length : 0;
+  });
 
   async function run(label: string, fn: () => Promise<void>) {
     setBusy(label);
     setError(null);
     try {
-      await new Promise((r) => setTimeout(r, 50));
       await fn();
     } catch (e) {
-      setError(describeError(e));
+      setError(syncMessage(e));
     } finally {
       setBusy(null);
     }
   }
 
-  async function confirmOwner(reason: string) {
-    return !isLockEnabled(db) || (await authenticate(t, reason));
-  }
+  const header = <NavHeader parent={{ label: "Settings", href: "/settings" }} title="Sync" />;
 
   if (recoveryKey) {
     return (
       <Screen narrow>
-        <NavHeader parent={{ label: t.settings.title, href: "/settings" }} title="Sync" onBack={() => setRecoveryKey(null)} />
+        {header}
         <RecoveryKeyView recoveryKey={recoveryKey} onDone={() => setRecoveryKey(null)} />
       </Screen>
     );
   }
 
+  /** Forget this device's link (local data stays) and link again. */
+  const linkAgain = (replaces: string | null) =>
+    run("relink", async () => {
+      await forget(syncV2);
+      router.push(replaces ? `/sync-link?role=new&replaces=${replaces}` : "/sync-link?role=new");
+    });
+
   if (status.state === "off") {
     return (
       <Screen narrow>
-        <NavHeader parent={{ label: t.settings.title, href: "/settings" }} title="Sync" />
-        <View style={{ marginTop: 16 }}>
+        {header}
+        <View style={{ marginTop: 16, marginBottom: 24 }}>
           <IconButton icon="cloud" label="Sync" px={72} iconVariant="xl" />
         </View>
-        <T variant="title" style={{ marginTop: 24, marginBottom: 12 }}>
-          Sync between your phones
+        <T variant="title" style={{ marginBottom: 12 }}>
+          Sync between your devices
         </T>
         <T variant="body" color={c.mute} style={{ marginBottom: 28 }}>
-          Your data is encrypted on this phone before it leaves. The server stores data it can’t read.
+          Free. Your data is encrypted on this {web ? "browser" : "phone"} before it leaves, and the server deletes it after 30 days.
         </T>
         <View style={{ gap: 16 }}>
           {FEATURES.map((f) => (
@@ -109,145 +93,182 @@ export function SyncScreen() {
             </Inline>
           ))}
         </View>
-        <Actions style={{ paddingTop: 24 }}>
-          <Button label="Create a sync account" onPress={() => router.push("/sync-auth?mode=signup")} />
-          <Button label="Sign in" variant="outline" onPress={() => router.push("/sync-auth?mode=signin")} />
+        <Actions style={{ marginTop: "auto", paddingTop: 32 }}>
+          <Button label={web ? "Link with your phone" : "Link with another device"} icon="qr" onPress={() => router.push("/sync-link?role=new")} />
+          <Button label="Create an account" variant="outline" onPress={() => router.push("/sync-auth?mode=create")} />
+          <Button label="I don’t have my other devices" variant="text" onPress={() => router.push("/sync-auth?mode=recover")} />
         </Actions>
       </Screen>
     );
   }
 
-  if (status.state === "needs_key") {
+  if (status.state === "removed" || status.state === "account_reset" || status.state === "needs_link") {
+    const title = status.state === "removed" ? "This device was logged out" : status.state === "account_reset" ? "The cloud copy was reset" : "This device’s sync keys are gone";
+    const body =
+      status.state === "removed"
+        ? "Another of your devices logged it out of sync. Everything on this device is still here."
+        : status.state === "account_reset"
+          ? "Your sync was started over on another device. Everything on this device is still here; link it again to keep syncing."
+          : "They were cleared (a restore, or a reset keychain). Everything on this device is still here.";
     return (
       <Screen narrow>
-        <NavHeader parent={{ label: t.settings.title, href: "/settings" }} title="Sync" />
-        <UnlockView top={16} onDone={() => requestSync()} />
+        {header}
+        <Intro icon="out" title={title} top={16}>
+          {body}
+        </Intro>
+        {error ? <ErrorCard title="That didn’t work">{error}</ErrorCard> : null}
+        <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
+          <Button label="Link again" icon="qr" loading={busy === "relink"} onPress={() => linkAgain(status.state === "needs_link" ? (status.account?.deviceId ?? null) : null)} />
+          <Button
+            label="Keep using offline"
+            variant="text"
+            onPress={() => {
+              clearV2(db);
+              router.back();
+            }}
+          />
+        </Actions>
       </Screen>
     );
   }
 
-  const host = status.server?.replace(/^https?:\/\//, "") ?? "";
-  const signedOut = status.state === "signed_out";
-  const headline = signedOut ? "Signed out" : pending > 0 ? "Changes waiting" : status.lastError ? "Couldn’t sync" : "Up to date";
-
-  return (
-    <Screen narrow>
-      <NavHeader parent={{ label: t.settings.title, href: "/settings" }} title="Sync" />
-      <Card style={{ marginTop: 8, marginBottom: 8 }}>
-        <Inline style={{ marginBottom: 16 }}>
-          <IconButton icon={signedOut || status.lastError ? "alert" : "check"} variant="selected" label={headline} />
-          <View style={{ flex: 1 }}>
-            <T variant="bodyBold">{headline}</T>
-            <T variant="caption" color={c.mute}>
-              {signedOut ? "This phone was signed out, for example after a password reset." : "End-to-end encrypted"}
-            </T>
-          </View>
-        </Inline>
-        {signedOut ? (
-          <Button label="Sign in again" onPress={() => router.push("/sync-auth?mode=signin")} />
-        ) : (
-          <Button
-            label="Sync now"
-            icon="refresh"
-            loading={busy === "sync"}
-            onPress={() =>
-              run("sync", async () => {
-                const result = await requestSync();
-                if (result && !result.ok) setError(result.error);
-              })
-            }
-          />
-        )}
-      </Card>
-      {error || status.lastError ? (
-        <ErrorCard
-          title={status.failures > 1 ? `Couldn’t sync ${status.failures} times since ${lastSynced(status.failingSince, t)}` : "Couldn’t sync"}
-          style={{ marginBottom: 8 }}
-        >
-          {error ?? status.lastError}
-          {status.failures > 1 && status.lastError?.startsWith(PULL_SAVE_FAILED)
-            ? "\n\nChanges from your other devices can’t arrive until this works. Sync now to try again; on the web, reload the page first."
-            : ""}
-        </ErrorCard>
-      ) : null}
-      {status.rejected > 0 ? (
-        <ErrorCard title={`${status.rejected} change${status.rejected === 1 ? "" : "s"} not applied`} style={{ marginBottom: 8 }}>
-          Changes from your other phones were invalid here. Updating the app on every phone usually fixes this.
-        </ErrorCard>
-      ) : null}
-      {signedOut ? null : (
-        <Group>
-          <Row title="Last synced" value={lastSynced(status.lastSyncAt, t)} chevron={false} />
-          <Row title="Changes waiting to upload" value={String(pending)} chevron={false} />
-        </Group>
-      )}
-
-      <GroupLabel>Account</GroupLabel>
-      <Group>
-        <Row icon="mail" title={status.user?.email ?? ""} chevron={false} />
-        <Row icon="globe" title="Server" value={host} chevron={false} />
-      </Group>
-
-      {signedOut ? null : (
-        <>
-          <GroupLabel>Recovery key</GroupLabel>
-          <Group>
-            <Row
-              icon="key"
-              title="Make a new recovery key"
+  if (status.state === "keys_untrusted") {
+    const why = status.untrusted;
+    const trust = getTrust(db);
+    const forkName =
+      why?.kind === "fork" && trust ? (parseDeviceList(fromBase64(trust.listBytes)).devices.find((d) => d.id === why.deviceId)?.name ?? "Another device") : null;
+    return (
+      <Screen narrow>
+        {header}
+        <Intro icon="shield" iconColor={c.warning} title="Sync is paused" top={16}>
+          {forkName
+            ? `“${forkName}” disagrees about your account’s keys. It may have been sent false keys while it was offline. Nothing more is uploaded until this is fixed.`
+            : "The server sent something that doesn’t check out, so nothing more is uploaded until this is fixed."}
+        </Intro>
+        {forkName ? <InsetNote icon="info">The fix logs “{forkName}” out and makes a new recovery key. Then link it again: its own data is merged back in.</InsetNote> : null}
+        {why?.kind !== "fork" && why ? <InsetNote icon="info">{why.kind === "record" ? `A change that doesn’t open: ${why.detail}.` : why.detail}</InsetNote> : null}
+        {error ? <ErrorCard title="That didn’t work" style={{ marginTop: 16 }}>{error}</ErrorCard> : null}
+        <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
+          {why?.kind === "fork" ? (
+            <Button
+              label={`Log out “${forkName}”`}
+              icon={web ? undefined : "face"}
+              loading={busy === "fix"}
               onPress={() =>
-                run("recovery", async () => {
-                  if (!(await confirmOwner("Confirm to make a new recovery key"))) return;
-                  setRecoveryKey(await newRecoveryKey(syncContext));
+                run("fix", async () => {
+                  setUntrusted(db, null);
+                  setV2State(db, "on");
+                  const res = await removeDevices(syncV2, [why.deviceId], { newRecoveryKey: true });
+                  if (res.recoveryKey) setRecoveryKey(res.recoveryKey);
                 })
               }
             />
-          </Group>
-        </>
-      )}
+          ) : null}
+          <Button label="Copy details" variant="text" icon="copy" onPress={() => Share.share({ message: `Pernce sync: ${JSON.stringify(why ?? {})}` }).catch(() => {})} />
+        </Actions>
+      </Screen>
+    );
+  }
 
-      <Actions inline style={{ marginTop: 28 }}>
-        <Button label="Sign out" variant="outline" icon="log-out" loading={busy === "signout"} onPress={() => setDialog("signout")} />
-        {signedOut ? null : <Button label="Delete cloud account" variant="danger" icon="trash" onPress={() => setDialog("delete")} />}
+  const renew = status.state === "keys_expired" || due !== null;
+  return (
+    <Screen narrow>
+      {header}
+      {renew && !web ? (
+        <Card style={{ marginTop: 8, marginBottom: 8 }}>
+          <T variant="label" style={{ marginBottom: 4 }}>
+            Renew your sync keys
+          </T>
+          <T variant="caption" color={c.mute} style={{ marginBottom: 12 }}>
+            {status.state === "keys_expired"
+              ? "Your sync keys are more than 35 days old, so sync is paused until they’re renewed."
+              : due === "needs_rotation"
+                ? "A device was logged out. Renewing makes sure it can’t read anything new."
+                : "Pernce renews your sync keys every month."}
+          </T>
+          <Button
+            label="Renew now"
+            icon="face"
+            small
+            loading={busy === "renew"}
+            onPress={() =>
+              run("renew", async () => {
+                await rotate(syncV2);
+                setV2State(db, "on");
+                await requestSync();
+              })
+            }
+          />
+        </Card>
+      ) : null}
+      <Card style={{ marginTop: 8, marginBottom: 8 }}>
+        <Inline style={{ marginBottom: 16 }}>
+          <IconButton icon={status.lastError ? "alert" : "check"} label="Status" variant={status.lastError ? "soft" : "selected"} iconColor={status.lastError ? c.warning : undefined} />
+          <View style={{ flex: 1 }}>
+            <T variant="bodySm" weight="600">
+              {status.lastError ? "Couldn’t sync" : "Up to date"}
+            </T>
+            <T variant="caption" color={c.mute}>
+              {status.lastError ?? "End-to-end encrypted"}
+            </T>
+          </View>
+        </Inline>
+        <Button label="Sync now" icon="refresh" loading={busy === "sync"} onPress={() => run("sync", async () => void (await requestSync()))} />
+      </Card>
+      <Group>
+        <Row title="Last synced" value={timeAgo(status.lastSyncAt)} chevron={false} />
+        <Row title="Changes waiting to upload" value={String(pending)} chevron={false} />
+      </Group>
+      <GroupLabel>Devices</GroupLabel>
+      <Group>
+        <Row icon="qr" title="Linked devices" value={String(deviceCount)} onPress={() => router.push("/sync-devices")} />
+        <Row icon="plus" title={web ? "Link a phone" : "Link a device"} onPress={() => router.push(web ? "/sync-link?role=offer" : "/sync-link?role=approve")} />
+      </Group>
+      <GroupLabel>Account</GroupLabel>
+      <Group>
+        <Row icon="mail" title={status.account?.email ?? ""} chevron={false} />
+        <Row icon="key" title="Make a new recovery key" onPress={() => run("key", async () => setRecoveryKey((await newRecoveryKey(syncV2)).recoveryKey))} />
+      </Group>
+      {error ? <ErrorCard title="That didn’t work" style={{ marginTop: 16 }}>{error}</ErrorCard> : null}
+      <Actions style={{ marginTop: 28 }}>
+        <Button label="Log out this device" variant="outline" icon="out" onPress={() => setDialog("leave")} />
+        <Button label="Delete cloud account" variant="danger" icon="trash" onPress={() => setDialog("delete")} />
       </Actions>
-
       <ConfirmDialog
-        visible={dialog === "signout"}
-        icon="log-out"
-        title="Sign out of sync?"
-        body="Your data stays on this phone and in the cloud. Changes stop syncing until you sign in again."
-        confirmLabel="Sign out"
+        visible={dialog === "leave"}
+        icon="out"
+        title="Log out this device?"
+        body={
+          deviceCount <= 1
+            ? "It’s your only linked device. To get back into sync you’ll need your email and recovery key. Data here stays."
+            : "This device stops syncing. Its data stays here, and your other devices keep syncing."
+        }
+        confirmLabel="Log out"
+        busy={busy === "leave"}
         onCancel={() => setDialog(null)}
-        onConfirm={() => {
-          setDialog(null);
-          run("signout", () => signOut(syncContext));
-        }}
-      />
-      <ConfirmDialog
-        visible={dialog === "delete"}
-        title="Delete cloud account?"
-        body="This deletes your sync account and the encrypted cloud copy. Data on your phones stays."
-        confirmLabel="Delete cloud account"
-        busy={busy === "delete"}
-        onCancel={() => {
-          setPassword("");
-          setDialog(null);
-        }}
         onConfirm={() =>
-          run("delete", async () => {
-            await deleteCloudAccount(syncContext, password);
-            setPassword("");
+          run("leave", async () => {
+            await leave(syncV2);
             setDialog(null);
           })
         }
       >
-        <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry textContentType="password" lead="lock" />
-        {error && dialog === "delete" ? (
-          <T variant="caption" color={c.negativeText} style={{ marginTop: -12, marginBottom: 16 }}>
-            {error}
-          </T>
-        ) : null}
+        {deviceCount <= 1 ? <WarnCard title="Have your recovery key?">Without it, the only way back is to start over, which erases the cloud copy.</WarnCard> : null}
       </ConfirmDialog>
+      <ConfirmDialog
+        visible={dialog === "delete"}
+        title="Delete the cloud account?"
+        body="Every device is logged out and the server forgets the account. The data on each device stays."
+        confirmLabel="Delete"
+        busy={busy === "delete"}
+        onCancel={() => setDialog(null)}
+        onConfirm={() =>
+          run("delete", async () => {
+            await deleteCloudAccount(syncV2);
+            setDialog(null);
+          })
+        }
+      />
     </Screen>
   );
 }

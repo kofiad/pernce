@@ -1,15 +1,15 @@
 import { useState } from "react";
 import { RefreshControl } from "react-native";
 import { useData } from "../lib/hooks";
-import { requestSync } from "../lib/sync";
+import { requestSync } from "../lib/syncV2";
 import { useTheme } from "../lib/theme";
-import { getSyncStatus } from "../sync/state";
+import { getV2Status } from "../sync/v2/store";
 
 /** Pull-to-refresh that syncs, for scroll views on screens that show synced
  * data. Undefined when sync is off, so there's nothing to pull. */
 export function useSyncRefresh() {
   const { c } = useTheme();
-  const on = useData(getSyncStatus).state === "on";
+  const on = useData(getV2Status).state === "on";
   const [refreshing, setRefreshing] = useState(false);
   if (!on) return undefined;
   return (

@@ -2,8 +2,7 @@ import * as BackgroundTask from "expo-background-task";
 import * as TaskManager from "expo-task-manager";
 import { Platform } from "react-native";
 import { prepareDatabase } from "../db/client";
-import { dropOrphanedSyncState } from "../sync/account";
-import { requestSync, syncContext } from "./sync";
+import { requestSync } from "./syncV2";
 
 /** Best-effort background sync (docs/sync.md). The OS decides
  * when it runs (iOS may rarely run it at all), which is fine: the app also
@@ -19,9 +18,8 @@ const SYNC_TASK = "perance-sync";
 TaskManager.defineTask(SYNC_TASK, async () => {
   try {
     await prepareDatabase();
-    // Stale bookkeeping (an upgrade across the rename) must not sync.
-    await dropOrphanedSyncState(syncContext).catch(() => false);
-    const result = await requestSync();
+    // Never rotates keys: that needs the foreground (and on phones, the unlock).
+    const result = await requestSync({ foreground: false });
     return result && !result.ok ? BackgroundTask.BackgroundTaskResult.Failed : BackgroundTask.BackgroundTaskResult.Success;
   } catch {
     return BackgroundTask.BackgroundTaskResult.Failed;

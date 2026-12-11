@@ -17,7 +17,7 @@ import { showAlert } from "../lib/alert";
  * lock step. Everything stays on this phone; no network or account.
  *
  * The artboard's sync choices are left out until sync ships
- * (docs/mobile-scope.md §9), except "Sign in to sync" in the personal build
+ * (docs/mobile-scope.md §9), except "Link with another device" in the personal build
  * (lib/syncFeature.ts), for setting up a new phone from the cloud copy. */
 export default function Onboarding() {
   const { c } = useTheme();
@@ -118,7 +118,7 @@ export default function Onboarding() {
       <Actions inline={nav === "side"}>
         {/* No app lock on web (no Face ID or passcode in a browser). */}
         <Button label={t.onboarding.getStarted} onPress={() => (Platform.OS === "web" ? finishLock(false) : setStep("lock"))} />
-        {syncEnabled ? <Button label="Sign in to sync" variant="text" onPress={() => setStep("sync")} /> : null}
+        {syncEnabled ? <Button label="Link with another device" variant="text" onPress={() => setStep("sync")} /> : null}
       </Actions>
     </>
   );
