@@ -1358,6 +1358,60 @@ ms('Sync', 'M38', 'Sync — renew your keys', 'mobile/src/app/sync.tsx',
   <h1 class="h-lg" style="margin-bottom:8px">Renew your sync keys</h1><p class="sm mute" style="margin-bottom:24px">A device was logged out. Renewing makes sure it can’t read anything new. It takes a second.</p>
   <div class="col" style="gap:12px;margin-top:auto">${btn('Renew now', 'p', 'face')}${btn('Later', 'txt')}</div>`));
 
+ms('Sync', 'M38a', 'Sync — catching up, waiting (cursor_expired)', 'mobile/src/app/sync.tsx',
+  'This device was offline longer than the server keeps changes (30 days), so the relay can\'t fill the gap. It waits for another of the user\'s devices to come online and hand over what it missed, and catches up on its own once one does. If there is no other device, the way back is a backup (M40) — and then this device becomes the one that catches the others up. Frame for #29/#35.',
+  () => phone(`
+  ${navh('Sync')}
+  <div class="ib" style="width:64px;height:64px;margin:16px 0 20px">${I('refresh', 'l')}</div>
+  <h1 class="h-lg" style="margin-bottom:8px">Catching up…</h1><p class="sm mute" style="margin-bottom:24px">This device was offline longer than the server keeps changes (30 days). It’s waiting for another of your devices to come online and send what it missed, and will sync on its own once one does.</p>
+  <div class="card inset rs" style="gap:10px;align-items:flex-start;margin-bottom:16px">${I('info', 's')}<span class="cap mute">No other device? Restore your latest backup to get everything back. This device then becomes the one that catches the others up.</span></div>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Restore a backup', 'o', 'down')}${btn('Keep waiting', 'txt')}</div>`));
+
+ms('Sync', 'M38b', 'Sync — catching up, handoff in progress', 'mobile/src/app/sync.tsx',
+  'Another device is sending the changes this one missed (the handoff, #29). It runs once, in the foreground or the background; after it, syncing is quick. A spinner, not a bar: the size isn\'t known in advance. If it fails it drops back to M38a and waits for the next device.',
+  () => phone(`
+  ${navh('Sync')}
+  <div class="ib" style="width:64px;height:64px;margin:16px 0 20px">${I('refresh', 'l')}</div>
+  <h1 class="h-lg" style="margin-bottom:8px">Getting your history…</h1><p class="sm mute" style="margin-bottom:28px">“iPhone” is sending the changes this device missed. This happens once; after it, syncing is quick.</p>
+  <div class="rs cap mute" style="gap:8px;justify-content:center">${I('refresh', 's')}Transferring your history…</div>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Cancel', 'txt')}</div>`));
+
+/* ---- Backups (automatic, to the user's own cloud: #35, #36, #37; frames only) ---- */
+ms('Backups', 'M39', 'Backups — settings (on)', 'mobile/src/app/backups.tsx',
+  'The backups screen once on. Status with the last backup and its provider, "Back up now", the automatic toggle, where it goes (iCloud Drive on iOS and the web on Apple devices, Google Drive on Android and in the browser), and how it\'s protected (recovery key, or a passkey, #37). The note says plainly the server never holds your history, so this is the only full copy. #35/#36.',
+  () => phone(`
+  ${navh('Backups')}
+  <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="background:var(--chip-on);color:var(--chip-on-t)">${I('check')}</span><div><div class="bb">Backed up</div><div class="cap mute">Today, 9:12 · iCloud Drive</div></div></div>${btn('Back up now', 'p', 'upl')}</div>
+  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'After changes, at most once a day.', true)}${setRow('cloud', 'Where', 'iCloud Drive')}${setRow('key', 'Protected by', 'Recovery key')}</div>
+  <div class="note" style="margin-top:16px">${I('shield', 's')}<span>Pernce’s server never holds your history — it keeps synced changes just 30 days. This backup is your only full copy if you lose every device.</span></div>`));
+
+ms('Backups', 'M39a', 'Backups — turn on (first time)', 'mobile/src/app/backups.tsx',
+  'First-time setup. Pick the cloud (iCloud on this iPhone, Google Drive the other option) and, optionally, protect with a passkey instead of only the recovery key (#37). Turning on makes a recovery key first if there isn\'t one (M30), then the first upload (M39b for failures). The copy leads with why: the server never holds the history. #35/#36/#37.',
+  () => phone(`
+  <div class="ib" style="width:64px;height:64px;margin:8px 0 20px">${I('cloud', 'l')}</div>
+  <h1 class="h-lg" style="margin-bottom:8px">Keep an encrypted backup</h1><p class="sm mute" style="margin-bottom:24px">Pernce’s server never holds your history, so without a backup, losing every device loses your data. A backup goes to your own cloud, encrypted — only your recovery key opens it.</p>
+  <label class="fl-l">Back up to</label>
+  <div class="group" style="margin-bottom:16px">${setRow('cloud', 'iCloud Drive', 'On this iPhone')}${setRow('cloud', 'Google Drive')}</div>
+  <div class="group">${togRow('Also protect with a passkey', 'Face ID or your screen lock, as well as the recovery key.', false)}</div>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Turn on backups')}${btn('Not now', 'txt')}</div>`, {sheet: 'Backups'}));
+
+ms('Backups', 'M39b', 'Backups — couldn\'t back up', 'mobile/src/app/backups.tsx',
+  'The two failures worth naming: the cloud is full (quota), and signed out of the cloud account. Each says what to do and keeps the last good backup\'s date. Automatic backups stay on and keep trying. #35/#36.',
+  () => phone(`
+  ${navh('Backups')}
+  <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="color:var(--warning)">${I('alert')}</span><div><div class="bb">Couldn’t back up</div><div class="cap mute">Your iCloud storage is full. Free up space, then try again.</div></div></div>${btn('Try again', 'p', 'refresh')}</div>
+  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'After changes, at most once a day.', true)}${setRow('cloud', 'Where', 'iCloud Drive')}${setRow('key', 'Protected by', 'Recovery key')}</div>
+  <div class="cap mute" style="margin:12px 4px 0">Last good backup 3 Dec. The other named failure is “You’re signed out of iCloud” — sign in to back up.</div>`));
+
+ms('Backups', 'M40', 'Backups — restore on a fresh install', 'mobile/src/app/backups.tsx',
+  'A fresh install with no local data finds a backup in the cloud and offers to restore it, before the app is set up. The recovery key opens it, or a passkey (#37). If the backup records a sync account, restore and relinking are one flow (M35/M29): the last 30 days come back from the server, older changes from the backup. "Start fresh" skips it. #35/#36.',
+  () => phone(`
+  <div class="ib" style="width:64px;height:64px;margin:8px 0 20px">${I('cloud', 'l')}</div>
+  <h1 class="h-lg" style="margin-bottom:8px">Restore your backup</h1><p class="sm mute" style="margin-bottom:24px">We found an encrypted backup in your iCloud Drive, made Today, 9:12. Enter your recovery key to open it.</p>
+  ${field('Recovery key', '7KQ2-M9XD-4HTP-…', {mono: true, lead: I('key', 's'), focus: true})}
+  <div class="card inset cap mute">If this backup syncs, your devices are linked again after it restores. Changes from the last 30 days come back from the server; older ones are in the backup.</div>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Restore')}${btn('Use a passkey instead', 'o', 'face')}${btn('Start fresh', 'txt')}</div>`, {sheet: 'Set up Pernce'}));
+
 /* =========================================================================
    Web shell + screens: the personal build in a browser, 768px and wider.
    Below 768 the web app is the mobile frames above, full width.
@@ -1808,6 +1862,7 @@ const DESC = {
   'Budgets & categories':'Budget and category management, and the shared look pickers (custom colour, icon pack).',
   'Settings & data':'Preferences, exchange rates, import / export.',
   'Sync':'Free, end-to-end encrypted sync with linked devices: link by QR code in either direction, approve behind the phone\'s unlock, linked devices, recovery, start over, renewing keys.',
+  'Backups':'Automatic encrypted backups to the user\'s own iCloud or Google Drive (issues #35, #36, #37). Not built yet — frames only. The server never holds the history, so a backup is the only full copy if every device is lost; the copy says so. The encrypted file backup (M25d, M25e) is the same format, by hand.',
   'Shell':'The web app from 768 up. Under 768 it is the mobile frames, full width. 768–1023: the dock becomes a 72px rail. 1024 and up: a 240px sidebar.',
   'Tab pages':'The four tabs on a wide page (up to 1200): grids instead of rails, tables instead of rows where there are columns to show.',
   'Detail pages':'Account and budget detail: the list on the left, the summary on the right, a crumb back instead of a back button.',
