@@ -15,7 +15,7 @@ import {
 } from "./categories";
 import { changeVersion } from "./changes";
 import { allPages, PAGE_ROWS, type DB } from "./db";
-import { getMeta, stamp } from "./meta";
+import { getMeta, observeHlc, stamp } from "./meta";
 import { getProfile, setupProfile, updateProfile } from "./profile";
 import { clearRateOverride, getRates, listRates, refreshMarketRates, setRateOverride, storeMarketRates } from "./rates";
 import {
@@ -729,4 +729,13 @@ test("rateWarning: none, stale, volatile; a manual rate silences all but none", 
   assert.equal(rateWarning("ZAR", info("ZAR", { market: market(8) }), now), "stale");
   assert.equal(rateWarning("VES", info("VES"), now), "volatile");
   assert.equal(rateWarning("VES", info("VES", { override: { id: "o", rateToUsd: 0.02 } }), now), null);
+});
+
+test("observeHlc: a remote clock more than an hour ahead doesn't move ours", async () => {
+  const db = await createTestDb();
+  const now = 1_790_000_000_000;
+  assert.equal(observeHlc(db, `${now + 1000}-0000-remote`, now), true);
+  assert.equal(getMeta(db, "hlc_last"), `${now + 1000}-0000-remote`);
+  assert.equal(observeHlc(db, `${now + 3_600_001}-0000-remote`, now), false);
+  assert.equal(getMeta(db, "hlc_last"), `${now + 1000}-0000-remote`);
 });

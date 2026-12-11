@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { tickHlc } from "@pernce/core";
+import { hlcTooFarAhead, tickHlc } from "@pernce/core";
 import { meta } from "../db/schema";
 import type { DB } from "./db";
 import { newId } from "./ids";
@@ -34,10 +34,19 @@ export function stamp(db: DB, nowMs: number = Date.now()): string {
 
 /** HLC receive: after applying a write from another device, move this
  * device's clock up to it, so every later local write sorts after it even
- * if this device's wall clock is behind. */
-export function observeHlc(db: DB, remote: string) {
+ * if this device's wall clock is behind.
+ *
+ * A remote HLC more than an hour ahead of this device's clock
+ * (core maxHlcDriftMs) doesn't move it: the write is still stored by
+ * last-writer-wins, but one device with a clock far in the future can't
+ * drag every other device's clock, and with it every later rotation
+ * cutoff, along (docs/sync-v2-plan.md 4.1). Returns false when ignored,
+ * so the caller can report it. */
+export function observeHlc(db: DB, remote: string, nowMs: number = Date.now()): boolean {
+  if (hlcTooFarAhead(remote, nowMs)) return false;
   const last = getMeta(db, "hlc_last");
   if (!last || remote > last) setMeta(db, "hlc_last", remote);
+  return true;
 }
 
 /** created_at / updated_at for a new row. */
