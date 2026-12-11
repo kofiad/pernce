@@ -1,0 +1,1 @@
+ALTER TABLE `email_codes` ADD `attempts_since` integer DEFAULT 0 NOT NULL;

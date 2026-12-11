@@ -10,6 +10,7 @@ import { accountState, guardedAccountUpdate, isGuardFailure, loadAccount, notify
 import { idleDeviceMessage } from "./email";
 import { SyncHttpError, badRequest, keyChanged, notFound, quotaExceeded } from "./errors";
 import { pruneLinks } from "./links";
+import { CODE_ATTEMPT_WINDOW_MS } from "./accounts";
 import type { AccessClaims } from "./tokens";
 
 /** The relay (docs/sync-v2-plan.md 4.10, 4.11): sealed batches numbered by
@@ -260,7 +261,11 @@ export async function pruneSyncData(ctx: SyncContext) {
     ...deleteHandoffs(ctx, lt(syncHandoffs.expiresAt, new Date(now))),
   ]);
   const links = await pruneLinks(ctx);
-  const codes = await ctx.db.delete(emailCodes).where(lt(emailCodes.expiresAt, new Date(now))).returning({ email: emailCodes.email });
+  // Kept until the guess window ends too, so its count can't be reset by waiting a day for the prune.
+  const codes = await ctx.db
+    .delete(emailCodes)
+    .where(and(lt(emailCodes.expiresAt, new Date(now)), lt(emailCodes.attemptsSince, new Date(now - CODE_ATTEMPT_WINDOW_MS))))
+    .returning({ email: emailCodes.email });
   await ctx.db.delete(syncResetDevices).where(lt(syncResetDevices.resetAt, new Date(now - RESET_DEVICES_TTL_MS)));
   const idle = await notifyIdleDevices(ctx, now);
   return { batches: batchCount, handoffs: handoffCount, links: links.length, emailCodes: codes.length, idleNotices: idle };

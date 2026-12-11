@@ -1,4 +1,5 @@
 import { sqliteTable, text, integer, uniqueIndex, index, primaryKey } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
 
 /** SQLite schema for the server: shared reference data (currencies and the
  * FX rates the daily cron refreshes) and the sync store, which only ever
@@ -203,7 +204,9 @@ export const syncHandoffChunks = sqliteTable(
 );
 
 /** The one live emailed code per email and purpose, as an HMAC; dies after
- * a few wrong guesses or 15 minutes. Keyed by email, because accounts only
+ * 15 minutes. `attempts` counts guesses since `attempts_since` across every
+ * code sent in that window, so asking for a new code doesn't buy more
+ * guesses (src/sync/accounts.ts). Keyed by email, because accounts only
  * exist once verified. */
 export const emailCodes = sqliteTable(
   "email_codes",
@@ -212,6 +215,7 @@ export const emailCodes = sqliteTable(
     purpose: text("purpose", { enum: EMAIL_CODE_PURPOSES }).notNull(),
     codeHash: text("code_hash").notNull(),
     attempts: integer("attempts").notNull().default(0),
+    attemptsSince: integer("attempts_since", { mode: "timestamp_ms" }).notNull().default(sql`0`),
     expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
     createdAt: createdAt(),
   },

@@ -15,7 +15,7 @@ import {
 } from "./categories";
 import { changeVersion } from "./changes";
 import { allPages, PAGE_ROWS, type DB } from "./db";
-import { getMeta, observeHlc, stamp } from "./meta";
+import { getMeta, observeHlc, rotationCutoff, setMeta, stamp } from "./meta";
 import { getProfile, setupProfile, updateProfile } from "./profile";
 import { clearRateOverride, getRates, listRates, refreshMarketRates, setRateOverride, storeMarketRates } from "./rates";
 import {
@@ -738,4 +738,24 @@ test("observeHlc: a remote clock more than an hour ahead doesn't move ours", asy
   assert.equal(getMeta(db, "hlc_last"), `${now + 1000}-0000-remote`);
   assert.equal(observeHlc(db, `${now + 3_600_001}-0000-remote`, now), false);
   assert.equal(getMeta(db, "hlc_last"), `${now + 1000}-0000-remote`);
+});
+
+test("rotationCutoff: covers every HLC made or applied, a clock ahead included, up to the drift bound", async () => {
+  const db = await createTestDb();
+  const now = 1_790_000_000_000;
+  setMeta(db, "hlc_node", "me");
+  // Nothing yet: the device's own clock.
+  assert.equal(rotationCutoff(db, now), `${now}-0000-me`);
+  stamp(db, now);
+  assert.equal(rotationCutoff(db, now), getMeta(db, "hlc_last"));
+  // A device 30 minutes ahead: moves our clock, and the cutoff with it.
+  observeHlc(db, `${now + 30 * 60_000}-0000-ahead`, now);
+  assert.equal(rotationCutoff(db, now), `${now + 30 * 60_000}-0000-ahead`);
+  // A device 2 hours ahead: doesn't move our clock, but the cutoff still
+  // runs as far ahead as a verifier allows.
+  observeHlc(db, `${now + 2 * 3_600_000}-0000-far`, now);
+  assert.equal(getMeta(db, "hlc_last"), `${now + 30 * 60_000}-0000-ahead`);
+  assert.equal(rotationCutoff(db, now), `${now + 3_600_000}-0000-me`);
+  // Once real time catches up, it is covered.
+  assert.equal(rotationCutoff(db, now + 2 * 3_600_000), `${now + 2 * 3_600_000}-0000-far`);
 });

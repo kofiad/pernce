@@ -20,9 +20,12 @@ release pages are not public.
   email and the recovery key; start over erases the relay copy. The server
   keeps sealed batches of changes for 30 days, never every record.
   Personal build only for now. **Breaking:** the server drops the v1 sync
-  tables (migrations 0005, 0006); devices forget their v1 sync state on
+  tables (migrations 0005, 0006, 0007); devices forget their v1 sync state on
   upgrade and queue every local row for the account they link to. Follow
-  docs/sync-v2-plan.md, section 8, before deploying.
+  docs/sync-v2-plan.md, section 8, before deploying. Emailed codes allow
+  10 guesses per email a day, however many codes are sent. A device whose
+  clock runs ahead no longer makes the next key rotation fail, or stop
+  later devices in "Sync is paused".
 
 ### Removed
 

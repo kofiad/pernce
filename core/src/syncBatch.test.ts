@@ -3,6 +3,8 @@ import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { utf8Encode } from "./bytes";
 import {
+  BATCH_SIZE_BUCKETS,
+  SEAL_OVERHEAD,
   batchHash,
   chainVerdict,
   effectiveCutoff,
@@ -100,4 +102,26 @@ test("snapshots and handoff descriptors round-trip", () => {
   const d = { handoffId: "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c", targetDeviceId: B, sourceDeviceId: A, seq: 42, blobHash: h, size: 1234, blobKey: h };
   assert.deepEqual(parseHandoffDescriptor(encodeHandoffDescriptor(d)), d);
   assert.throws(() => encodeHandoffDescriptor({ ...d, size: RELAY_LIMITS.handoffBytes + 1 }));
+});
+
+test("padding: sealed batches land on size buckets; snapshots on powers of two", () => {
+  const sizes = new Set<number>();
+  for (const n of [1, 3, 20, 120]) {
+    const plain = encodeBatch({ deviceId: A, deviceSeq: 1, prevHash: ZERO_HASH, records: Array.from({ length: n }, (_, i) => live(`t${i}`, 1_790_000_000_000)) });
+    const sealed = plain.length + SEAL_OVERHEAD;
+    assert.ok(BATCH_SIZE_BUCKETS.includes(sealed), `${n} records: ${sealed}`);
+    sizes.add(sealed);
+    assert.equal(parseBatch(plain).records.length, n);
+  }
+  assert.ok(sizes.size < 4, "different edits share sizes");
+  // Padding must be zeros (it's inside the seal and the hash anyway).
+  const plain = encodeBatch({ deviceId: A, deviceSeq: 1, prevHash: ZERO_HASH, records: [live("t1", 1)] });
+  const bad = Uint8Array.from(plain);
+  bad[bad.length - 1] = 1;
+  assert.throws(() => parseBatch(bad), /padding/);
+  const snap = encodeSnapshot({ seq: 1, chains: [], records: [live("t1", 1)] });
+  assert.equal(snap.length + SEAL_OVERHEAD, 64 * 1024);
+  const big = encodeSnapshot({ seq: 1, chains: [], records: Array.from({ length: 2000 }, (_, i) => live(`t${i}`, 1)) });
+  const sealedBig = big.length + SEAL_OVERHEAD;
+  assert.ok(sealedBig >= 128 * 1024 && (sealedBig & (sealedBig - 1)) === 0, `a power of two: ${sealedBig}`);
 });

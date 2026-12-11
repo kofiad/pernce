@@ -1,6 +1,6 @@
 import { and, asc, eq, gt } from "drizzle-orm";
 import { bytesEqual } from "@pernce/core/bytes";
-import { diffDeviceLists, headReportMessage, parseTransition, type KeyTransition } from "@pernce/core/syncKeys";
+import { diffDeviceLists, headReportMessage, parseTransition, SYNC_V2_LIMITS, type KeyTransition } from "@pernce/core/syncKeys";
 import { type DevicesResponse, type HeadReportWire, type KeysResponse, type RotateRequest } from "@pernce/core/syncWire";
 import { syncAccounts, syncDevices, syncKeyTransitions, type SyncDevice } from "../db/schema";
 import { runBatch } from "../db/batch";
@@ -136,7 +136,7 @@ export async function rotate(claims: AccessClaims, input: RotateRequest, ctx: Sy
   const newPub = accountKey(input.accountPublicKey);
   if (t.fromVersion !== account.keyVersion || t.toVersion !== account.keyVersion + 1) throw badRequest("The transition must go from the current key version to the next.");
   if (!bytesEqual(t.newPub, newPub)) throw badRequest("The transition's new key isn't accountPublicKey.");
-  if (Number(t.cutoffHlc.slice(0, 13)) > ctx.now() + 2 * 60_000) throw badRequest("The transition's cutoff is in the future.");
+  if (Number(t.cutoffHlc.slice(0, 13)) > ctx.now() + SYNC_V2_LIMITS.cutoffAheadMs) throw badRequest("The transition's cutoff is in the future.");
 
   const { list, listBytes, listSig } = await checkSignedList(ctx, input, newPub);
   if (list.listVersion !== account.listVersion + 1) throw devicesChanged();

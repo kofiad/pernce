@@ -238,8 +238,8 @@ export async function runSyncChecks(db: DbClient): Promise<number> {
   check("A rotation that adds a device is refused", err(await call("POST", "/rotate", rotateBody({}, { devices: [A.entry, B.entry, newDevice("x").entry] }), accessA)) === "invalid_list");
   check("A missing envelope is refused", (await call("POST", "/rotate", rotateBody({ envelopes: [{ deviceId: A.id, ...envelope() }] }), accessA)).status === 400);
   check("A transition whose new key isn't accountPublicKey is refused", (await call("POST", "/rotate", rotateBody({ accountPublicKey: toBase64(newSigner().pub) }), accessA)).status >= 400);
-  const futureCutoff = { ...rotateBody(), ...transition(account, { fromVersion: 1, newPub: account2.pub, listVersion: 3, cutoffHlc: hlc(now + 10 * 60_000) }) };
-  check("A cutoff in the future is refused", (await call("POST", "/rotate", futureCutoff, accessA)).status === 400);
+  const futureCutoff = { ...rotateBody(), ...transition(account, { fromVersion: 1, newPub: account2.pub, listVersion: 3, cutoffHlc: hlc(now + 2 * 3_600_000) }) };
+  check("A cutoff more than the drift bound in the future is refused", (await call("POST", "/rotate", futureCutoff, accessA)).status === 400);
   const rot = await call("POST", "/rotate", rotateBody({ newRecoveryKey: true }), accessA);
   check("A valid rotation moves to key version 2", rot.status === 200 && rot.body.keyVersion === 2, JSON.stringify(rot.body));
   check("...and the owner hears about the new recovery key", /recovery key was changed/.test(outbox.at(-1)?.message.subject ?? ""));
