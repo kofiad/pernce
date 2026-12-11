@@ -1,0 +1,29 @@
+import { defineConfig } from "@playwright/test";
+
+// The sync end-to-end browser test: it links two browser contexts of the
+// personal web build through the real relay server (tests/e2e-sync/server.ts
+// on in-memory libSQL). Build the e2e bundle first:
+// `pnpm run build:app:e2e` (the test:e2e-sync script and CI do). Chromium only.
+//
+// The port is fixed: the e2e bundle bakes SYNC_URL=http://localhost:3010, so
+// the app in the browser talks to this server.
+const PORT = 3010;
+
+export default defineConfig({
+  testDir: ".",
+  fullyParallel: false,
+  workers: 1,
+  retries: process.env.CI ? 1 : 0,
+  forbidOnly: !!process.env.CI,
+  timeout: 90_000,
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
+  projects: [{ name: "chromium", use: { browserName: "chromium" } }],
+  webServer: {
+    command: `pnpm exec tsx tests/e2e-sync/server.ts`,
+    url: `http://localhost:${PORT}/__e2e__/last-code?email=ping`,
+    reuseExistingServer: !process.env.CI,
+    timeout: 60_000,
+    env: { PORT: String(PORT) },
+  },
+});

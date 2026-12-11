@@ -1,0 +1,10 @@
+{
+  // The browser test: it runs in Node, but its page.evaluate() callbacks run
+  // in the page, so this config has the DOM types. Mirrors tests/site. The
+  // harness server (server.ts) imports src/ (Node + WebCrypto) and would clash
+  // with the DOM lib, so it's checked with the tools config instead.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "lib": ["esnext", "dom", "dom.iterable"], "types": ["node"] },
+  "include": ["link.spec.ts", "playwright.config.ts"],
+  "exclude": ["node_modules"]
+}

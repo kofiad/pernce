@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 import { SYNC_V2_LIMITS } from "@pernce/core";
@@ -36,6 +36,16 @@ import { Actions, Button, ErrorCard, Group, Row, T } from "./ui";
 const POLL_MS = 2000;
 const platformName = { ios: "iOS", android: "Android", web: "Web" } as const;
 
+/** Browsers can't scan a QR with a camera (SyncScanner.web), so an
+ * end-to-end browser test can't link two contexts through the camera UI.
+ * When — and only when — the harness sets `window.__PERNCE_E2E__` before
+ * the app loads (web/tests/e2e-sync), two hooks let the test stand in for
+ * the camera: the shown link code is published on `window`, and the joining
+ * screen exposes its scan handler. The real app never sets the flag, so
+ * production behaviour is unchanged. */
+type E2EWindow = { __PERNCE_E2E__?: boolean; __PERNCE_E2E_CODE__?: string; __PERNCE_E2E_SCAN__?: (code: string) => void };
+const e2eWindow = (): E2EWindow | null => (typeof window !== "undefined" && (window as E2EWindow).__PERNCE_E2E__ ? (window as E2EWindow) : null);
+
 /** link-code: dark modules on a white plate in both modes, a countdown. */
 function LinkCode({ qr, startedAt, onExpired }: { qr: string; startedAt: number; onExpired: () => void }) {
   const { c } = useTheme();
@@ -48,6 +58,10 @@ function LinkCode({ qr, startedAt, onExpired }: { qr: string; startedAt: number;
   useEffect(() => {
     if (left === 0) onExpired();
   }, [left, onExpired]);
+  useEffect(() => {
+    const w = e2eWindow();
+    if (w) w.__PERNCE_E2E_CODE__ = qr;
+  }, [qr]);
   const m = Math.floor(left / 60000);
   const sec = String(Math.floor((left % 60000) / 1000)).padStart(2, "0");
   return (
@@ -125,21 +139,31 @@ export function JoinLink({ onDone, onCancel, replaces = null }: { onDone: () => 
     (e) => setError(syncMessage(e)),
   );
 
+  // Joining by scanning the other device's code (role flip, mode 2).
+  const onScanned = useCallback(
+    async (text: string) => {
+      try {
+        setStep({ kind: "match", pending: await joinScannedOffer(syncV2, text, replaces) });
+      } catch (e) {
+        setError(syncMessage(e));
+        setStep({ kind: "start" });
+      }
+    },
+    [replaces],
+  );
+
+  // Browser end-to-end test only: stand in for the camera (see e2eWindow).
+  useEffect(() => {
+    const w = e2eWindow();
+    if (!w) return;
+    w.__PERNCE_E2E_SCAN__ = onScanned;
+    return () => {
+      if (w.__PERNCE_E2E_SCAN__ === onScanned) delete w.__PERNCE_E2E_SCAN__;
+    };
+  }, [onScanned]);
+
   if (step.kind === "scan") {
-    return (
-      <SyncScanner
-        server={serverUrl()}
-        onCancel={() => setStep({ kind: "start" })}
-        onCode={async (text) => {
-          try {
-            setStep({ kind: "match", pending: await joinScannedOffer(syncV2, text, replaces) });
-          } catch (e) {
-            setError(syncMessage(e));
-            setStep({ kind: "start" });
-          }
-        }}
-      />
-    );
+    return <SyncScanner server={serverUrl()} onCancel={() => setStep({ kind: "start" })} onCode={onScanned} />;
   }
 
   if (step.kind === "join") {
