@@ -1,458 +1,427 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, count, eq, isNull, sql } from "drizzle-orm";
+import { timingSafeEqual } from "node:crypto";
+import { and, count, eq, gt, lt, sql } from "drizzle-orm";
+import { authMessage, deleteAccountMessage, diffDeviceLists, SYNC_V2_LIMITS, type DeviceEntry } from "@pernce/core/syncKeys";
+import { type RecoverConfirmResponse, type TokenResponse, type VerifyResponse, type JoinedResponse } from "@pernce/core/syncWire";
 import {
-  DEFAULT_KDF_PARAMS,
-  type SyncKdf,
-  type SyncKeys,
-  type SyncLoginResponse,
-  type SyncSession,
-} from "@pernce/core/sync";
-import { emailTokens, syncSessions, syncSupersededTokens, syncUsers, type SyncUser } from "../db/schema";
-import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from "../lib/password";
-import { createRateLimiter } from "../lib/rate-limit";
+  emailCodes,
+  syncAccounts,
+  syncBatches,
+  syncDevices,
+  syncHandoffChunks,
+  syncHandoffs,
+  syncKeyTransitions,
+  syncLinks,
+  syncResetDevices,
+  type EMAIL_CODE_PURPOSES,
+  type SyncAccount,
+} from "../db/schema";
 import { runBatch } from "../db/batch";
+import { createRateLimiter } from "../lib/rate-limit";
 import type { SyncContext } from "./context";
-import { deleteSyncUserRows } from "./records";
-import { alreadyRegisteredMessage, resetEmailMessage, verifyEmailMessage } from "./email";
-import { deleteSessions } from "./sessions";
-import { SyncHttpError, invalidCode, invalidCredentials, rateLimited, unauthorized } from "./errors";
 import {
-  REFRESH_TOKEN_TTL_MS,
-  type AccessTokenSession,
-  createAccessToken,
-  deriveSecret,
-  hashEmailCode,
-  hashRefreshToken,
-  newEmailCode,
-  newRefreshToken,
-} from "./tokens";
+  accountKey,
+  accountState,
+  checkSignedList,
+  currentAccountKey,
+  currentList,
+  deleteDeviceRows,
+  deviceIsFree,
+  guardedAccountUpdate,
+  isGuardFailure,
+  isUniqueFailure,
+  loadAccount,
+  notify,
+  versionsUnchanged,
+} from "./common";
+import {
+  alreadyRegisteredMessage,
+  recoverCodeMessage,
+  recoveredMessage,
+  startedOverMessage,
+  startOverCodeMessage,
+  verifyEmailMessage,
+} from "./email";
+import {
+  SyncHttpError,
+  accountReset,
+  badRequest,
+  devicesChanged,
+  deviceRemoved,
+  invalidCode,
+  invalidList,
+  invalidSignature,
+  rateLimited,
+} from "./errors";
+import { bytes, verifyEd25519 } from "./signatures";
+import { createAccessToken, hashEmailCode, hashOpaqueToken, newEmailCode, newOpaqueToken } from "./tokens";
 
-/** Sign-up, sign-in, sessions, password reset, wrapped keys and account
- * deletion for the sync server (docs/sync.md). The client
- * authenticates with an auth key derived from the password (core sync.ts),
- * so nothing here ever sees the password or anything that unwraps the data
- * key. */
+/** Accounts, device authentication, recovery and start over for sync v2
+ * (docs/sync-v2-plan.md 4.2, 4.3, 4.6, 4.7). There are no passwords: a
+ * device proves who it is by signing, and only the email code gates
+ * creating an account, recovering (with the recovery key on the device)
+ * and starting over. */
 
 const CODE_TTL_MS = 15 * 60 * 1000;
-/** A new code isn't sent while the last one is younger than this. */
 const CODE_RESEND_MS = 60 * 1000;
 const CODE_MAX_ATTEMPTS = 5;
 
 // In-memory, per instance (see lib/rate-limit.ts).
-const loginLimiter = createRateLimiter("sync-login", { windowMs: 10 * 60 * 1000, max: 8 });
 const signupLimiter = createRateLimiter("sync-signup", { windowMs: 60 * 60 * 1000, max: 5 });
 /** Emails sent to one address, so the server can't be used to flood an inbox. */
 const emailLimiter = createRateLimiter("sync-email", { windowMs: 60 * 60 * 1000, max: 6 });
+const tokenLimiter = createRateLimiter("sync-token", { windowMs: 10 * 60 * 1000, max: 30 });
+const recoverLimiter = createRateLimiter("sync-recover", { windowMs: 60 * 60 * 1000, max: 10 });
 
-type Purpose = (typeof emailTokens.purpose.enumValues)[number];
+type Purpose = (typeof EMAIL_CODE_PURPOSES)[number];
 
-function keysOf(user: SyncUser): SyncKeys {
-  return {
-    kdf: user.kdf,
-    wrappedKeyPassword: user.wrappedKeyPassword,
-    wrappedKeyRecovery: user.wrappedKeyRecovery,
-    keyVersion: user.keyVersion,
-  };
+async function findByEmail(ctx: SyncContext, email: string): Promise<SyncAccount | undefined> {
+  const [account] = await ctx.db.select().from(syncAccounts).where(eq(syncAccounts.email, email)).limit(1);
+  return account;
 }
 
-async function findByEmail(db: SyncContext["db"], email: string) {
-  const [user] = await db.select().from(syncUsers).where(eq(syncUsers.email, email)).limit(1);
-  return user;
-}
-
-/** The signed-in, verified user behind an access token. A token outlives a
- * deleted account by up to 15 minutes; this is what stops it there. */
-export async function requireUser(userId: string, ctx: SyncContext): Promise<SyncUser> {
-  const [user] = await ctx.db.select().from(syncUsers).where(eq(syncUsers.id, userId)).limit(1);
-  if (!user?.verifiedAt) throw unauthorized();
-  return user;
-}
-
-/** The KDF parameters a client needs before it can derive the auth key.
- * An unknown email gets the defaults with a salt made from the email, the
- * same on every call, so the answer doesn't say whether the account exists. */
-export async function prelogin(email: string, ctx: SyncContext): Promise<SyncKdf> {
-  const user = await findByEmail(ctx.db, email);
-  if (user) return user.kdf;
-  const salt = createHmac("sha256", deriveSecret(ctx.config.sessionSecret, "sync-prelogin-salt")).update(email).digest().subarray(0, 16);
-  return { ...DEFAULT_KDF_PARAMS, salt: salt.toString("base64") };
-}
-
-async function sendCode(user: SyncUser, purpose: Purpose, ctx: SyncContext) {
+async function sendCode(email: string, purpose: Purpose, ctx: SyncContext) {
   const now = ctx.now();
-  const [last] = await ctx.db
-    .select({ createdAt: emailTokens.createdAt })
-    .from(emailTokens)
-    .where(and(eq(emailTokens.userId, user.id), eq(emailTokens.purpose, purpose)));
-  // The last code is still on its way and still valid.
+  const where = and(eq(emailCodes.email, email), eq(emailCodes.purpose, purpose));
+  const [last] = await ctx.db.select({ createdAt: emailCodes.createdAt }).from(emailCodes).where(where);
   if (last && now - last.createdAt.getTime() < CODE_RESEND_MS) return;
-  if (emailLimiter.isLimited(user.email)) return;
-  emailLimiter.hit(user.email);
+  if (emailLimiter.isLimited(email)) return;
+  emailLimiter.hit(email);
 
   const code = newEmailCode();
   const values = {
-    codeHash: hashEmailCode(ctx.config.sessionSecret, user.id, purpose, code),
+    codeHash: hashEmailCode(ctx.config.sessionSecret, email, purpose, code),
     attempts: 0,
     expiresAt: new Date(now + CODE_TTL_MS),
     createdAt: new Date(now),
   };
   await ctx.db
-    .insert(emailTokens)
-    .values({ userId: user.id, purpose, ...values })
-    .onConflictDoUpdate({ target: [emailTokens.userId, emailTokens.purpose], set: values });
+    .insert(emailCodes)
+    .values({ email, purpose, ...values })
+    .onConflictDoUpdate({ target: [emailCodes.email, emailCodes.purpose], set: values });
+  const message = purpose === "verify" ? verifyEmailMessage(code) : purpose === "recover" ? recoverCodeMessage(code) : startOverCodeMessage(code);
   try {
-    await ctx.mail(user.email, purpose === "verify" ? verifyEmailMessage(code) : resetEmailMessage(code));
+    await ctx.mail(email, message);
   } catch (err) {
     // Nobody got this code, so don't let it hold off the retry.
-    await ctx.db.delete(emailTokens).where(and(eq(emailTokens.userId, user.id), eq(emailTokens.purpose, purpose)));
+    await ctx.db.delete(emailCodes).where(where);
     throw err;
   }
 }
 
-/** Checks an emailed code and uses it up. Every guess counts, right or
- * wrong, and the count goes up before the comparison, so parallel guesses
- * can't share one attempt. */
-async function consumeCode(email: string, purpose: Purpose, code: string, ctx: SyncContext): Promise<SyncUser> {
-  const user = await findByEmail(ctx.db, email);
-  if (!user) throw invalidCode();
-  const where = and(eq(emailTokens.userId, user.id), eq(emailTokens.purpose, purpose));
+/** Checks an emailed code and uses it up. Every guess counts, and the
+ * count goes up before the comparison, so parallel guesses can't share one
+ * attempt. */
+async function consumeCode(email: string, purpose: Purpose, code: string, ctx: SyncContext): Promise<void> {
+  const where = and(eq(emailCodes.email, email), eq(emailCodes.purpose, purpose));
   const [token] = await ctx.db
-    .update(emailTokens)
-    .set({ attempts: sql`${emailTokens.attempts} + 1` })
+    .update(emailCodes)
+    .set({ attempts: sql`${emailCodes.attempts} + 1` })
     .where(where)
     .returning();
   if (!token || token.expiresAt.getTime() < ctx.now() || token.attempts > CODE_MAX_ATTEMPTS) throw invalidCode();
   const expected = Buffer.from(token.codeHash, "hex");
-  const given = Buffer.from(hashEmailCode(ctx.config.sessionSecret, user.id, purpose, code), "hex");
+  const given = Buffer.from(hashEmailCode(ctx.config.sessionSecret, email, purpose, code), "hex");
   if (!timingSafeEqual(expected, given)) throw invalidCode();
   // Conditional on the hash, so two requests with the right code can't both use it.
   const [used] = await ctx.db
-    .delete(emailTokens)
-    .where(and(where, eq(emailTokens.codeHash, token.codeHash)))
+    .delete(emailCodes)
+    .where(and(where, eq(emailCodes.codeHash, token.codeHash)))
     .returning();
   if (!used) throw invalidCode();
-  return user;
 }
 
-/** A new refresh token and the statement that stores its session, for
- * callers that send it in a batch with other writes. */
-function newSession(userId: string, deviceName: string | undefined, ctx: SyncContext) {
-  const refreshToken = newRefreshToken();
-  const session = { sessionId: crypto.randomUUID(), tokenHash: hashRefreshToken(refreshToken) };
-  const insert = ctx.db.insert(syncSessions).values({
-    id: session.sessionId,
-    userId,
-    tokenHash: session.tokenHash,
-    deviceName: deviceName || null,
-    expiresAt: new Date(ctx.now() + REFRESH_TOKEN_TTL_MS),
-  });
-  return { refreshToken, session, insert };
+async function signupsClosed(ctx: SyncContext): Promise<boolean> {
+  const [{ n }] = await ctx.db.select({ n: count() }).from(syncAccounts);
+  return n >= ctx.config.maxUsers;
 }
 
-async function loginResponse(
-  user: SyncUser,
-  refreshToken: string,
-  session: AccessTokenSession,
-  ctx: SyncContext,
-): Promise<SyncLoginResponse> {
-  const access = await createAccessToken(ctx.config.sessionSecret, user.id, session);
-  return {
-    accessToken: access.token,
-    accessTokenExpiresAt: access.expiresAt,
-    refreshToken,
-    user: { id: user.id, email: user.email },
-    keys: keysOf(user),
-  };
-}
+const closed = () => new SyncHttpError(403, "signups_closed", "This server isn't taking new sign-ups right now.");
 
-async function startSession(user: SyncUser, deviceName: string | undefined, ctx: SyncContext): Promise<SyncLoginResponse> {
-  const { refreshToken, session, insert } = newSession(user.id, deviceName, ctx);
-  await insert;
-  return loginResponse(user, refreshToken, session, ctx);
-}
+// ---------------------------------------------------------------------------
+// Creating an account (4.2)
 
-export type SignupInput = {
-  email: string;
-  authKey: string;
-  kdf: SyncKdf;
-  wrappedKeyPassword: string;
-  wrappedKeyRecovery: string;
-};
-
-/** Creates an unverified account and emails a code. Answers the same way
- * whether or not the email is taken: a verified owner gets a "you already
- * have an account" email instead, and an unverified sign-up is replaced, so
- * nobody can squat an address they can't read mail for. */
-export async function signup(input: SignupInput, ip: string, ctx: SyncContext): Promise<void> {
+/** Always 202 to the caller: a new email gets a code, an email with an
+ * account gets the "you already have an account" email instead. */
+export async function signup(email: string, ip: string, ctx: SyncContext): Promise<void> {
   if (signupLimiter.isLimited(ip)) throw rateLimited();
   signupLimiter.hit(ip);
-
-  const authHash = await hashPassword(input.authKey);
-  const existing = await findByEmail(ctx.db, input.email);
-  if (existing?.verifiedAt) {
-    if (!emailLimiter.isLimited(input.email)) {
-      emailLimiter.hit(input.email);
-      await ctx.mail(input.email, alreadyRegisteredMessage());
+  if (await findByEmail(ctx, email)) {
+    if (!emailLimiter.isLimited(email)) {
+      emailLimiter.hit(email);
+      await ctx.mail(email, alreadyRegisteredMessage());
     }
     return;
   }
-  if (!existing) {
-    const [{ n }] = await ctx.db.select({ n: count() }).from(syncUsers);
-    if (n >= ctx.config.maxUsers) {
-      throw new SyncHttpError(403, "signups_closed", "This server isn't taking new sign-ups right now.");
-    }
-  }
-
-  const fields = {
-    authHash,
-    kdf: input.kdf,
-    wrappedKeyPassword: input.wrappedKeyPassword,
-    wrappedKeyRecovery: input.wrappedKeyRecovery,
-    createdAt: new Date(ctx.now()),
-  };
-  const [user] = await ctx.db
-    .insert(syncUsers)
-    .values({ email: input.email, ...fields })
-    .onConflictDoUpdate({ target: syncUsers.email, set: fields, setWhere: isNull(syncUsers.verifiedAt) })
-    .returning();
-  // No row: it was verified between our read and this write. Nothing to do.
-  if (user) await sendCode(user, "verify", ctx);
+  if (await signupsClosed(ctx)) throw closed();
+  await sendCode(email, "verify", ctx);
 }
 
-export async function verifyEmail(
-  input: { email: string; code: string; deviceName?: string },
-  ctx: SyncContext,
-): Promise<SyncLoginResponse> {
-  const user = await consumeCode(input.email, "verify", input.code, ctx);
-  const [verified] = await ctx.db
-    .update(syncUsers)
-    .set({ verifiedAt: user.verifiedAt ?? new Date(ctx.now()) })
-    .where(eq(syncUsers.id, user.id))
-    .returning();
-  return startSession(verified, input.deviceName, ctx);
-}
-
-export async function login(
-  input: { email: string; authKey: string; deviceName?: string },
-  ctx: SyncContext,
-): Promise<SyncLoginResponse> {
-  // Counted before the slow hash, not after a failure, so parallel guesses
-  // can't all get past the check first.
-  if (loginLimiter.isLimited(input.email)) throw rateLimited();
-  loginLimiter.hit(input.email);
-  const user = await findByEmail(ctx.db, input.email);
-  // Runs the full hash even for an unknown email (see DUMMY_PASSWORD_HASH).
-  const ok = await verifyPassword(input.authKey, user?.authHash ?? DUMMY_PASSWORD_HASH);
-  if (!ok || !user) throw invalidCredentials();
-  loginLimiter.clear(input.email);
-  if (!user.verifiedAt) {
-    await sendCode(user, "verify", ctx);
-    throw new SyncHttpError(403, "email_not_verified", "Enter the code we emailed you to finish signing up.");
-  }
-  return startSession(user, input.deviceName, ctx);
-}
-
-/** Swaps a refresh token for a new one plus a fresh access token.
- *
- * The previous token is swapped again, rather than treated as a replay,
- * while the token it was swapped for has never been used: the device sent
- * it, but the reply never arrived (lost signal, the app suspended or
- * killed mid-request). Without that, a dropped reply signed the device out.
- * Once an access token from the new token reaches the server
- * (markTokenUsed), the device evidently has it, and the previous token
- * showing up again means someone else has a copy: the session ends, so
- * neither copy works.
- *
- * A retry swaps out the current token too, which only a lost reply should
- * have carried. But the device may have got that reply after all (and been
- * killed before using it), with someone else retrying from an older copy:
- * the retry would then hand them the session and leave the device's token
- * looking merely unknown. So every swapped-out token is remembered for as
- * long as the session lasts (`syncSupersededTokens`), and presenting any of
- * them ends the session. */
-export async function refresh(refreshToken: string, ctx: SyncContext): Promise<SyncSession> {
-  const hash = hashRefreshToken(refreshToken);
-  const now = ctx.now();
-  let [session] = await ctx.db.select().from(syncSessions).where(eq(syncSessions.tokenHash, hash)).limit(1);
-  let retry = false;
-  if (!session) {
-    const [previous] = await ctx.db.select().from(syncSessions).where(eq(syncSessions.previousTokenHash, hash)).limit(1);
-    if (!previous) {
-      // A token a retry swapped out: the session was taken over from an
-      // older copy. End it so neither holder keeps it.
-      const [found] = await ctx.db
-        .select({ id: syncSupersededTokens.sessionId })
-        .from(syncSupersededTokens)
-        .where(eq(syncSupersededTokens.tokenHash, hash))
-        .limit(1);
-      if (found) await runBatch(ctx.db, [...deleteSessions(ctx.db, eq(syncSessions.id, found.id))]);
-      throw unauthorized();
-    }
-    if (previous.tokenUsed) {
-      await runBatch(ctx.db, [...deleteSessions(ctx.db, eq(syncSessions.id, previous.id))]);
-      throw unauthorized();
-    }
-    session = previous;
-    retry = true;
-  }
-  if (session.expiresAt.getTime() < now) {
-    await runBatch(ctx.db, [...deleteSessions(ctx.db, eq(syncSessions.id, session.id))]);
-    throw unauthorized();
-  }
-  const next = newRefreshToken();
-  const nextHash = hashRefreshToken(next);
-  // Nothing happens if a concurrent refresh got there first.
-  const unchanged = and(
-    eq(syncSessions.id, session.id),
-    eq(syncSessions.tokenHash, session.tokenHash),
-    retry ? eq(syncSessions.tokenUsed, false) : undefined,
-  );
-  const rotate = ctx.db
-    .update(syncSessions)
-    .set({
-      tokenHash: nextHash,
-      // A retry keeps the token it was retried with as the previous one,
-      // so the device can retry again if this reply is lost too.
-      previousTokenHash: hash,
-      tokenUsed: false,
-      lastUsedAt: new Date(now),
-      expiresAt: new Date(now + REFRESH_TOKEN_TTL_MS),
-    })
-    .where(unchanged)
-    .returning({ id: syncSessions.id });
-  // The token a retry swaps out was never the device's, as far as the server
-  // can tell; if it shows up, the session was taken over. Recorded in the
-  // same batch as the swap, and only if the swap will happen.
-  const remember = ctx.db.insert(syncSupersededTokens).select(
-    ctx.db
-      .select({ tokenHash: syncSessions.tokenHash, sessionId: syncSessions.id })
-      .from(syncSessions)
-      .where(unchanged),
-  );
-  const results = await runBatch(ctx.db, retry ? [remember, rotate] : [rotate]);
-  if ((results.at(-1) as { id: string }[]).length === 0) throw unauthorized();
-  const access = await createAccessToken(ctx.config.sessionSecret, session.userId, {
-    sessionId: session.id,
-    tokenHash: nextHash,
-  });
-  return { accessToken: access.token, accessTokenExpiresAt: access.expiresAt, refreshToken: next };
-}
-
-/** Session tokens this server instance has already marked, so a device's
- * later requests skip the write: every refresh issues a new token hash, so
- * a marked pair never needs marking again. Bounded; a forgotten entry only
- * costs one no-op UPDATE. Per instance (Node process or Worker isolate). */
-const marked = new Set<string>();
-const MARKED_MAX = 1000;
-
-/** An access token issued with the session's current refresh token reached
- * the server: the device has that token, so the previous one may no longer
- * be swapped (see refresh). A no-op for an older token or once marked. */
-export async function markTokenUsed(session: AccessTokenSession, ctx: SyncContext): Promise<void> {
-  const key = `${session.sessionId}:${session.tokenHash}`;
-  if (marked.has(key)) return;
-  await ctx.db
-    .update(syncSessions)
-    .set({ tokenUsed: true })
-    .where(
-      and(
-        eq(syncSessions.id, session.sessionId),
-        eq(syncSessions.tokenHash, session.tokenHash),
-        eq(syncSessions.tokenUsed, false),
-      ),
-    );
-  if (marked.size >= MARKED_MAX) marked.clear();
-  marked.add(key);
-}
-
-export async function logout(refreshToken: string, ctx: SyncContext): Promise<void> {
-  await runBatch(ctx.db, [...deleteSessions(ctx.db, eq(syncSessions.tokenHash, hashRefreshToken(refreshToken)))]);
-}
-
-/** Emails a reset code if the account exists; silent either way. */
-export async function requestPasswordReset(email: string, ctx: SyncContext): Promise<void> {
-  const user = await findByEmail(ctx.db, email);
-  if (user) await sendCode(user, "reset", ctx);
-}
-
-export type ResetInput = {
+export type VerifyInput = {
   email: string;
   code: string;
-  authKey: string;
-  kdf: SyncKdf;
-  wrappedKeyPassword: string | null;
-  wrappedKeyRecovery?: string;
-  deviceName?: string;
+  accountPublicKey: string;
+  listBytes: string;
+  listSig: string;
+  wrappedRecovery: string;
+  envelope: { data: string; seed: string };
 };
 
-/** Sets a new password (auth key and KDF salt) and signs out every device.
- * The old password-wrapped data key can't be opened with the new password,
- * so it's replaced by whatever the device sends: a re-wrap if it unlocked
- * the data key with the recovery key, otherwise null until a device that
- * still holds the data key signs in and re-wraps it (§5.3). */
-export async function confirmPasswordReset(input: ResetInput, ctx: SyncContext) {
-  const user = await consumeCode(input.email, "reset", input.code, ctx);
-  const authHash = await hashPassword(input.authKey);
-  const fields = {
-    authHash,
-    kdf: input.kdf,
-    wrappedKeyPassword: input.wrappedKeyPassword,
-    ...(input.wrappedKeyRecovery ? { wrappedKeyRecovery: input.wrappedKeyRecovery } : {}),
-    // The code proved the email, so a reset also finishes a sign-up.
-    verifiedAt: user.verifiedAt ?? new Date(ctx.now()),
-  };
-  // Signs out every device and starts this one's session, all or nothing.
-  const { refreshToken, session, insert } = newSession(user.id, input.deviceName, ctx);
-  await runBatch(ctx.db, [
-    ctx.db.update(syncUsers).set(fields).where(eq(syncUsers.id, user.id)),
-    ...deleteSessions(ctx.db, eq(syncSessions.userId, user.id)),
-    insert,
-  ]);
-  const result = await loginResponse({ ...user, ...fields }, refreshToken, session, ctx);
-  loginLimiter.clear(input.email);
-  return result;
-}
+/** Creates the account and its first device in one batch. Never replaces
+ * an existing account: an email that has one answers invalid_code, as a
+ * wrong code would. */
+export async function verify(input: VerifyInput, ctx: SyncContext): Promise<VerifyResponse> {
+  if (await findByEmail(ctx, input.email)) throw invalidCode();
+  const pub = accountKey(input.accountPublicKey);
+  const { list, listBytes, listSig } = await checkSignedList(ctx, input, pub);
+  if (list.listVersion !== 1 || list.keyVersion !== 1 || list.devices.length !== 1) throw invalidList("a new account's list is version 1 with one device");
+  const device = list.devices[0];
+  if (!(await deviceIsFree(ctx, device.id))) throw badRequest("That device id is already in use. Make a new one.");
+  await consumeCode(input.email, "verify", input.code, ctx);
+  if (await signupsClosed(ctx)) throw closed();
 
-export async function getKeys(userId: string, ctx: SyncContext): Promise<SyncKeys> {
-  return keysOf(await requireUser(userId, ctx));
-}
-
-/** Stores re-wrapped copies of the data key. `keyVersion` is either the
- * current one (same data key, e.g. after a password reset) or the next one
- * (a new data key; devices re-encrypt and push every record under it). */
-export async function putKeys(
-  userId: string,
-  input: { keyVersion: number; wrappedKeyPassword: string; wrappedKeyRecovery: string },
-  ctx: SyncContext,
-): Promise<SyncKeys> {
-  const user = await requireUser(userId, ctx);
-  if (input.keyVersion !== user.keyVersion && input.keyVersion !== user.keyVersion + 1) {
-    throw keysChanged();
+  const now = new Date(ctx.now());
+  const accountId = crypto.randomUUID();
+  try {
+    await runBatch(ctx.db, [
+      ctx.db.insert(syncAccounts).values({
+        id: accountId,
+        email: input.email,
+        accountPublicKey: input.accountPublicKey,
+        keyVersion: 1,
+        keyCreatedAt: now,
+        deviceList: listBytes,
+        deviceListSig: listSig,
+        listVersion: 1,
+        wrappedRecovery: input.wrappedRecovery,
+        createdAt: now,
+      }),
+      insertDevice(ctx, accountId, device, input.envelope, now),
+    ]);
+  } catch (err) {
+    // The email or device id was taken between the checks and the batch.
+    if (isUniqueFailure(err)) throw invalidCode();
+    throw err;
   }
-  // Conditional on the key version we checked, so two devices can't both
-  // move it on from the same one.
-  const [updated] = await ctx.db
-    .update(syncUsers)
-    .set({
-      keyVersion: input.keyVersion,
-      wrappedKeyPassword: input.wrappedKeyPassword,
-      wrappedKeyRecovery: input.wrappedKeyRecovery,
-    })
-    .where(and(eq(syncUsers.id, userId), eq(syncUsers.keyVersion, user.keyVersion)))
-    .returning();
-  if (!updated) throw keysChanged();
-  return keysOf(updated);
+  return { accountId, cursor: 0 };
 }
 
-const keysChanged = () =>
-  new SyncHttpError(409, "key_changed", "Your keys changed on another device. Sign in again.");
+export function insertDevice(ctx: SyncContext, accountId: string, d: DeviceEntry, envelope: { data: string; seed: string }, now: Date, extra: { handoffRequestedAt?: Date } = {}) {
+  return ctx.db.insert(syncDevices).values({
+    id: d.id,
+    accountId,
+    signPublicKey: Buffer.from(d.signPub).toString("base64"),
+    envelopeData: envelope.data,
+    envelopeSeed: envelope.seed,
+    createdAt: now,
+    ...extra,
+  });
+}
 
-/** Deletes the account and everything stored for it. Asks for the auth key
- * again, so a stolen access token alone can't do it. */
-export async function deleteAccount(userId: string, authKey: string, ctx: SyncContext) {
-  const user = await requireUser(userId, ctx);
-  if (loginLimiter.isLimited(user.email)) throw rateLimited();
-  loginLimiter.hit(user.email);
-  if (!(await verifyPassword(authKey, user.authHash))) throw invalidCredentials();
-  await deleteSyncUserRows(userId, ctx);
+// ---------------------------------------------------------------------------
+// Authenticating a device (4.3)
+
+/** The audience devices sign for: SYNC_PUBLIC_ORIGIN, or the request's
+ * own origin when it isn't set. */
+export const audienceFor = (ctx: SyncContext, requestUrl: string) => ctx.config.publicOrigin ?? new URL(requestUrl).origin;
+
+/** 403 for a device that isn't in any account: account_reset if a start
+ * over removed it, device_removed otherwise. */
+export async function missingDevice(ctx: SyncContext, deviceId: string): Promise<never> {
+  const [reset] = await ctx.db.select().from(syncResetDevices).where(eq(syncResetDevices.deviceId, deviceId)).limit(1);
+  throw reset ? accountReset() : deviceRemoved();
+}
+
+/** Checks a device-signed timestamp (token, account deletion): known
+ * device, valid signature, within ±2 minutes, and above the last one used. */
+async function checkDeviceSignature(ctx: SyncContext, deviceId: string, ts: number, sig: string, message: Uint8Array) {
+  const [device] = await ctx.db.select().from(syncDevices).where(eq(syncDevices.id, deviceId)).limit(1);
+  if (!device) return missingDevice(ctx, deviceId);
+  if (!(await verifyEd25519(bytes(sig, "sig", 64), message, bytes(device.signPublicKey, "signPublicKey", 32)))) throw invalidSignature("device");
+  const now = ctx.now();
+  if (Math.abs(ts - now) > SYNC_V2_LIMITS.authSkewMs) {
+    throw new SyncHttpError(400, "clock_skew", "This device's clock is off. Retry with the server's time.", { serverTime: now });
+  }
+  const [updated] = await ctx.db
+    .update(syncDevices)
+    .set({ lastAuthTs: ts, lastSeenAt: new Date(now) })
+    .where(and(eq(syncDevices.id, deviceId), lt(syncDevices.lastAuthTs, ts)))
+    .returning({ accountId: syncDevices.accountId });
+  if (!updated) throw new SyncHttpError(409, "auth_replay", "That timestamp was already used. Retry with a later one.");
+  return updated.accountId;
+}
+
+export async function token(input: { deviceId: string; ts: number; sig: string }, audience: string, ctx: SyncContext): Promise<TokenResponse> {
+  if (tokenLimiter.isLimited(input.deviceId)) throw rateLimited();
+  tokenLimiter.hit(input.deviceId);
+  const accountId = await checkDeviceSignature(ctx, input.deviceId, input.ts, input.sig, authMessage(audience, input.deviceId, input.ts));
+  const account = await loadAccount(ctx, accountId);
+  const access = await createAccessToken(ctx.config.sessionSecret, { accountId, deviceId: input.deviceId }, ctx.now());
+  return { accessToken: access.token, accessTokenExpiresAt: access.expiresAt, accountId, ...(await accountState(ctx, account)) };
+}
+
+// ---------------------------------------------------------------------------
+// Recovery (4.6)
+
+export async function recover(email: string, ip: string, ctx: SyncContext): Promise<void> {
+  if (recoverLimiter.isLimited(ip)) throw rateLimited();
+  recoverLimiter.hit(ip);
+  if (await findByEmail(ctx, email)) await sendCode(email, "recover", ctx);
+}
+
+export async function recoverConfirm(email: string, code: string, ctx: SyncContext): Promise<RecoverConfirmResponse> {
+  await consumeCode(email, "recover", code, ctx);
+  const account = await findByEmail(ctx, email);
+  if (!account) throw invalidCode();
+  const recoverToken = newOpaqueToken();
+  await ctx.db
+    .update(syncAccounts)
+    .set({ recoverTokenHash: hashOpaqueToken(recoverToken), recoverExpiresAt: new Date(ctx.now() + SYNC_V2_LIMITS.recoverTokenMs) })
+    .where(eq(syncAccounts.id, account.id));
+  return {
+    recoverToken,
+    accountPublicKey: account.accountPublicKey,
+    keyVersion: account.keyVersion,
+    listBytes: account.deviceList,
+    listSig: account.deviceListSig,
+    wrappedRecovery: account.wrappedRecovery,
+  };
+}
+
+/** Adds the recovering device, optionally logging every other device out
+ * in the same list (which sets needs_rotation). One use per token. */
+export async function recoverFinish(
+  input: { recoverToken: string; listBytes: string; listSig: string; envelope: { data: string; seed: string } },
+  ctx: SyncContext,
+): Promise<JoinedResponse> {
+  const [account] = await ctx.db
+    .select()
+    .from(syncAccounts)
+    .where(and(eq(syncAccounts.recoverTokenHash, hashOpaqueToken(input.recoverToken)), gt(syncAccounts.recoverExpiresAt, new Date(ctx.now()))))
+    .limit(1);
+  if (!account) throw new SyncHttpError(401, "unauthorized", "That recovery has expired. Start again.");
+  const { list, listBytes, listSig } = await checkSignedList(ctx, input, currentAccountKey(account));
+  const before = currentList(account);
+  if (list.listVersion !== account.listVersion + 1) throw devicesChanged();
+  if (list.keyVersion !== account.keyVersion) throw invalidList("it must keep the key version");
+  const change = diffDeviceLists(before, list);
+  if (change.added.length !== 1 || change.changed.length > 0) throw invalidList("recovery adds exactly one device");
+  if (change.removed.length !== 0 && change.removed.length !== before.devices.length) throw invalidList("recovery removes every other device or none");
+  const device = change.added[0];
+  if (!(await deviceIsFree(ctx, device.id))) throw badRequest("That device id is already in use. Make a new one.");
+
+  const now = new Date(ctx.now());
+  const removing = change.removed.length > 0;
+  try {
+    await runBatch(ctx.db, [
+      guardedAccountUpdate(ctx, account.id, "list_version", list.listVersion, versionsUnchanged(account), {
+        deviceList: listBytes,
+        deviceListSig: listSig,
+        recoverTokenHash: null,
+        recoverExpiresAt: null,
+        ...(removing ? { needsRotation: true } : {}),
+      }),
+      ...deleteDeviceRows(ctx, account.id, change.removed.map((d) => d.id)),
+      insertDevice(ctx, account.id, device, input.envelope, now),
+    ]);
+  } catch (err) {
+    if (isGuardFailure(err, "list_version")) throw devicesChanged();
+    throw err;
+  }
+  await notify(ctx, account.email, recoveredMessage(device.name));
+  return { accountId: account.id, cursor: account.prunedSeq };
+}
+
+// ---------------------------------------------------------------------------
+// Start over (4.7)
+
+export async function startOver(email: string, ip: string, ctx: SyncContext): Promise<void> {
+  if (recoverLimiter.isLimited(ip)) throw rateLimited();
+  recoverLimiter.hit(ip);
+  if (await findByEmail(ctx, email)) await sendCode(email, "start_over", ctx);
+}
+
+export type StartOverInput = VerifyInput;
+
+/** Wipes the relay, the transitions and the devices, and starts a new key
+ * chain at keyVersion + 1 with this device alone. Runs at once (D6). */
+export async function startOverFinish(input: StartOverInput, ctx: SyncContext): Promise<JoinedResponse> {
+  const account = await findByEmail(ctx, input.email);
+  if (!account) throw invalidCode();
+  const pub = accountKey(input.accountPublicKey);
+  const { list, listBytes, listSig } = await checkSignedList(ctx, input, pub);
+  const keyVersion = account.keyVersion + 1;
+  if (list.listVersion !== 1 || list.keyVersion !== keyVersion || list.devices.length !== 1) {
+    throw invalidList(`a start over's list is version 1 at key version ${keyVersion}, with one device`);
+  }
+  const device = list.devices[0];
+  if (!(await deviceIsFree(ctx, device.id))) throw badRequest("That device id is already in use. Make a new one.");
+  await consumeCode(input.email, "start_over", input.code, ctx);
+
+  const now = new Date(ctx.now());
+  const old = await ctx.db.select({ id: syncDevices.id }).from(syncDevices).where(eq(syncDevices.accountId, account.id));
+  try {
+    await runBatch(ctx.db, [
+      guardedAccountUpdate(ctx, account.id, "key_version", keyVersion, eq(syncAccounts.keyVersion, account.keyVersion), {
+        accountPublicKey: input.accountPublicKey,
+        keyCreatedAt: now,
+        deviceList: listBytes,
+        deviceListSig: listSig,
+        listVersion: 1,
+        needsRotation: false,
+        wrappedRecovery: input.wrappedRecovery,
+        prunedSeq: sql`${syncAccounts.seq}`,
+        storageBytes: 0,
+        recoverTokenHash: null,
+        recoverExpiresAt: null,
+        resetAt: now,
+      }),
+      ...wipeAccountData(ctx, account.id),
+      ...old.map((d) =>
+        ctx.db
+          .insert(syncResetDevices)
+          .values({ deviceId: d.id, accountId: account.id, resetAt: now })
+          .onConflictDoUpdate({ target: syncResetDevices.deviceId, set: { accountId: account.id, resetAt: now } }),
+      ),
+      insertDevice(ctx, account.id, device, input.envelope, now),
+    ]);
+  } catch (err) {
+    if (isGuardFailure(err, "key_version")) throw invalidCode();
+    throw err;
+  }
+  await notify(ctx, account.email, startedOverMessage());
+  return { accountId: account.id, cursor: account.seq };
+}
+
+/** Every row an account holds besides itself, children first (there is
+ * no ON DELETE CASCADE, src/db/schema.ts). */
+function wipeAccountData(ctx: SyncContext, accountId: string) {
+  const handoffIds = ctx.db.select({ id: syncHandoffs.id }).from(syncHandoffs).where(eq(syncHandoffs.accountId, accountId));
+  return [
+    ctx.db.delete(syncHandoffChunks).where(sql`${syncHandoffChunks.handoffId} IN ${handoffIds}`),
+    ctx.db.delete(syncHandoffs).where(eq(syncHandoffs.accountId, accountId)),
+    ctx.db.delete(syncBatches).where(eq(syncBatches.accountId, accountId)),
+    ctx.db.delete(syncKeyTransitions).where(eq(syncKeyTransitions.accountId, accountId)),
+    ctx.db.delete(syncLinks).where(eq(syncLinks.accountId, accountId)),
+    ctx.db.delete(syncDevices).where(eq(syncDevices.accountId, accountId)),
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Account deletion
+
+/** Deletes the account and everything stored for it. Needs a fresh device
+ * signature, so a stolen access token alone can't do it. */
+export async function deleteAccount(deviceId: string, input: { ts: number; sig: string }, audience: string, ctx: SyncContext): Promise<void> {
+  const accountId = await checkDeviceSignature(ctx, deviceId, input.ts, input.sig, deleteAccountMessage(audience, deviceId, input.ts));
+  await deleteAccountRows(ctx, accountId);
+}
+
+export async function deleteAccountRows(ctx: SyncContext, accountId: string) {
+  const account = await loadAccount(ctx, accountId);
+  await runBatch(ctx.db, [
+    ...wipeAccountData(ctx, accountId),
+    ctx.db.delete(syncResetDevices).where(eq(syncResetDevices.accountId, accountId)),
+    ctx.db.delete(emailCodes).where(eq(emailCodes.email, account.email)),
+    ctx.db.delete(syncAccounts).where(eq(syncAccounts.id, accountId)),
+  ]);
 }

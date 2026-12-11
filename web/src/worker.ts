@@ -19,8 +19,9 @@ import type { AppEnv } from "./types";
  *   isolate counts separately and a determined caller isn't throttled
  *   reliably. Add a Cloudflare rate limiting rule on /api/sync/* before the
  *   API is public;
- * - scrypt (password.ts) costs about 17 to 21 ms of CPU (measured in workerd
- *   and Node), over the free plan's 10 ms per request, on sign-up, sign-in, reset and account deletion. */
+ * - sync v2 has no password hashing: its heaviest requests (approving a link,
+ *   rotating keys) measured 4 to 6 ms in workerd, under the free plan's 10 ms
+ *   of CPU per request (docs/web-deployment.md). */
 const app = createApp({
   createContext: (env) => createSyncContext(env, d1FromEnv(env)),
   clientIp: cloudflareClientIp,

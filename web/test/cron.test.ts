@@ -71,6 +71,6 @@ describe("cron routes", async () => {
   test("sync-prune: the right secret prunes and reports counts", async () => {
     const res = await t.request("/api/cron/sync-prune", withSecret("cron-secret"));
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { ok: true, deleted: { unverifiedUsers: 0, sessions: 0, emailCodes: 0 } });
+    assert.deepEqual(await res.json(), { ok: true, deleted: { batches: 0, handoffs: 0, links: 0, emailCodes: 0, idleNotices: 0 } });
   });
 });

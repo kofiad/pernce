@@ -59,20 +59,61 @@ export function verifyEmailMessage(code: string): EmailMessage {
   };
 }
 
-export function resetEmailMessage(code: string): EmailMessage {
-  return {
-    subject: `${code} is your Pernce password reset code`,
-    text:
-      `Enter this code in the Pernce app to choose a new sync password:\n\n${code}\n\n` +
-      `It expires in 15 minutes. Your synced data is encrypted with a key only your devices hold: ` +
-      `after a reset you'll need your recovery key, or a device that's still signed in, to read it again.\n\n` +
-      `If you didn't ask for this, ignore this email; your password hasn't changed.`,
-  };
-}
-
 export function alreadyRegisteredMessage(): EmailMessage {
   return {
     subject: "You already have a Pernce sync account",
-    text: "Someone tried to sign up for Pernce sync with this email, but it already has an account. Sign in instead, or reset your password from the sign-in screen. If this wasn't you, ignore this email.",
+    text:
+      "Someone tried to create a Pernce sync account with this email, but it already has one. " +
+      "To add a device, link it from a device that's already syncing (Sync → Linked devices → Link a device), " +
+      "or recover with your recovery key. If this wasn't you, ignore this email.",
   };
 }
+
+export function recoverCodeMessage(code: string): EmailMessage {
+  return {
+    subject: `${code} is your Pernce recovery code`,
+    text:
+      `Enter this code in the Pernce app, then your recovery key, to get back into sync:\n\n${code}\n\n` +
+      `It expires in 15 minutes. If you didn't ask for this, ignore this email: without your recovery key, the code alone opens nothing.`,
+  };
+}
+
+export function startOverCodeMessage(code: string): EmailMessage {
+  return {
+    subject: `${code} is your Pernce start-over code`,
+    text:
+      `Someone asked to start your Pernce sync over. This erases your cloud copy and logs out every device ` +
+      `(the data on your devices stays). Only enter this code if you lost every device and your recovery key:\n\n${code}\n\n` +
+      `It expires in 15 minutes. If this wasn't you, ignore this email and keep your recovery key safe.`,
+  };
+}
+
+export const deviceLinkedMessage = (name: string): EmailMessage => ({
+  subject: "A new device was linked to your Pernce sync",
+  text: `"${name}" was linked to your Pernce sync account. If this wasn't you, open Pernce on one of your devices, go to Sync → Linked devices, log it out, and make a new recovery key.`,
+});
+
+export const deviceRemovedMessage = (names: string[]): EmailMessage => ({
+  subject: "A device was logged out of your Pernce sync",
+  text: `${names.map((n) => `"${n}"`).join(", ")} ${names.length === 1 ? "was" : "were"} logged out of your Pernce sync account. If this wasn't you, recover with your recovery key and choose "Log out all other devices".`,
+});
+
+export const recoveryKeyChangedMessage = (): EmailMessage => ({
+  subject: "Your Pernce recovery key was changed",
+  text: "A linked device made a new recovery key for your Pernce sync account. The old one no longer works. If this wasn't you, log out the devices you don't recognize from Sync → Linked devices, and make a new recovery key.",
+});
+
+export const recoveredMessage = (name: string): EmailMessage => ({
+  subject: "A device was added with your Pernce recovery key",
+  text: `"${name}" joined your Pernce sync account with your recovery key. If this wasn't you, your recovery key has leaked: recover again with "Log out all other devices" and make a new one.`,
+});
+
+export const startedOverMessage = (): EmailMessage => ({
+  subject: "Your Pernce cloud copy was reset",
+  text: "Your Pernce sync was started over: the cloud copy was erased and every device was logged out. The data on your devices is untouched. If this wasn't you, someone can read your email: secure it, then start over again.",
+});
+
+export const idleDeviceMessage = (name: string): EmailMessage => ({
+  subject: "A linked device hasn't synced in 90 days",
+  text: `"${name}" is still linked to your Pernce sync account but hasn't synced for 90 days. If you no longer use it, log it out from Sync → Linked devices.`,
+});

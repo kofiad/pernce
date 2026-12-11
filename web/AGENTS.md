@@ -33,7 +33,7 @@ touching `web/`; the repo-wide rules are in the root `CLAUDE.md`.
   `libsql.ts`, `d1.ts`. Both drivers are Drizzle async SQLite, so queries
   are written once.
 - `src/sync/`, `src/lib/`, `src/cron.ts`: the sync services (take a
-  `SyncContext`; the design is in `docs/sync.md`), scrypt and the in-memory rate limiters, the FX refresh,
+  `SyncContext`; the design is in `docs/sync-v2-plan.md`), the in-memory rate limiters, the FX refresh,
   the two cron jobs.
 - `site/`: the landing page for pernce.com (plain HTML, CSS, a little JS, the
   retire `sw.js`, `img/`), copied into `public-store/` by `build:store-app`.

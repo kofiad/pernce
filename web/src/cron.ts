@@ -1,5 +1,5 @@
 import { refreshAllRates } from "./lib/fx";
-import { pruneSyncData } from "./sync/records";
+import { pruneSyncData } from "./sync/relay";
 import type { SyncContext } from "./sync/context";
 
 /** The two scheduled jobs. Vercel Cron calls them over HTTP

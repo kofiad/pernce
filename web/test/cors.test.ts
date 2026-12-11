@@ -10,7 +10,7 @@ describe("CORS configured (the API Worker: ALLOWED_ORIGINS)", async () => {
   const env = { ALLOWED_ORIGINS: `${ORIGIN}, http://localhost:8081/` };
 
   test("a preflight from an allowed origin is answered with 204 and the allow headers", async () => {
-    for (const path of ["/api/fx", "/api/sync/push", "/api/sync/login"]) {
+    for (const path of ["/api/fx", "/api/sync/batches", "/api/sync/token"]) {
       const res = await t.request(path, preflight, env);
       assert.equal(res.status, 204, path);
       assert.equal(res.headers.get("access-control-allow-origin"), ORIGIN);
@@ -23,7 +23,7 @@ describe("CORS configured (the API Worker: ALLOWED_ORIGINS)", async () => {
   });
 
   test("a preflight needs no token (it comes before authentication)", async () => {
-    const res = await t.request("/api/sync/pull", preflight, env);
+    const res = await t.request("/api/sync/batches", preflight, env);
     assert.equal(res.status, 204);
   });
 
@@ -32,10 +32,10 @@ describe("CORS configured (the API Worker: ALLOWED_ORIGINS)", async () => {
     const fx = await t.request("/api/fx", init, env);
     assert.equal(fx.status, 200);
     assert.equal(fx.headers.get("access-control-allow-origin"), ORIGIN);
-    const rejected = await t.request("/api/sync/pull", init, env);
+    const rejected = await t.request("/api/sync/batches", init, env);
     assert.equal(rejected.status, 401);
     assert.equal(rejected.headers.get("access-control-allow-origin"), ORIGIN);
-    const badBody = await t.request("/api/sync/login", { method: "POST", ...init }, env);
+    const badBody = await t.request("/api/sync/token", { method: "POST", ...init }, env);
     assert.equal(badBody.status, 400);
     assert.equal(badBody.headers.get("access-control-allow-origin"), ORIGIN);
   });
@@ -73,8 +73,8 @@ describe("CORS not configured (the personal Vercel instance: same-origin)", asyn
     for (const [path, init] of [
       ["/api/fx", { headers: { origin: ORIGIN } }],
       ["/api/fx", preflight],
-      ["/api/sync/push", preflight],
-      ["/api/sync/pull", { headers: { origin: ORIGIN } }],
+      ["/api/sync/batches", preflight],
+      ["/api/sync/batches", { headers: { origin: ORIGIN } }],
     ] as const) {
       const res = await t.request(path, init);
       assert.equal(res.headers.get("access-control-allow-origin"), null, path);
@@ -83,6 +83,6 @@ describe("CORS not configured (the personal Vercel instance: same-origin)", asyn
   });
 
   test("a preflight is still answered 204", async () => {
-    assert.equal((await t.request("/api/sync/push", preflight)).status, 204);
+    assert.equal((await t.request("/api/sync/batches", preflight)).status, 204);
   });
 });

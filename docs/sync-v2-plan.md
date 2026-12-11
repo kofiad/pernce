@@ -1248,6 +1248,17 @@ Endpoints (`web/src/routes/sync.ts`, `web/src/sync/`):
 |---|---|
 | `prelogin`, `login`, `refresh`, `logout`, `reset`, `reset/confirm`, `PUT keys` | `signup` (email only), `verify` (creates the account and first device), `token`, `link` (POST: a request from a new device, or an offer with an access token), `link/:id` (GET: by the new device with its poll token, by the approver with an access token), `link/:id/join`, `link/:id/approve`, `devices` (GET, with head reports), `devices/remove`, `devices/leave`, `devices/head` (POST: this device's head report), `rotate`, `keys` (GET: own envelope, transitions since `?from=`, list and signature, account public key, head reports, `needs_rotation`), `recover`, `recover/confirm`, `recover/finish`, `start-over`, `start-over/finish`, `batches` (POST a batch, GET after a cursor; 4.10), `handoffs` (GET own; POST from a source), `handoffs/request`, `handoffs/:id/chunks/:n` (PUT, GET), `handoffs/:id/complete`, `handoffs/:id` (DELETE). Removed with the records: `push`, `pull`, `records` (DELETE: a start over or account deletion clears the relay). Kept: `account` (DELETE now needs a fresh device signature in the body, `Ed25519(deviceSign, enc("pernce-delete-account-v1", audience, deviceId, ts))`, checked with the same audience, ±2-minute and `last_auth_ts` rules as `/token`, instead of the auth key). |
 
+- **As built (#28, 2026-12-11).** Table names: `sync_users` is replaced by
+  `sync_accounts` and `email_tokens` by `email_codes`, both created fresh,
+  because the migration drops every v1 sync table first (D3). Paths that
+  differ from the table above: a mode 2 offer is `POST /link/offer` (with
+  an access token), and the new device polls with `POST /link/:id/poll
+  {pollToken}`, so no route serves two kinds of caller. `verify`,
+  `recover/finish` and `start-over/finish` return `{accountId, cursor}`:
+  where the device starts pulling (0 for a new account, the oldest kept
+  batch after a recovery, the latest seq after a start over, which wiped
+  the relay). A `410 cursor_expired` carries `prunedSeq`. The wire types
+  are in `core/src/syncWire.ts`.
 - **List rules** (the core of the server's job). An accepted list must
   have `listVersion = current + 1` and a valid signature, and may differ
   from the current list only as its endpoint allows:

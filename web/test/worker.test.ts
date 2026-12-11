@@ -4,7 +4,8 @@ import { CURRENCIES } from "@pernce/core/currency";
 import { exchangeRates } from "../src/db/schema";
 import worker from "../src/worker";
 import { localD1 } from "../scripts/d1";
-import { b64, kdf } from "./helpers";
+import { toBase64 } from "@pernce/core/bytes";
+import { authBody, b64, envelope, newDevice, newSigner, signedList } from "../scripts/sync-client";
 
 // The Worker's own handlers (src/worker.ts) over a local D1: fetch() routes
 // the same API with the D1 binding from the Worker's env, and scheduled()
@@ -62,9 +63,9 @@ describe("Worker fetch on D1", () => {
     assert.equal((await call("/settings")).status, 404);
   });
 
-  test("a sync sign-up on D1: 503 without SMTP, 202 and a printed code in development", async () => {
-    const body = JSON.stringify({ email: "w@example.com", authKey: b64(32), kdf: kdf(), wrappedKeyPassword: b64(72), wrappedKeyRecovery: b64(72) });
-    const init = { method: "POST", body, headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.5" } };
+  test("a sync account on D1: 503 without SMTP; in development, sign up, verify with a signed list, sign for a token", async () => {
+    const email = "w@example.com";
+    const init = { method: "POST", body: JSON.stringify({ email }), headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.5" } };
     const refused = await call("/api/sync/signup", init);
     assert.equal(refused.status, 503);
     assert.equal((await refused.json()).error, "email_unavailable");
@@ -74,21 +75,39 @@ describe("Worker fetch on D1", () => {
     assert.equal(ok.status, 202);
     const code = /\b(\d{6})\b/.exec(logged.join("\n"))?.[1];
     assert.ok(code, "the code is printed to the log");
-    const verified = await call(
-      "/api/sync/verify",
-      { method: "POST", body: JSON.stringify({ email: "w@example.com", code }), headers: { "content-type": "application/json" } },
-    );
+    const account = newSigner();
+    const device = newDevice("Worker test", "web");
+    const verified = await call("/api/sync/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email,
+        code,
+        accountPublicKey: toBase64(account.pub),
+        ...signedList(account, { listVersion: 1, keyVersion: 1, issuedAt: Date.now(), devices: [device.entry] }),
+        wrappedRecovery: b64(300),
+        envelope: envelope(),
+      }),
+    });
     assert.equal(verified.status, 200);
-    const { accessToken } = await verified.json();
+    // wrangler.jsonc's SYNC_PUBLIC_ORIGIN, the audience the device signs for.
+    const tokenRes = await call("/api/sync/token", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(authBody(device, "https://api.pernce.com", Date.now())),
+    });
+    assert.equal(tokenRes.status, 200);
+    const { accessToken } = await tokenRes.json();
     const keys = await call("/api/sync/keys", { headers: { authorization: `Bearer ${accessToken}` } });
     assert.equal(keys.status, 200);
+    assert.equal((await keys.json()).keyVersion, 1);
   });
 
   test("the sign-up limit counts CF-Connecting-IP, and ignores a forged X-Forwarded-For", async () => {
     const post = (i: number, headers: Record<string, string>) =>
       call("/api/sync/signup", {
         method: "POST",
-        body: JSON.stringify({ email: `l${i}@example.com`, authKey: b64(32), kdf: kdf(), wrappedKeyPassword: b64(72), wrappedKeyRecovery: b64(72) }),
+        body: JSON.stringify({ email: `l${i}@example.com` }),
         headers: { "content-type": "application/json", ...headers },
       }, { NODE_ENV: "development" });
     mock.method(console, "info", () => {});

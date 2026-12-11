@@ -3,7 +3,6 @@ import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { DEFAULT_KDF_PARAMS, type SyncKdf } from "@pernce/core/sync";
 import { createApp, type AppOptions } from "../src/create-app";
 import * as schema from "../src/db/schema";
 import type { DbClient } from "../src/db/batch";
@@ -20,14 +19,14 @@ declare global {
 
 // The tests pass their settings per request; a developer's own shell or
 // .env must not leak in through the process.env fallback.
-for (const key of ["SESSION_SECRET", "CRON_SECRET", "ALLOWED_ORIGINS", "WEB_APP_ORIGINS", "SMTP_USER", "SMTP_PASSWORD", "NODE_ENV", "SYNC_MAX_USERS", "SYNC_QUOTA_BYTES"]) {
+for (const key of ["SESSION_SECRET", "CRON_SECRET", "ALLOWED_ORIGINS", "WEB_APP_ORIGINS", "SMTP_USER", "SMTP_PASSWORD", "NODE_ENV", "SYNC_MAX_USERS", "SYNC_QUOTA_BYTES", "SYNC_PUBLIC_ORIGIN"]) {
   delete process.env[key];
 }
 
 export const SESSION_SECRET = "test-session-secret";
+export const SYNC_AUDIENCE = "https://sync.test";
 
 export const b64 = (bytes: number) => randomBytes(bytes).toString("base64");
-export const kdf = (): SyncKdf => ({ ...DEFAULT_KDF_PARAMS, salt: b64(16) });
 
 /** An in-memory libSQL database with the real migrations applied. */
 export async function memoryDb(): Promise<DbClient> {
@@ -54,7 +53,7 @@ export async function testApp(
       outbox.push({ to, message });
     },
     now: () => clock.now,
-    config: { maxUsers: 50, quotaBytes: 1_000_000, sessionSecret: SESSION_SECRET },
+    config: { maxUsers: 50, quotaBytes: 1_000_000, sessionSecret: SESSION_SECRET, publicOrigin: SYNC_AUDIENCE },
   };
   const app = createApp({ createContext: () => ctx, ...options });
   const baseEnv = { SESSION_SECRET, CRON_SECRET: "cron-secret", ...options.env };

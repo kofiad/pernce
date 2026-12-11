@@ -1,5 +1,4 @@
 import { sqliteTable, text, integer, uniqueIndex, index, primaryKey } from "drizzle-orm/sqlite-core";
-import type { SyncKdf } from "@pernce/core/sync";
 
 /** SQLite schema for the server: shared reference data (currencies and the
  * FX rates the daily cron refreshes) and the sync store, which only ever
@@ -25,8 +24,6 @@ const createdAt = () =>
     .notNull()
     .$defaultFn(() => new Date());
 
-export const EMAIL_TOKEN_PURPOSES = ["verify", "reset"] as const;
-
 /** Currencies the FX cron tracks. Seeded once (scripts/seed.ts). */
 export const currencies = sqliteTable("currencies", {
   code: text("code").primaryKey(), // ISO 4217, e.g. "USD"
@@ -48,133 +45,181 @@ export const exchangeRates = sqliteTable("exchange_rates", {
 });
 
 // ---------------------------------------------------------------------------
-// Sync server (docs/sync.md). Sync users have their own accounts and
-// tokens, and the server only ever holds ciphertext for them.
+// Sync v2 relay (docs/sync-v2-plan.md, section 5). Accounts have their own
+// devices and tokens, and the server only ever holds ciphertext, public
+// keys and signed lists for them. Binary values are stored as base64 text.
 
-/** A mobile sync account. Self-serve sign-up; `authHash` is a hash of the
- * client's Argon2-derived auth key, never of the password itself, and the
- * data key is only stored wrapped (core sync.ts). */
-export const syncUsers = sqliteTable(
-  "sync_users",
+export const EMAIL_CODE_PURPOSES = ["verify", "recover", "start_over"] as const;
+
+/** A sync account. Exists only once its email is verified (4.2). */
+export const syncAccounts = sqliteTable(
+  "sync_accounts",
   {
     id: id(),
     email: text("email").notNull(),
-    authHash: text("auth_hash").notNull(),
-    kdf: text("kdf", { mode: "json" }).$type<SyncKdf>().notNull(),
-    /** Null until the email code is confirmed; unverified accounts can't
-     * sign in and are pruned after a week. */
-    verifiedAt: integer("verified_at", { mode: "timestamp_ms" }),
-    /** Null after a password reset until a device re-wraps the data key. */
-    wrappedKeyPassword: text("wrapped_key_password"),
-    wrappedKeyRecovery: text("wrapped_key_recovery").notNull(),
-    keyVersion: integer("key_version").notNull().default(1),
-    /** Last server_seq handed out. A push only commits if this (and
-     * storage_bytes, key_version) still match what it read, so one user's
-     * pushes commit in seq order and a pull cursor never skips a record
-     * that commits late (src/sync/records.ts). */
-    seq: integer("seq").notNull().default(0),
-    /** Sum of sync_records.size, checked against the quota on push. */
-    storageBytes: integer("storage_bytes").notNull().default(0),
-    createdAt: createdAt(),
-  },
-  (t) => [uniqueIndex("sync_users_email_idx").on(t.email)],
-);
-
-/** One encrypted row per (user, device-made id). Last writer wins by `hlc`. */
-export const syncRecords = sqliteTable(
-  "sync_records",
-  {
-    userId: text("user_id")
-      .notNull()
-      .references(() => syncUsers.id, { onDelete: "cascade" }),
-    id: text("id").notNull(),
-    collection: text("collection").notNull(),
-    hlc: text("hlc").notNull(),
-    deleted: integer("deleted", { mode: "boolean" }).notNull().default(false),
-    serverSeq: integer("server_seq").notNull(),
+    /** Ed25519 public key of the current key version (accountSign) */
+    accountPublicKey: text("account_public_key").notNull(),
     keyVersion: integer("key_version").notNull(),
-    /** base64; null for a tombstone */
-    ciphertext: text("ciphertext"),
-    /** length of `ciphertext`, for the storage quota */
-    size: integer("size").notNull().default(0),
-    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
-      .notNull()
-      .$defaultFn(() => new Date()),
+    keyCreatedAt: integer("key_created_at", { mode: "timestamp_ms" }).notNull(),
+    /** the exact signed listBytes and their signature */
+    deviceList: text("device_list").notNull(),
+    deviceListSig: text("device_list_sig").notNull(),
+    listVersion: integer("list_version").notNull(),
+    needsRotation: integer("needs_rotation", { mode: "boolean" }).notNull().default(false),
+    /** c || HMAC(recoveryAuth, c) (4.1) */
+    wrappedRecovery: text("wrapped_recovery").notNull(),
+    /** last batch seq handed out; batches commit in seq order (relay.ts) */
+    seq: integer("seq").notNull().default(0),
+    /** highest seq the daily prune deleted; a pull from below gets cursor_expired */
+    prunedSeq: integer("pruned_seq").notNull().default(0),
+    /** bytes of kept batches and handoff chunks */
+    storageBytes: integer("storage_bytes").notNull().default(0),
+    recoverTokenHash: text("recover_token_hash"),
+    recoverExpiresAt: integer("recover_expires_at", { mode: "timestamp_ms" }),
+    resetAt: integer("reset_at", { mode: "timestamp_ms" }),
+    createdAt: createdAt(),
   },
-  (t) => [
-    primaryKey({ columns: [t.userId, t.id] }),
-    index("sync_records_user_seq_idx").on(t.userId, t.serverSeq),
-  ],
+  (t) => [uniqueIndex("sync_accounts_email_idx").on(t.email)],
 );
 
-/** A signed-in device. Only a SHA-256 of its refresh token is stored; the
- * token rotates on every refresh. Presenting the previous token again is
- * allowed only until the new pair has been used (the device never got the
- * reply, e.g. it lost signal or was suspended): the server swaps it again.
- * After that it is a replayed, likely stolen token, and ends the session,
- * as does any token such a retry swapped out (syncSupersededTokens). */
-export const syncSessions = sqliteTable(
-  "sync_sessions",
+/** One row per device in the account's current list, rewritten from the
+ * signed list on every change. Ids are made by the device and unique
+ * across all accounts. */
+export const syncDevices = sqliteTable(
+  "sync_devices",
   {
-    id: id(),
-    userId: text("user_id")
+    id: text("id").primaryKey(),
+    accountId: text("account_id")
       .notNull()
-      .references(() => syncUsers.id, { onDelete: "cascade" }),
-    tokenHash: text("token_hash").notNull(),
-    previousTokenHash: text("previous_token_hash"),
-    /** An access token from the current refresh token has reached the
-     * server, so the device has the current token and the previous one
-     * may no longer be swapped. */
-    tokenUsed: integer("token_used", { mode: "boolean" }).notNull().default(true),
-    deviceName: text("device_name"),
+      .references(() => syncAccounts.id),
+    signPublicKey: text("sign_public_key").notNull(),
+    /** the current two-part envelope (4.1) */
+    envelopeData: text("envelope_data").notNull(),
+    envelopeSeed: text("envelope_seed").notNull(),
+    headKeyVersion: integer("head_key_version"),
+    headChain: text("head_chain"),
+    headSig: text("head_sig"),
+    /** ms of the last accepted auth signature; a new one must be higher */
+    lastAuthTs: integer("last_auth_ts").notNull().default(0),
+    /** written at most hourly */
+    lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" }),
+    idleNotifiedAt: integer("idle_notified_at", { mode: "timestamp_ms" }),
+    handoffRequestedAt: integer("handoff_requested_at", { mode: "timestamp_ms" }),
     createdAt: createdAt(),
-    lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" })
+  },
+  (t) => [index("sync_devices_account_idx").on(t.accountId)],
+);
+
+/** Device ids a start over deleted, so they get account_reset rather than
+ * device_removed. Pruned after 90 days. */
+export const syncResetDevices = sqliteTable("sync_reset_devices", {
+  deviceId: text("device_id").primaryKey(),
+  accountId: text("account_id").notNull(),
+  resetAt: integer("reset_at", { mode: "timestamp_ms" }).notNull(),
+});
+
+/** Signed key transitions, exact bytes (4.1). Deleted by a start over. */
+export const syncKeyTransitions = sqliteTable(
+  "sync_key_transitions",
+  {
+    accountId: text("account_id")
       .notNull()
-      .$defaultFn(() => new Date()),
+      .references(() => syncAccounts.id),
+    toVersion: integer("to_version").notNull(),
+    transitionBytes: text("transition_bytes").notNull(),
+    sig: text("sig").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.accountId, t.toVersion] })],
+);
+
+/** A link in progress (4.4): a new device's request (mode 1) or a linked
+ * device's offer (mode 2). Expired rows are ignored and pruned. */
+export const syncLinks = sqliteTable("sync_links", {
+  /** base64url of the 16-byte linkId */
+  id: text("id").primaryKey(),
+  kind: text("kind", { enum: ["request", "offer"] }).notNull(),
+  /** the offering account, or the approving one once approved */
+  accountId: text("account_id"),
+  pollTokenHash: text("poll_token_hash"),
+  /** JSON of the LinkRequestWire */
+  request: text("request"),
+  mac: text("mac"),
+  approvedAt: integer("approved_at", { mode: "timestamp_ms" }),
+  /** JSON of what the new device needs after approval */
+  approval: text("approval"),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+});
+
+/** Sealed batches (4.10), kept 30 days. */
+export const syncBatches = sqliteTable(
+  "sync_batches",
+  {
+    accountId: text("account_id")
+      .notNull()
+      .references(() => syncAccounts.id),
+    seq: integer("seq").notNull(),
+    keyVersion: integer("key_version").notNull(),
+    deviceId: text("device_id").notNull(),
+    ciphertext: text("ciphertext").notNull(),
+    /** bytes of the ciphertext */
+    size: integer("size").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.accountId, t.seq] }), index("sync_batches_created_idx").on(t.createdAt)],
+);
+
+/** A snapshot from one device to another (4.11). */
+export const syncHandoffs = sqliteTable(
+  "sync_handoffs",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => syncAccounts.id),
+    targetDeviceId: text("target_device_id").notNull(),
+    sourceDeviceId: text("source_device_id").notNull(),
+    keyVersion: integer("key_version").notNull(),
+    sealedDesc: text("sealed_desc").notNull(),
+    size: integer("size").notNull(),
+    chunks: integer("chunks").notNull(),
+    completedAt: integer("completed_at", { mode: "timestamp_ms" }),
+    /** 10 minutes until completed, then 7 days */
     expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
   },
-  (t) => [
-    uniqueIndex("sync_sessions_token_idx").on(t.tokenHash),
-    index("sync_sessions_previous_token_idx").on(t.previousTokenHash),
-    index("sync_sessions_user_idx").on(t.userId),
-  ],
+  (t) => [index("sync_handoffs_account_idx").on(t.accountId), index("sync_handoffs_target_idx").on(t.targetDeviceId)],
 );
 
-/** Every token a retry has swapped out of a session before, as far as the
- * server could tell, its device had it (see accounts.ts refresh). Nobody
- * legitimate should present one, so doing so means someone took over the
- * session with an older token, and ends it. One row per retry, kept as long
- * as the session: remembering only some would let further retries push the
- * device's own token out. Delete these rows before their session
- * (deleteSessions in src/sync/sessions.ts). */
-export const syncSupersededTokens = sqliteTable(
-  "sync_superseded_tokens",
+export const syncHandoffChunks = sqliteTable(
+  "sync_handoff_chunks",
   {
-    tokenHash: text("token_hash").primaryKey(),
-    sessionId: text("session_id")
+    handoffId: text("handoff_id")
       .notNull()
-      .references(() => syncSessions.id),
+      .references(() => syncHandoffs.id),
+    n: integer("n").notNull(),
+    data: text("data").notNull(),
+    size: integer("size").notNull(),
   },
-  (t) => [index("sync_superseded_tokens_session_idx").on(t.sessionId)],
+  (t) => [primaryKey({ columns: [t.handoffId, t.n] })],
 );
 
-/** The one live emailed code per user and purpose. Stored as an HMAC;
- * dies after a few wrong guesses or 15 minutes. */
-export const emailTokens = sqliteTable(
-  "email_tokens",
+/** The one live emailed code per email and purpose, as an HMAC; dies after
+ * a few wrong guesses or 15 minutes. Keyed by email, because accounts only
+ * exist once verified. */
+export const emailCodes = sqliteTable(
+  "email_codes",
   {
-    userId: text("user_id")
-      .notNull()
-      .references(() => syncUsers.id, { onDelete: "cascade" }),
-    purpose: text("purpose", { enum: EMAIL_TOKEN_PURPOSES }).notNull(),
+    email: text("email").notNull(),
+    purpose: text("purpose", { enum: EMAIL_CODE_PURPOSES }).notNull(),
     codeHash: text("code_hash").notNull(),
     attempts: integer("attempts").notNull().default(0),
     expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
     createdAt: createdAt(),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.purpose] })],
+  (t) => [primaryKey({ columns: [t.email, t.purpose] })],
 );
+
+export type SyncAccount = typeof syncAccounts.$inferSelect;
+export type SyncDevice = typeof syncDevices.$inferSelect;
 
 export type ExchangeRate = typeof exchangeRates.$inferSelect;
 export type Currency = typeof currencies.$inferSelect;
-export type SyncUser = typeof syncUsers.$inferSelect;
