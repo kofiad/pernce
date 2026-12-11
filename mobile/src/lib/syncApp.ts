@@ -3,7 +3,7 @@
 // background task, which must happen before the first render.
 import "./backgroundSync";
 
-export { requestSync, syncV2, timeAgo } from "./syncV2";
+export { requestSync, syncBackupSource, syncV2, timeAgo } from "./syncV2";
 export { SyncRuntime } from "../components/SyncRuntime";
 export { SyncScreen } from "../components/SyncScreen";
 export { SyncAuthScreen } from "../components/SyncAuthScreen";

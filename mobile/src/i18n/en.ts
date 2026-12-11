@@ -270,6 +270,16 @@ export const en = {
     icon: "Icon",
   },
 
+  /** The recovery key, shown once (M30): sync and encrypted backups. */
+  recoveryKey: {
+    title: "Save your recovery key",
+    body: "If you lose every device, this key is the only way back into your synced data and your encrypted backups.",
+    keepSafe: "Store it somewhere safe and offline: a password manager or a printed copy. We can’t recover it for you.",
+    save: "Save or copy…",
+    continue: "Continue",
+    shared: (key: string) => `Pernce recovery key: ${key}`,
+  },
+
   data: {
     title: "Your data",
     kinds: { "mobile-backup": "Pernce export", "web-backup": "Pernce web export", csv: "CSV" } as Record<string, string>,
@@ -294,6 +304,17 @@ export const en = {
     importJson: "Import data (JSON)",
     importCsv: "Import CSV",
     privacy: "Files are created on this phone and shared only where you send them.",
+    encryptedTitle: "Encrypted backup",
+    encryptedBody: "Everything, encrypted: only your recovery key opens it. Keep it in Files, iCloud Drive or Google Drive.",
+    backUpNow: "Back up now",
+    lastBackup: (date: string) => `Last backup started ${date}`,
+    restoreEncrypted: "Restore encrypted backup",
+    restoreTitle: "Restore a backup",
+    restoreFile: (name: string) => name,
+    restoreNote: "Rows in the backup are added or updated. Nothing on this phone is deleted.",
+    restore: "Restore",
+    recoveryKeyLabel: "Recovery key",
+    cancel: "Cancel",
     lastExport: (date: string) => `Last export started ${date}`,
     savedQuestion: "Did you save the file?",
     savedBody: "The share sheet can’t tell. Only a file kept somewhere else can bring your data back.",

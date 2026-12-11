@@ -1,8 +1,8 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Pressable, Share, StyleSheet, Text, TextInput, View, type TextInputInstance } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance } from "react-native";
 import { FONT, radius, useTheme } from "../lib/theme";
 import { SyncV2Error } from "../sync/v2/api";
-import { Actions, Button, Card, IconButton, InsetNote, T } from "./ui";
+import { Card, IconButton, T } from "./ui";
 
 /** Pieces the sync v2 screens share (docs/design M26–M38): the intro
  * block, the 6-digit code boxes, the recovery key, matching codes, and how
@@ -88,47 +88,8 @@ export function MatchingCode({ code }: { code: string }) {
   );
 }
 
-/** M30: shown once. Continue stays secondary until the key is saved. */
-export function RecoveryKeyView({ recoveryKey, onDone }: { recoveryKey: string; onDone: () => void }) {
-  const { c } = useTheme();
-  const [saved, setSaved] = useState(false);
-  const groups = recoveryKey.split("-");
-  const rows = Array.from({ length: Math.ceil(groups.length / 3) }, (_, i) => groups.slice(i * 3, i * 3 + 3));
-  return (
-    <>
-      <Intro icon="key" title="Save your recovery key">
-        If you lose every device, this key and your email are the only way back in.
-      </Intro>
-      <Card style={{ marginBottom: 16 }}>
-        <View style={s.rkey} accessible accessibilityLabel={`Recovery key ${recoveryKey}`}>
-          {rows.map((row, r) => (
-            <View key={r} style={s.rkeyRow}>
-              {[0, 1, 2].map((i) => (
-                <View key={i} style={[s.rkeyCell, row[i] ? { backgroundColor: c.inset } : null]}>
-                  <Text style={[s.rkeyText, { color: c.text }]}>{row[i] ?? ""}</Text>
-                </View>
-              ))}
-            </View>
-          ))}
-        </View>
-      </Card>
-      <InsetNote icon="alert">Store it somewhere safe and offline: a password manager or a printed copy. We can’t recover it for you.</InsetNote>
-      <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
-        <Button
-          label="Save or copy…"
-          variant={saved ? "outline" : "primary"}
-          icon="copy"
-          onPress={() =>
-            Share.share({ message: `Pernce recovery key: ${recoveryKey}` })
-              .then((r) => r.action === Share.sharedAction && setSaved(true))
-              .catch(() => {})
-          }
-        />
-        <Button label="Continue" variant={saved ? "primary" : "outline"} onPress={onDone} />
-      </Actions>
-    </>
-  );
-}
+/** M30, shared with encrypted backups (components/RecoveryKeyView.tsx). */
+export { RecoveryKeyView } from "./RecoveryKeyView";
 
 /** A warning card (M33b, M34b, M34c): `--warning` border and glyph. */
 export function WarnCard({ title, children }: { title: string; children: ReactNode }) {
@@ -153,8 +114,4 @@ const s = StyleSheet.create({
   bigBox: { height: 64 },
   bigDigit: { fontFamily: FONT["600"], fontSize: 28, lineHeight: 34, fontVariant: ["tabular-nums"] },
   hiddenInput: { position: "absolute", width: 1, height: 1, opacity: 0 },
-  rkey: { gap: 8 },
-  rkeyRow: { flexDirection: "row", gap: 8 },
-  rkeyCell: { flex: 1, borderRadius: radius.sm, paddingVertical: 12, alignItems: "center" },
-  rkeyText: { fontFamily: FONT.mono, fontSize: 15, lineHeight: 20, letterSpacing: 0.5 },
 });

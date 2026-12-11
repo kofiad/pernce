@@ -17,3 +17,4 @@ export * from "./sha256";
 export * from "./syncBatch";
 export * from "./syncKeys";
 export * from "./syncWire";
+export * from "./backupFormat";

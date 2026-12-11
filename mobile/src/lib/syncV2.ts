@@ -16,7 +16,8 @@ import type { AdminKey, DeviceKeys, V2Context, V2SecretStore } from "../sync/v2/
 import { rawSecretStore } from "../sync/v2/rawDeviceKeys";
 import { webCryptoKeysSupported, webCryptoSecretStore } from "./webDeviceKeys";
 import { runSyncV2, type V2SyncResult } from "../sync/v2/engine";
-import { getV2Account, getV2State, getV2Status, setV2State } from "../sync/v2/store";
+import { getCursor, getV2Account, getV2State, getV2Status, setV2State } from "../sync/v2/store";
+import { loadBundle } from "../sync/v2/trust";
 import { SYNC_URL } from "./syncFeature";
 
 /** The app's sync v2 wiring (docs/sync-v2-plan.md 4.1, 6): where the
@@ -294,4 +295,18 @@ export function timeAgo(iso: string | null, now = Date.now()) {
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   return new Date(iso).toLocaleDateString();
+}
+
+/** What an encrypted backup needs from sync (lib/encryptedBackups.ts): the
+ * account's recovery values, so the same key opens both, and where this
+ * device's sync stands. Null while not linked. */
+export async function syncBackupSource(): Promise<{ values: { recoveryPub: Uint8Array; recoveryAuth: Uint8Array }; syncMeta: string } | null> {
+  const account = getV2Account(db);
+  const device = await secrets.getDevice();
+  if (!account || !device || getV2State(db) !== "on") return null;
+  const bundle = await loadBundle(syncV2, device);
+  return {
+    values: { recoveryPub: bundle.recoveryPub, recoveryAuth: bundle.recoveryAuth },
+    syncMeta: JSON.stringify({ accountId: account.accountId, cursor: getCursor(db) }),
+  };
 }
