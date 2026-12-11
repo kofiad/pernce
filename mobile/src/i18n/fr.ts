@@ -116,10 +116,11 @@ export const fr: Messages = {
 
   syncBanner: {
     stopped: "Synchronisation arrêtée",
-    signedOutBody: "Reconnectez-vous pour garder cet appareil à jour.",
-    signIn: "Se connecter",
-    needsKeyBody: "Déverrouillez vos données synchronisées pour garder cet appareil à jour.",
-    unlock: "Déverrouiller",
+    loggedOutBody: "Cet appareil a été déconnecté. Reliez-le de nouveau pour le garder à jour.",
+    linkAgain: "Relier de nouveau",
+    paused: "Synchronisation en pause",
+    pausedBody: "Ouvrez Synchronisation pour la rétablir.",
+    open: "Ouvrir",
     failing: "La synchronisation ne fonctionne pas",
     failingBody: (lastSynced: string | null) =>
       `${lastSynced ? `Dernière synchronisation le ${lastSynced}.` : "Jamais synchronisé."} Les modifications restent sur ce téléphone.`,

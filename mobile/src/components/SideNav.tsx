@@ -20,7 +20,7 @@ export function sectionOf(path: string): Section | null {
   const first = path.split("/")[1];
   if (first === "accounts" || first === "activity") return first;
   if (first === "budgets" || first === "analytics") return "insights";
-  if (["settings", "categories", "rates", "data", "sync"].includes(first)) return "settings";
+  if (["settings", "categories", "rates", "data", "sync", "sync-devices"].includes(first)) return "settings";
   return null;
 }
 

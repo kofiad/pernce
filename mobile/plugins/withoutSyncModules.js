@@ -6,7 +6,7 @@
 // settings.gradle, and fails the prebuild if their shape has changed.
 const { withPodfile, withSettingsGradle } = require("expo/config-plugins");
 
-const SYNC_MODULES = ["react-native-libsodium", "expo-secure-store", "expo-background-task", "expo-task-manager"];
+const SYNC_MODULES = ["react-native-libsodium", "expo-secure-store", "expo-background-task", "expo-task-manager", "expo-camera"];
 
 function replaceOnce(source, from, to, file) {
   if (!source.includes(from)) {

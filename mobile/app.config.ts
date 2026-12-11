@@ -85,9 +85,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
           "./plugins/withLibsodiumBridgeProxy",
           [
             "expo-secure-store",
-            { configureAndroidBackup: true, faceIDPermission: "Pernce uses Face ID to unlock the app." },
+            { configureAndroidBackup: true, faceIDPermission: "Pernce uses Face ID to unlock the app and to approve changes to your linked devices." },
           ] as [string, unknown],
           "expo-background-task",
+          // Scanning the code that links a device (sync v2). No microphone.
+          [
+            "expo-camera",
+            { cameraPermission: "Pernce uses the camera to scan the code that links a device to your sync.", microphonePermission: false, recordAudioAndroid: false },
+          ] as [string, unknown],
         ]
       : ["./plugins/withoutSyncModules"]),
   ],

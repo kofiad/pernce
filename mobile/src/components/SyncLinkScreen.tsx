@@ -1,0 +1,28 @@
+import { router, useLocalSearchParams } from "expo-router";
+import { ApproveScan, JoinLink, OfferLink } from "./SyncLink";
+import { Screen } from "./ui";
+
+/** Settings → Sync → link (docs/design M29, M33, W29, W33). */
+export function SyncLinkScreen() {
+  const { role, replaces } = useLocalSearchParams<{ role?: string; replaces?: string }>();
+  const done = () => router.back();
+  if (role === "approve") {
+    return (
+      <Screen sheet="Link a device" scroll={false}>
+        <ApproveScan onDone={done} onCancel={done} />
+      </Screen>
+    );
+  }
+  if (role === "offer") {
+    return (
+      <Screen sheet="Link a phone">
+        <OfferLink onDone={done} onCancel={done} />
+      </Screen>
+    );
+  }
+  return (
+    <Screen sheet="Link a device">
+      <JoinLink onDone={done} onCancel={done} replaces={replaces ?? null} />
+    </Screen>
+  );
+}

@@ -1452,6 +1452,21 @@ Endpoints (`web/src/routes/sync.ts`, `web/src/sync/`):
   code isn't used up), and the client retries. Tests: `web/test-client/`
   runs the real client, on the app's own SQLite code, against the real
   server (`pnpm --filter @pernce/web test:client`, in CI's verify job).
+- **As built (phase 5, 2026-12-11).** The screens use the v2 client
+  (`mobile/src/lib/syncV2.ts` wires it; `SyncScreen`, `SyncAccountFlow`,
+  `SyncLink`, `SyncScanner`, `LinkedDevices`), and the v1 password screens
+  and wiring are gone (the v1 `src/sync/` modules stay until phase 7).
+  Phones: device keys in SecureStore (`AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`),
+  the admin key in an item with `requireAuthentication` (stored without it,
+  and said so, on a phone with no passcode; an invalidated item shows
+  M34c). **Web, not yet as planned:** the device keys and bundle key sit in
+  `localStorage` (the fallback 4.1 allows), not as non-extractable
+  WebCrypto keys; that needs a signer/box/seal abstraction over WebCrypto
+  and is follow-up work before sync goes public. Checked with Playwright on
+  the personal web export against a local server (create account, link a
+  phone in mode 2 with matching codes, a second browser joining in mode 1
+  and receiving the data). Not yet checked on devices: the camera, the OS
+  unlock prompts, and Android invalidating the admin key.
 - QR codes:
   - **Showing:** `react-native-qrcode-svg` (on the existing
     `react-native-svg`), on phones and the web.
