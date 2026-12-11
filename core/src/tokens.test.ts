@@ -28,4 +28,6 @@ test("initials backgrounds reach 4.5:1 with white, and only change when they mus
   assert.equal(initialsBackground("#0b7a62"), "#0b7a62");
   assert.notEqual(initialsBackground("#a68700"), "#a68700");
   assert.ok(contrastRatio("#ffffff", initialsBackground("#ffff00")) >= 4.5);
+  assert.equal(initialsBackground("#A68700"), initialsBackground("#a68700"));
+  for (const other of ["rgb(255, 255, 0)", "#ff0", "nope", "constructor"]) assert.equal(initialsBackground(other), other);
 });

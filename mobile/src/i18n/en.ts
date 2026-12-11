@@ -324,7 +324,7 @@ export const en = {
   },
 
   lock: {
-    methods: { faceId: "Face ID", touchId: "Touch ID", face: "Face unlock", fingerprint: "Fingerprint", passcode: "Passcode" },
+    methods: { faceId: "Face ID", touchId: "Touch ID", face: "Face unlock", fingerprint: "Fingerprint", biometrics: "Biometrics", passcode: "Passcode" },
     noPasscode: "No passcode set",
     unlockPrompt: "Unlock Pernce",
     usePasscode: "Use passcode",

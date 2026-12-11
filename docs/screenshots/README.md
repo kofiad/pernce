@@ -40,7 +40,7 @@ The Playwright script for the images above lives outside the repo; the steps are
    device scale factor 2, `colorScheme` light, and `Date` fixed to
    2026-11-20 (`page.clock.setFixedTime`).
 4. Onboarding: type the name "Demo", keep USD, "Get started".
-5. Settings, "Import CSV" (it opens "Your data"), then "Import JSON backup";
+5. Settings, "Import data" (it opens "Your data"), then "Import data (JSON)";
    answer the file chooser with the backup. The result card reads
    "5 accounts, 32 categories, 117 transactions, 5 budgets, 4 rates".
 6. Use the sidebar to open Home, Activity, Insights (Budgets, then Trends)

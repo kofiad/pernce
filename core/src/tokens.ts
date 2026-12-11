@@ -85,10 +85,12 @@ export function contrastRatio(a: string, b: string): number {
 /** The background behind an avatar's white initials (pernce_design.md,
  * `avatar`). Initials are text, so they need 4.5:1: the accent is mixed with
  * black just enough to get there. Icons keep the plain accent (3:1). Takes a
- * token name or "#rrggbb"; anything else comes back unchanged. */
+ * token name or "#rrggbb"; anything else (rgb(), short hex) comes back
+ * unchanged, since resolveColor would turn it into stone. */
 export function initialsBackground(color: string): string {
-  const hex = resolveColor(color.toLowerCase());
-  if (!HEX.test(hex)) return color;
+  const lower = color.toLowerCase();
+  if (!HEX.test(lower) && !Object.prototype.hasOwnProperty.call(colors, lower)) return color;
+  const hex = resolveColor(lower);
   const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
   const at = (k: number) => rgb.map((v) => Math.round(v * k));
   let k = 1;

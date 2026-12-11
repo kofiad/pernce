@@ -57,7 +57,11 @@ export default function Settings() {
   const lock = useData(isLockEnabled);
   const [method, setMethod] = useState<LockMethod | null>(null);
   useEffect(() => {
-    if (Platform.OS !== "web") void lockMethod(Platform.OS === "ios").then(setMethod);
+    if (Platform.OS === "web") return;
+    lockMethod(Platform.OS === "ios")
+      .then(setMethod)
+      // Only a label: without it the row shows just the toggle.
+      .catch(() => setMethod(null));
   }, []);
   const lockAfter = useData(getLockAfter);
   const appearance = useData(getAppearance);
