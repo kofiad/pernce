@@ -121,10 +121,10 @@ export default function Home() {
     ) : null;
   const quick = (
     <View style={[s.quick, wide ? { width: twoColumns ? 340 : "100%" } : { marginBottom: 8 }]}>
-      <QuickAction icon="plus" label={t.common.add} href="/transaction" />
       <QuickAction icon="swap" label={t.common.transfer} href={{ pathname: "/transaction", params: { type: "transfer" } }} />
       <QuickAction icon="pie" label={t.tabs.budgets} href="/budgets" />
       <QuickAction icon="bar" label={t.tabs.trends} href="/analytics" />
+      <QuickAction icon="globe" label={t.tabs.rates} href="/rates" />
     </View>
   );
   const noAccounts = (

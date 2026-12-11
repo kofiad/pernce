@@ -22,13 +22,13 @@ async function start(page: Page, width: number, backup: object) {
   await page.waitForTimeout(1500);
   await page.goto("/app/data");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByText("Import JSON backup").filter({ visible: true }).click();
+  await page.getByText("Import data (JSON)").filter({ visible: true }).click();
   await (await chooser).setFiles({
     name: "backup.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify({ format: "pernce-mobile-backup", version: 2, ...backup })),
   });
-  await expect(page.getByText("Imported Pernce backup")).toBeVisible();
+  await expect(page.getByText("Imported Pernce export")).toBeVisible();
   await page.waitForTimeout(1500);
   return errors;
 }

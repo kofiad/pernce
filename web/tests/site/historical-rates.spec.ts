@@ -36,14 +36,14 @@ async function start(page: Page, width: number, handler: (route: Route) => unkno
   await page.waitForTimeout(1500);
   await page.goto("/app/data");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByText("Import JSON backup").filter({ visible: true }).click();
+  await page.getByText("Import data (JSON)").filter({ visible: true }).click();
   const account = { id: "momo", name: "MoMo", type: "mobile_money", currency: "GHS", openingBalance: 10_000_00 };
   await (await chooser).setFiles({
     name: "backup.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify({ format: "pernce-mobile-backup", version: 2, accounts: [account], transactions })),
   });
-  await expect(page.getByText("Imported Pernce backup")).toBeVisible();
+  await expect(page.getByText("Imported Pernce export")).toBeVisible();
   return errors;
 }
 

@@ -157,19 +157,23 @@ export function Donut({
 }
 
 /** legend(): "● Food & Dining … 34%" rows, 10px apart. Given `onPick`,
- * rows pick their slice like the donut does: the others dim to 40% and
- * the picked one turns semibold; a mouse picks by pointing. */
+ * rows pick their slice like the donut does: the others' dots dim to 30%
+ * and their text to --mute, and the picked one turns semibold; a mouse picks by pointing. */
 export function Legend({ parts, picked = null, onPick }: { parts: Slice[]; picked?: number | null; onPick?: (i: number | null) => void }) {
   const { c } = useTheme();
   return (
     <View style={s.legend}>
       {parts.map((p, i) => {
         const on = picked === i;
+        // Dimmed rows fade the dot only; their text turns --mute so it keeps 4.5:1.
+        const dim = picked !== null && !on;
         const row = (
-          <Between style={{ opacity: picked !== null && !on ? 0.4 : 1 }}>
+          <Between>
             <Inline gap={8} style={{ flexShrink: 1 }}>
-              <Dot color={p.color} />
-              <T variant="bodySm" numberOfLines={1} style={[{ flexShrink: 1 }, on ? { fontFamily: FONT["600"] } : null]}>
+              <View style={{ opacity: dim ? 0.3 : 1 }}>
+                <Dot color={p.color} />
+              </View>
+              <T variant="bodySm" color={dim ? c.mute : undefined} numberOfLines={1} style={[{ flexShrink: 1 }, on ? { fontFamily: FONT["600"] } : null]}>
                 {p.label}
               </T>
             </Inline>

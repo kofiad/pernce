@@ -378,7 +378,7 @@ export function SectionHead({ title, onSeeAll, style }: { title: string; onSeeAl
     <Between style={style}>
       <T variant="bodyBold">{title}</T>
       {onSeeAll ? (
-        <Pressable accessibilityRole="link" onPress={onSeeAll} hitSlop={8} style={(state) => [styles.inline, { gap: 2, borderRadius: radius.sm }, hoverTint(c, state)]}>
+        <Pressable accessibilityRole="link" onPress={onSeeAll} hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }} style={(state) => [styles.inline, { gap: 2, borderRadius: radius.sm }, hoverTint(c, state)]}>
           <T variant="bodySm" weight="600" color={c.link}>
             {t.common.seeAll}
           </T>
@@ -464,8 +464,10 @@ export function Row({
   dim?: boolean;
 }) {
   const { c } = useTheme();
+  // Archived rows keep full contrast: the name turns --mute (pernce_design.md, archived rows).
+  if (dim) titleColor = c.mute;
   const body = (
-    <View style={[styles.li, dim && { opacity: 0.75 }]}>
+    <View style={styles.li}>
       {icon ? <IconButton icon={icon} size="sm" label={title} iconColor={iconColor} /> : left}
       {sub ? (
         <View style={styles.grow}>

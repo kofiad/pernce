@@ -134,7 +134,8 @@ export function SideNav({ nav }: { nav: Exclude<Nav, "dock"> }) {
                 <T variant="label" numberOfLines={1}>
                   {profile.name.trim() || t.settings.yourName}
                 </T>
-                <T variant="caption" color={c.stone} numberOfLines={1}>
+                {/* --stone drops under 4.5:1 on the selected fill, so it turns --mute there. */}
+                <T variant="caption" color={current === "settings" ? c.mute : c.stone} numberOfLines={1}>
                   {t.common.settings}
                 </T>
               </View>

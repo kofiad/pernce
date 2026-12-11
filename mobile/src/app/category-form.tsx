@@ -44,7 +44,7 @@ export default function CategoryForm() {
 
   return (
     <Screen sheet={existing ? t.categories.edit : kind === "income" ? t.categories.newIncome : t.categories.newSpending}>
-      <Field label={t.categories.name} value={name} onChangeText={setName} placeholder={t.categories.namePlaceholder} autoFocus={!existing} />
+      <Field label={t.categories.name} value={name} onChangeText={setName} hint={t.categories.nameHint} autoFocus={!existing} />
       <FieldLabel>{t.categories.kind}</FieldLabel>
       <Segmented
         options={[

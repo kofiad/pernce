@@ -226,6 +226,12 @@ components:
     typography: "{typography.button-md}"
     rounded: "{rounded.full}"
     height: 48px
+  button-danger-primary:
+    backgroundColor: "--neg"
+    textColor: "#ffffff"
+    typography: "{typography.button-md}"
+    rounded: "{rounded.full}"
+    height: 48px
   button-sm:
     typography: "{typography.button-sm}"
     rounded: "{rounded.full}"
@@ -435,7 +441,7 @@ keys of `mobile/src/lib/theme.ts`):
 | Chip, soft button | `--chip`, `--soft` | `surface-tint` | `surface-soft` |
 | Chip selected | `--chip-on` / `--chip-on-t` | white / `ink` | `ink` / white |
 | Input | `--field` / `--field-b` | `surface-elevated` / `hairline-dark` | white / `hairline-light` |
-| Placeholder | `--ph` | `stone` | `stone` |
+| Placeholder | `--ph` | `stone` | `ash` |
 | Positive | `--pos` / `--pos-t` | `accent-light-green` / `#5fb04a` | `accent-light-green` / `accent-green-text` |
 | Negative | `--neg` / `--neg-t` | `accent-danger` / `#ff6f6f` | `accent-danger` / `accent-deep-red` |
 | Link | `--link` | `#5c9df0` | `accent-blue-link` |
@@ -490,7 +496,7 @@ the SIL Open Font License.
 - **Gutter**: 20px side padding on phone screens (`GUTTER`).
 - **Cards**: 20px padding; grouped lists use 16px sides and 56px rows; transaction rows are at least 64px.
 - **Fields**: 20px between stacked fields; the label sits above in `{typography.field-label}`.
-- **Touch targets**: at least 44px at every width.
+- **Touch targets**: at least 44px at every width. That's the hit area, not the drawing: a 36px chip, swatch or icon button, a 31px toggle or an inline link ("See all", "Set rates") gets padding or a hit slop out to 44×44, and a row holding a checkbox or toggle is tappable as a whole. Neighbouring hit areas don't overlap.
 
 ## Elevation & Depth
 
@@ -526,10 +532,11 @@ There are **no drop shadows**. Depth comes from surface steps and borders.
 All buttons are 48px pills with 28px sides (`button-sm`: 36px, 16px sides), an optional 8px-gapped leading icon, and full width on phones unless they sit in a row.
 
 - **`button-primary`**: the default action. White on black in dark mode, black on white in light mode — the highest-contrast thing on screen.
-- **`button-brand`**: emerald fill, white label. Add actions only: the sidebar's Add pill and the small plus icon buttons on Accounts, Budgets and Categories.
+- **`button-brand`**: emerald fill, white label. Add actions only: the sidebar's Add pill, the dock's add button and the plus on Categories (which has no dock). Tabs that show the dock carry no header plus: one way to add per screen.
 - **`button-outline`**: transparent with a 1px `--out` border. Secondary actions next to a primary.
 - **`button-soft`**: `--soft` fill. Tertiary actions and icon buttons (36px circles, 18px glyph).
-- **`button-danger`**: transparent, `--neg-t` label, 1px `--hair` border. Destructive actions, always last in a group.
+- **`button-danger`**: transparent, `--neg-t` label, 1px `--hair` border. The entry point to a destructive action ("Archive account", "Delete transaction", "Remove budget"), always last in a group.
+- **`button-danger-primary`**: `--neg` fill, white label. The confirm step of a destructive flow (M04), where the destructive action is the main one and must win the squint test over Cancel. Never outside a confirm step.
 - Text buttons (`variant="text"`) for low-weight actions in headers.
 
 ### Selection
@@ -539,7 +546,7 @@ All buttons are 48px pills with 28px sides (`button-sm`: 36px, 16px sides), an o
 
 ### Inputs & Forms
 
-**`text-input`** — 56px, `{rounded.md}`, `--field` with a 1px `--field-b` border. Focused: the border turns `--text` with a 1px ring of the same colour. Error: the border turns `--neg` and the help text below is in `--neg-t`.
+**`text-input`** — 56px, `{rounded.md}`, `--field` with a 1px `--field-b` border. Focused: the border turns `--text` with a 1px ring of the same colour. Error: the border turns `--neg` and the help text below is in `--neg-t`, after a 13px `alert` glyph, so the error never rests on colour. Placeholders (`--ph`) only stand in for an empty value; an example or a hint goes in the help text, and optional fields say "(optional)" in the label.
 
 **`colour-row`** — the colour choice (accounts, categories, budgets, profile)
 - 36px swatches, 12px apart; the selected one is ringed (2px canvas gap, 2px `--text`). Up to eight token presets, then the custom swatch: a hue ring around a plus that opens `colour-wheel`. Once a custom colour is picked it fills that last swatch.
@@ -558,8 +565,9 @@ All buttons are 48px pills with 28px sides (`button-sm`: 36px, 16px sides), an o
 - **`card`**: `--card`, 20px padding, `{rounded.lg}`; in light mode a 1px `hairline-light` border.
 - **`group`**: grouped list (Settings and similar): a card with 16px sides and 56px rows separated by `--divider`. A `group-label` sits above it. Destructive rows go last.
 - **`inset-card`**: `--inset`, used for notes and empty states inside a page.
-- **`avatar`**: a circle in an accent (or custom colour) holding a white icon or initials. Categories, accounts and the profile all use it.
+- **`avatar`**: a circle in an accent (or custom colour) holding a white icon or initials. Categories, accounts and the profile all use it. Icons need 3:1 against the accent; **initials are text and need 4.5:1**, so behind initials the accent is mixed with black just enough to reach it (core `initialsBackground()`, the artboard's `inkBg()`): the lighter accents such as yellow, orange, teal, blue and brown come out darker, primary and the dark ones are unchanged.
 - **`badge`** / **`badge-brand`**: 13px caption pills; brand badges mark something new.
+- **Archived rows** (accounts, categories) keep full contrast: the name in `--mute` and an "Archived" `badge`, never a lowered opacity.
 - **Progress**: 8px pill track (`--track`); the fill is `--pos` under budget, `--warning` near the limit and `--neg` over it.
 - **`rate-note`** (artboard M05g, M05h, M09b): amounts with no exchange rate are left out of a total, never guessed. A caption in `--mute` after a 14px `alert` glyph in `--warning`: "Not included: NGN (no exchange rate)", listing every currency left out, with **Set rates** in `--link`. The whole line opens Exchange rates (M24). It sits under the total it's about, or once above a list or a set of charts. Rules that go with it:
   - A total with nothing in it that can be converted reads "Total unavailable" (a small figure reads "—"), never zero. A row with no rate just has no "≈" line.
@@ -581,6 +589,7 @@ All buttons are 48px pills with 28px sides (`button-sm`: 36px, 16px sides), an o
 - Inactive: icon and label in `--stone`. Active: label in `--text`, icon in `--brand`, indicator filled with `--brand` at 18%.
 - Right, 8px gap: the add button, a 64px `{colors.primary}` circle with a 28px plus, opening the add menu (`add-menu`). It is on every tab and replaces the old floating FAB.
 - Four tabs is the cap. Budgets and analytics live together under Insights, switched by a segmented control (Budgets / Trends) at the top of that screen.
+- Home's quick actions are four shortcuts, none of them Add (the dock's add button is right there): Transfer, Budgets, Trends, Rates.
 - Every tab's header ends in a gear (36px soft icon button, 18px glyph) that opens Settings; it is the right-most action, with the bell (`notification-bell`) to its left. Home has no gear: its profile avatar opens Settings. From 768px the rail or sidebar carries the bell and Settings, so both are dropped.
 
 **`add-menu`** — what the add button opens (mobile app, artboard M14)
@@ -593,8 +602,9 @@ All buttons are 48px pills with 28px sides (`button-sm`: 36px, 16px sides), an o
 - The bell is a 36px soft icon button (18px glyph, at least a 44px touch target) on every tab: left of the gear, or of the avatar on Home. From 768px it moves above the profile: in `nav-rail` without a label, in `side-nav` as a 44px "Notifications" row.
 - While something needs attention, the bell has a 10px `--warning` dot with a 2px ring in `--bg` around it. There is no count. Its accessible name says so too ("Notifications, 1 needs attention"). Opening the panel doesn't clear the dot; fixing the problem does.
 - The panel is a sheet on phones, with grab and close, and from 768px a 360px popover (`--sheet`, 1px `--hair`, `{rounded.lg}`) beside the bell, with no dim. Each notification is an `inset-card`: a 36px `--card` plate with the glyph in `--warning`, a 14px / 600 title, a caption in `--mute` and a small primary pill. Problems can't be dismissed; a reminder also has a "Not now" `text` pill beside the first, or under it when both don't fit. Empty: a 44px plate with the bell, "No notifications" and one line of caption.
-- "Changes aren't being saved" (web only) shows when browser storage refuses several saves in a row while the data in memory is good. The app stays usable and keeps trying, and "Export backup" downloads the JSON backup. The panel opens by itself once when the problem starts, without taking focus, and the problem is announced to screen readers. It waits until nothing is being typed and no form or dialog is open. It goes once a save works. A damaged database still uses `error-screen` (M03b).
-- "Back up your data" is a reminder (M05f), for data that is only on this device: sync isn't on, there are at least 10 transactions, something changed since the last export, and 30 days have passed since it (or since the first transaction). It never opens the panel by itself and isn't announced. "Export backup" starts the export and clears it; "Not now" hides it for 7 days. Starting an export doesn't prove the file was kept, so the app says "Last export started", never "backed up". On phones the share sheet can't say whether the file was saved or the sheet dismissed, so when it closes the card asks "Did you save the backup?" in place of its buttons (M05k, and M25c on Your data): "Yes, I saved it" counts the export, "Not yet" puts the buttons back and changes nothing. On the web a download counts at once.
+- "Changes aren't being saved" (web only) shows when browser storage refuses several saves in a row while the data in memory is good. The app stays usable and keeps trying, and "Export data" downloads everything as JSON. The panel opens by itself once when the problem starts, without taking focus, and the problem is announced to screen readers. It waits until nothing is being typed and no form or dialog is open. It goes once a save works. A damaged database still uses `error-screen` (M03b).
+- "Back up your data" is a reminder (M05f), for data that is only on this device: sync isn't on, there are at least 10 transactions, something changed since the last export, and 30 days have passed since it (or since the first transaction). It never opens the panel by itself and isn't announced. "Export data" starts the export and clears it; "Not now" hides it for 7 days. Starting an export doesn't prove the file was kept, so the app says "Last export started", never "backed up". On phones the share sheet can't say whether the file was saved or the sheet dismissed, so when it closes the card asks "Did you save the file?" in place of its buttons (M05k, and M25c on Your data): "Yes, I saved it" counts the export, "Not yet" puts the buttons back and changes nothing. On the web a download counts at once.
+- **Backup or export.** The JSON file is "Export data" / "Import data (JSON)" and is labelled "Not encrypted: anyone with the file can read it." Never call it a backup: that word is kept for the encrypted backups that sync v2 brings, when this reminder will offer "Turn on backups" instead.
 - `sync-banner` stays on Home.
 
 **`nav-rail`**: app navigation from 768 to 1023px wide (web, artboard W01a)
@@ -603,7 +613,7 @@ All buttons are 48px pills with 28px sides (`button-sm`: 36px, 16px sides), an o
 **`side-nav`**: app navigation from 1024px wide (web, artboard W01)
 - A 240px column: the logo and wordmark, then a full-width `{colors.primary}` "Add" pill (opens `add-popover`), then the four tabs as 44px rows (20px icon, 15px / 600 label).
 - Inactive rows are in `--stone`. The active row takes the dock's active treatment, stretched to a full-row pill: `--brand` at 18%, the icon in `--brand`, the label in `--text`.
-- At the bottom, the "Notifications" row (`notification-bell`), then a 56px profile row (avatar, name, "Settings", gear) opens Settings, and takes the same active fill while Settings or a page under it is open.
+- At the bottom, the "Notifications" row (`notification-bell`), then a 56px profile row (avatar, name, "Settings", gear) opens Settings, and takes the same active fill while Settings or a page under it is open; on that fill its "Settings" caption turns `--mute`, since `--stone` drops under 4.5:1 there.
 
 **`dialog`**: sheets on wide screens (web from 768, artboard W09–W11, W13)
 - Every modal route (transaction, account, budget and category forms, the sync account flow) and every `ChoiceSheet` opens centred over a 50% black dim instead of sliding up. Forms are 560 wide and choices 440, at most 88% of the window's height.
@@ -623,7 +633,7 @@ All buttons are 48px pills with 28px sides (`button-sm`: 36px, 16px sides), an o
 
 **`donut`** — spending by category (M10, M10b)
 - A ring with 2px gaps between slices, starting at 12 o'clock and running clockwise, beside its legend. Six slices at most; the rest share one (Other).
-- Tapping a slice or its legend row picks it: the other slices dim to 30% and their rows to 40%, the picked row turns semibold, and the hole shows the category (`{typography.caption}`, muted), its amount in the base currency (bold, tabular) and its share with a **View** link. A selection haptic ticks on each pick.
+- Tapping a slice or its legend row picks it: the other slices dim to 30%, their rows' dots to 30% and their text to `--mute` (text never drops below 4.5:1), the picked row turns semibold, and the hole shows the category (`{typography.caption}`, muted), its amount in the base currency (bold, tabular) and its share with a **View** link. A selection haptic ticks on each pick.
 - Tapping the hole opens that category's spending in Activity (M07b), for the same period. Tapping the picked slice or row again, or anywhere else on the card, lets it go. Other and Uncategorized have no View.
 - On the web, pointing picks with no click, and leaving the donut and legend lets go (W06a). A click on a slice, row or the hole opens its spending. With keyboard focus, the arrow keys step through the slices, Enter opens the picked one, and Esc lets go.
 
@@ -671,17 +681,19 @@ Native phones always use the phone layout. The breakpoints below apply only to t
 - The spending donut picks a slice on hover (W06a) and opens its spending on click; see `donut`.
 
 ### Landing page (pernce.com/)
-- The public site (S01 desktop, S02 phone, on the artboard's Site page). It lives at `pernce.com/`; the store web app moves to `pernce.com/app`, and every "Open the app" goes there.
+- The public site (S01 desktop, S02 phone, on the artboard's Site page). It lives at `pernce.com/`; the store web app moves to `pernce.com/app`, and every link into the app goes there.
 - A marketing page, not an app page: content is 1200 wide and **centred** (app pages start at the left), with 120 between sections (72 under 768) and the 20 gutter on phones. Same tokens, both modes, no shadows.
-- One primary action everywhere: "Open the app" (`btn` primary). "View on GitHub" is the outline secondary. No pricing, testimonials, sign-up forms or analytics.
+- One primary action, to `/app`: **"Start free in your browser"** in the hero and the closing section, "Open the app" ("Open app" on phones) in the nav and footer. "View on GitHub" is the outline secondary. Right under the hero buttons: "No sign-up. Your data stays on your device." (`sm`, `--mute`). No pricing, sign-up forms or analytics, and no testimonials until there are real ones, quoted with permission.
+- The hero kicker carries the proof that's true today: "Free · Works offline · Open source · No tracking".
+- The privacy band answers "Why is it free?" (an `h-sm` under its lead): Pernce runs on the device, so there are no servers full of data to pay for and nothing to sell, and the open code keeps it that way.
 - The footer links to the privacy notice.
 - The privacy notice is its own page, `pernce.com/privacy` (S03 desktop, S04 phone): the same nav without the section links, the same footer, and a 720 wide text column at the start of the content. The title is `d-lg` (`h-lg` under 768). Each part is an `h-sm` title over 16px text in `--mute`, 40px apart (32 under 768). No scripts and no analytics. It must match what the site and the app really send; change it whenever that changes.
-- Store badges are outlined pills with a generic phone icon and "Coming soon". No Apple or Google marks until there are store listings.
+- No store badges until there are store listings: one caption, "iPhone and Android apps are on the way." (`cap`, `--stone`, a 13px `phone` glyph), so nothing looks like a button that isn't one. No Apple or Google marks.
 - The logo is the brand mark (`icons/pernce-favicon.svg`), as everywhere else.
 - The landing page has its own frames: S01 (desktop), S01a (features in another state) and S02 (phone). The privacy notice has S03 (desktop) and S04 (phone).
 - The hero shot is two whole phones in device bezels on an `--inset` stage: M05 in dark in front, with M09 in light peeking out behind it. Each phone keeps its theme in either page mode, so the page always shows both. Don't crop text mid-word at the stage edges.
 - Features follow a GitHub-style tabs + accordion pattern. Pill tabs (`chip` at 44 high) pick an area: Accounts, Net worth, Budgets, Insights. Below them, an `--inset` panel holds an accordion on the left with one item open, marked by a 2px `--brand` bar, with its text and a link. Closed items sit on a `--hair` bar. On the right is the tab's visual, built from live components on a `--card`, not screenshots. Three plain points follow the panel. On the shipped page every figure in the visuals comes from the demo backup (`docs/demo/`), the same data as the hero screenshots, so the page never shows two different net worths. The artboard keeps its own sample data. The Insights legend isn't dimmed (dimmed rows fail 4.5:1); the selected slice is shown by the donut and the bold row. Accordion titles are 44px tap targets. On phones the tabs become a swipeable chip row and the visual sits under the accordion.
-- Copy must stay true to the build: offline, no account, Apache-2.0, 150+ currencies, English and French. Sync is described only as coming and end-to-end encrypted.
+- Copy must stay true to the build: offline, no account needed, Apache-2.0, 150+ currencies, English and French. Sync is described in the future tense until it ships ("Sync is coming, free": linked by QR code, end-to-end encrypted, deleted from the server after 30 days, backups in the user's own iCloud or Google Drive). Plain words: never "ciphertext". Every feature line says what it does for the reader, not just its name.
 
 ### Pointer and keyboard (web)
 - **Hover**: filled buttons, the add button and plates fade to 88%. Rows, sidebar items, chips and soft or outline buttons take `--hover` (`rgba(255,255,255,.06)` dark, `rgba(0,0,0,.04)` light), a tint laid over the element's own fill so it shows on every surface. Anything clickable shows the pointer cursor.

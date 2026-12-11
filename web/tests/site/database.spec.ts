@@ -33,7 +33,7 @@ function backup(run: number, count: number) {
 async function importBackup(page: Page, run: number, count: number) {
   await page.goto("/app/data");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByText("Import JSON backup").click();
+  await page.getByText("Import data (JSON)").click();
   await (await chooser).setFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(backup(run, count)) });
   await expect(page.getByText(`${count} transactions`).first()).toBeVisible({ timeout: 30_000 });
 }

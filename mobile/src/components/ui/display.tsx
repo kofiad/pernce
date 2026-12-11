@@ -1,4 +1,4 @@
-import { initials, resolveColor } from "@pernce/core";
+import { initials, initialsBackground, resolveColor } from "@pernce/core";
 import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import Svg, { Circle, G, Path, Rect } from "react-native-svg";
@@ -108,7 +108,9 @@ export function Avatar({
 }) {
   const { c } = useTheme();
   const a = AVATAR[size];
-  const bg = color.startsWith("#") || color.startsWith("rgb") ? color : resolveColor(color);
+  const accent = color.startsWith("#") || color.startsWith("rgb") ? color : resolveColor(color);
+  // Initials are text: the accent darkens until white reaches 4.5:1 (pernce_design.md, `avatar`).
+  const bg = !icon && (label || letters) ? initialsBackground(accent) : accent;
   return (
     <View
       style={[
@@ -185,7 +187,7 @@ export function IconButton({
 export function Link({ label, onPress, small }: { label: string; onPress: () => void; small?: boolean }) {
   const { c } = useTheme();
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} hitSlop={8} style={(state) => [{ borderRadius: radius.sm }, hoverTint(c, state)]}>
+    <Pressable accessibilityRole="button" onPress={onPress} hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }} style={(state) => [{ borderRadius: radius.sm }, hoverTint(c, state)]}>
       <T variant={small ? "caption" : "bodySm"} weight="600" color={c.link}>
         {label}
       </T>
@@ -219,6 +221,8 @@ export function Chip({
       accessibilityState={{ selected: !!active }}
       onPress={onPress}
       disabled={!onPress}
+      // 36 high: the hit area reaches 44 (pernce_design.md, touch targets).
+      hitSlop={{ top: 4, bottom: 4 }}
       style={(state) => [styles.chip, { backgroundColor: active ? c.chipActive : c.chip }, onPress ? hoverTint(c, state) : null, style]}
     >
       {dot ? <Dot color={dot} /> : null}
@@ -287,15 +291,15 @@ export function ListRow({
   rightSub?: string | null;
   onPress?: () => void;
   last?: boolean;
-  /** Archived rows (opacity .6). */
+  /** Archived rows: the title in --mute, full contrast (pernce_design.md). */
   dim?: boolean;
 }) {
   const { c } = useTheme();
   const content = (
-    <View style={[styles.txRow, !last && { borderBottomWidth: 1, borderBottomColor: c.divider }, dim && { opacity: 0.6 }]}>
+    <View style={[styles.txRow, !last && { borderBottomWidth: 1, borderBottomColor: c.divider }]}>
       {left}
       <View style={styles.grow}>
-        <T variant="rowTitle" color={titleColor} numberOfLines={1}>
+        <T variant="rowTitle" color={dim ? c.mute : titleColor} numberOfLines={1}>
           {title}
         </T>
         {sub ? (
@@ -340,10 +344,11 @@ export function ProgressBar({ pct, color }: { pct: number; color: string }) {
   );
 }
 
-export type ButtonVariant = "primary" | "outline" | "soft" | "brand" | "danger" | "text";
+export type ButtonVariant = "primary" | "outline" | "soft" | "brand" | "danger" | "dangerPrimary" | "text";
 
 /** .btn: 48px pill (.btn.sm 36px). Variants: .p (primary), .o (outline),
- * .s (soft), .brand, .danger (red text on a hairline), .txt (text only). */
+ * .s (soft), .brand, .danger (red text on a hairline), .danger-p
+ * (filled red: the confirm step of a destructive flow only), .txt (text only). */
 export function Button({
   label,
   onPress,
@@ -370,9 +375,10 @@ export function Button({
     soft: { bg: c.soft, fg: c.softText, border: "transparent" },
     brand: { bg: c.primary, fg: c.onPrimary, border: "transparent" },
     danger: { bg: "transparent", fg: c.negativeText, border: c.hairline },
+    dangerPrimary: { bg: c.negative, fg: "#ffffff", border: c.negative },
     text: { bg: "transparent", fg: c.text, border: "transparent" },
   }[variant];
-  const filled = variant === "primary" || variant === "brand";
+  const filled = variant === "primary" || variant === "brand" || variant === "dangerPrimary";
   return (
     <Pressable
       accessibilityRole="button"

@@ -34,7 +34,7 @@ export function useBackupExport() {
   return { exporting, asking, start, answer };
 }
 
-/** "Did you save the backup?", in place of the card's export button. */
+/** "Did you save the file?", in place of the card's export button. */
 export function BackupSavedPrompt({ onAnswer }: { onAnswer: (saved: boolean) => void }) {
   const { c } = useTheme();
   const t = useT();

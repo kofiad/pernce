@@ -36,7 +36,7 @@ const warning = (page: Page) => page.getByText(WARNING, { exact: true });
 /** Any write: an import, which needs no text field. */
 async function change(page: Page) {
   const chooser = page.waitForEvent("filechooser");
-  await page.getByText("Import JSON backup").filter({ visible: true }).click();
+  await page.getByText("Import data (JSON)").filter({ visible: true }).click();
   const account = { id: "acct", name: "Wallet", currency: "USD", openingBalance: 100, type: "cash" };
   const transaction = { id: "tx", type: "expense", accountId: "acct", amount: 100, currency: "USD", occurredAt: "2026-11-01", note: "Tea" };
   await (await chooser).setFiles({
@@ -50,7 +50,7 @@ for (const [name, width] of [["sidebar", 1280], ["rail", 800], ["phone", 390]] a
   test(`${name}: failed saves open the panel once without taking focus; it offers a backup and clears by itself`, async ({ page }) => {
     await start(page, width);
     await page.goto("/app/data");
-    await expect(page.getByText("Import JSON backup")).toBeVisible();
+    await expect(page.getByText("Import data (JSON)")).toBeVisible();
     await page.waitForTimeout(1000);
     await failSaves(page, true);
     await change(page);
@@ -60,7 +60,7 @@ for (const [name, width] of [["sidebar", 1280], ["rail", 800], ["phone", 390]] a
     await expect(page.getByRole("alert").filter({ hasText: WARNING })).toBeAttached();
 
     const download = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export backup" }).last().click();
+    await page.getByRole("button", { name: "Export data" }).last().click();
     expect((await download).suggestedFilename()).toMatch(/^pernce-backup-.*\.json$/);
 
     // Closed, it stays closed while the saves go on failing.
@@ -87,7 +87,7 @@ for (const [name, width] of [["sidebar", 1280], ["rail", 800], ["phone", 390]] a
 /** Ten transactions added long ago, and no export since. */
 async function importOldData(page: Page) {
   const chooser = page.waitForEvent("filechooser");
-  await page.getByText("Import JSON backup").filter({ visible: true }).click();
+  await page.getByText("Import data (JSON)").filter({ visible: true }).click();
   const account = { id: "acct", name: "Wallet", currency: "USD", openingBalance: 100, type: "cash" };
   const transactions = Array.from({ length: 10 }, (_, i) => ({
     id: `tx${i}`,
@@ -145,7 +145,7 @@ test("exporting from the backup reminder clears it, and Your data says when it w
   await bell(page).click();
   const panel = page.getByRole("dialog", { name: "Notifications" });
   const download = page.waitForEvent("download");
-  await panel.getByRole("button", { name: "Export backup" }).click();
+  await panel.getByRole("button", { name: "Export data" }).click();
   expect((await download).suggestedFilename()).toMatch(/^pernce-backup-.*\.json$/);
   await expect(panel.getByText("No notifications")).toBeVisible();
   await expect(page.getByText(/^Last export started/)).toBeVisible();
@@ -154,7 +154,7 @@ test("exporting from the backup reminder clears it, and Your data says when it w
 test("the panel waits while something is being typed, then opens", async ({ page }) => {
   await start(page, 1280);
   await page.goto("/app/data");
-  await expect(page.getByText("Import JSON backup")).toBeVisible();
+  await expect(page.getByText("Import data (JSON)")).toBeVisible();
   await page.waitForTimeout(1000);
   await failSaves(page, true);
   await change(page);

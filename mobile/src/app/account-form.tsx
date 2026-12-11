@@ -57,14 +57,14 @@ export default function AccountForm() {
 
   return (
     <Screen sheet={id ? t.accountForm.edit : t.accountForm.add}>
-      <Field label={t.accountForm.name} value={name} onChangeText={setName} placeholder={t.accountForm.namePlaceholder} autoFocus={!id} />
+      <Field label={t.accountForm.name} value={name} onChangeText={setName} hint={t.accountForm.nameHint} autoFocus={!id} />
       <FieldLabel>{t.accountForm.type}</FieldLabel>
       <HScroll style={{ marginBottom: 20 }}>
         {ACCOUNT_TYPES.map((at) => (
           <Chip key={at.value} label={t.accountTypes[at.value]} active={type === at.value} onPress={() => setType(at.value)} />
         ))}
       </HScroll>
-      <Field label={t.accountForm.institution} value={institution} onChangeText={setInstitution} placeholder={t.accountForm.institutionPlaceholder} />
+      <Field label={t.accountForm.institution} value={institution} onChangeText={setInstitution} />
       <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-start" }}>
         {locked ? (
           <SelectField

@@ -31,7 +31,7 @@ export function SyncSettingsGroup() {
         <Row icon="cloud" title="Sync" value={value} onPress={() => router.push("/sync")} />
       </Group>
       <T variant="caption" color={c.stone} style={{ marginTop: 8 }}>
-        End-to-end encrypted. The server only ever sees ciphertext.
+        End-to-end encrypted. The server can’t read your data.
       </T>
     </>
   );

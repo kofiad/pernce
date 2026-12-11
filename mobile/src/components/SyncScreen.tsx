@@ -94,7 +94,7 @@ export function SyncScreen() {
           Sync between your phones
         </T>
         <T variant="body" color={c.mute} style={{ marginBottom: 28 }}>
-          Your data is encrypted on this phone before it leaves. The server stores ciphertext it can’t read.
+          Your data is encrypted on this phone before it leaves. The server stores data it can’t read.
         </T>
         <View style={{ gap: 16 }}>
           {FEATURES.map((f) => (

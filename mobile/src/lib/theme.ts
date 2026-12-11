@@ -82,7 +82,8 @@ const light: Palette = {
   softText: colors.ink,
   field: colors["canvas-light"],
   fieldBorder: colors["hairline-light"],
-  placeholder: colors.stone,
+  /** ash, not stone: placeholders need 4.5:1 on white (pernce_design.md, mode mapping). */
+  placeholder: colors.ash,
   track: "rgba(0,0,0,0.08)",
   positive: colors["accent-light-green"],
   negative: colors["accent-danger"],

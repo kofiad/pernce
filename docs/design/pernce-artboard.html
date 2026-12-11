@@ -67,7 +67,7 @@
   --divider:#dde3e1; --hair:#dde3e1;
   --chip:#f2f5f4; --chip-t:#161b1a; --chip-on:#161b1a; --chip-on-t:#fff;
   --btn:#000; --btn-t:#fff; --out:#161b1a; --soft:#f2f5f4; --soft-t:#161b1a;
-  --field:#fff; --field-b:#dde3e1; --ph:#8b9694;
+  --field:#fff; --field-b:#dde3e1; --ph:#5b6563;
   --track:rgba(0,0,0,.08); --pos:#3f8c2c; --pos-t:#22661b; --neg:#d63a3a; --neg-t:#8f1b22;
   --link:#2a63c7; --brand:#0b7a62; --nav-active:#f2f5f4; --backdrop:#c7cecc; --sheet:#fff;
   --grid:#dde3e1; --muted-bar:#c7cecc; --hover:rgba(0,0,0,.04);
@@ -183,6 +183,7 @@ body.hide-dark .fw[data-mode="dark"], body.hide-light .fw[data-mode="light"]{dis
 .btn.s{background:var(--soft);color:var(--soft-t)}
 .btn.brand{background:var(--primary);color:#fff}
 .btn.danger{background:transparent;color:var(--neg-t);border-color:var(--hair)}
+.btn.danger-p{background:var(--neg);color:#fff}
 .btn.txt{background:transparent;color:var(--text);height:44px}
 .lbl{font-size:12px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--stone);margin:28px 0 8px}
 .fl-l{display:block;font-size:13px;font-weight:600;color:var(--mute);margin:0 0 8px;letter-spacing:0}
@@ -191,7 +192,7 @@ body.hide-dark .fw[data-mode="dark"], body.hide-light .fw[data-mode="light"]{dis
 .in.focus{border-color:var(--text);box-shadow:0 0 0 1px var(--text)}
 .in.err{border-color:var(--neg)}
 .help{font-size:13px;color:var(--stone);margin-top:8px;letter-spacing:0}
-.help.err{color:var(--neg-t)}
+.help.err{color:var(--neg-t);display:flex;gap:6px;align-items:flex-start}.help.err .i{margin-top:2px}
 .field{margin-bottom:20px}
 .seg{display:flex;background:var(--chip);border-radius:var(--r-full);padding:4px;gap:4px}
 .seg span{flex:1;text-align:center;height:40px;display:flex;align-items:center;justify-content:center;border-radius:var(--r-full);font-size:14px;font-weight:600;color:var(--mute);letter-spacing:0}
@@ -221,7 +222,7 @@ body.hide-dark .fw[data-mode="dark"], body.hide-light .fw[data-mode="light"]{dis
 .kpi .cap{color:var(--mute)}
 .legend{display:flex;flex-direction:column;gap:10px}
 .legend .row{font-size:14px;letter-spacing:0}
-.legend .row.on{font-weight:600}.legend .row.dim{opacity:.4}
+.legend .row.on{font-weight:600}.legend .row.dim{color:var(--mute)}.legend .row.dim .dot{opacity:.3}
 .dnut{position:relative;flex-shrink:0}
 .dnut .ctr{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:0 20%;text-align:center;line-height:1.3}
 .dnut .ctr>*{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -302,7 +303,7 @@ body.hide-dark .fw[data-mode="dark"], body.hide-light .fw[data-mode="light"]{dis
 .sb{display:flex;align-items:center;gap:12px;height:44px;padding:0 14px;border-radius:var(--r-full);color:var(--stone);font-size:15px;font-weight:600;letter-spacing:0}
 .sb.on{background:color-mix(in srgb,var(--brand) 18%,transparent);color:var(--text)}.sb.on .i{color:var(--brand)}
 .side .who{margin-top:auto;display:flex;align-items:center;gap:10px;height:56px;padding:0 10px;border-radius:var(--r-full);font-size:14px;letter-spacing:0}
-.side .who.on{background:color-mix(in srgb,var(--brand) 18%,transparent)}
+.side .who.on{background:color-mix(in srgb,var(--brand) 18%,transparent)}.side .who.on .stone{color:var(--mute)}
 /* .rail: 72px, the dock's tabs stacked; add button on top, profile at the bottom */
 .rail{border-right:1px solid var(--hair);padding:20px 0 24px;display:flex;flex-direction:column;align-items:center;gap:16px}
 .rail .add{width:48px;height:48px;border-radius:50%;background:var(--primary);color:#fff;display:grid;place-items:center;margin-bottom:12px}
@@ -377,9 +378,6 @@ body.hide-dark .fw[data-mode="dark"], body.hide-light .fw[data-mode="light"]{dis
 .shot > div{transform-origin:0 0;position:absolute;left:0;top:0}
 .device{position:absolute;background:#161b1a;border-radius:48px;padding:9px}
 .device .shot{border-radius:39px}
-.store{display:inline-flex;align-items:center;gap:10px;height:52px;padding:0 20px 0 16px;border-radius:var(--r-full);border:1px solid var(--hair);color:var(--stone);letter-spacing:0}
-.store b{display:block;font-size:14px;font-weight:600;color:var(--mute);line-height:1.2}
-.store > span > span{display:block;font-size:11px;line-height:1.2;text-transform:uppercase;letter-spacing:.4px}
 .ftabs{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 .lp.ph .ftabs{justify-content:flex-start;flex-wrap:nowrap;overflow:hidden;margin:0 -20px;padding:0 20px}
 .chip.lg{height:44px;padding:0 20px;font-size:15px;gap:8px}
@@ -507,7 +505,14 @@ body.hide-dark .fw[data-mode="dark"], body.hide-light .fw[data-mode="light"]{dis
    Helpers
    ========================================================================= */
 const I = (n, c = '') => `<svg class="i ${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
-const av = (bg, inner, size = '') => `<span class="av ${size}" style="background:${bg}">${inner}</span>`;
+const inkBg = hex => { /* initials need 4.5:1 with white: mix the accent with black until they get it (core initialsBackground) */
+  const m = /^#([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return hex;
+  const c = [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16));
+  const L = a => { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(a[0]) + .7152 * f(a[1]) + .0722 * f(a[2]); };
+  let k = 1; while (1.05 / (L(c.map(v => v * k)) + .05) < 4.5 && k > 0) k -= .02;
+  return '#' + c.map(v => Math.round(v * k).toString(16).padStart(2, '0')).join('');
+};
+const av = (bg, inner, size = '') => `<span class="av ${size}" style="background:${inner.startsWith('<') ? bg : inkBg(bg)}">${inner}</span>`;
 const C = { teal:'#0e8f8a', lblue:'#2b7fd4', lgreen:'#3f8c2c', yellow:'#a68700', warn:'#df7a06', pink:'#d6325f', danger:'#d63a3a', brown:'#8c6656', primary:'#0b7a62', slate:'#5e6a7e', violet:'#7046cc', cyan:'#0f7f9c' };
 const CAT = {
   food:{c:C.warn,i:'food',n:'Food & Dining'}, transport:{c:C.lblue,i:'car',n:'Transport'},
@@ -547,7 +552,7 @@ const CUR = [['USD','$16,533.55'],['XOF','850,000.00'],['CAD','1,275.00'],['GHS'
 const catAv = (k, size = 'sm') => av(CAT[k].c, I(CAT[k].i, size === 'sm' ? 's' : ''), size);
 const chip = (t, on, extra = '') => `<span class="chip ${on ? 'on' : ''}">${t}${extra}</span>`;
 const btn = (t, k = 'p', icon = '', cls = '') => `<span class="btn ${k} ${cls}">${icon ? I(icon, 's') : ''}${t}</span>`;
-const field = (label, val, o = {}) => `<div class="field">${label ? `<label class="fl-l">${label}</label>` : ''}<div class="in ${o.ph ? 'pl' : ''} ${o.focus ? 'focus' : ''} ${o.err ? 'err' : ''}">${o.lead || ''}<span class="grow" ${o.mono ? 'style="font-family:var(--mono)"' : ''}>${val}</span>${o.trail || ''}</div>${o.help ? `<div class="help ${o.err ? 'err' : ''}">${o.help}</div>` : ''}</div>`;
+const field = (label, val, o = {}) => `<div class="field">${label ? `<label class="fl-l">${label}</label>` : ''}<div class="in ${o.ph ? 'pl' : ''} ${o.focus ? 'focus' : ''} ${o.err ? 'err' : ''}">${o.lead || ''}<span class="grow" ${o.mono ? 'style="font-family:var(--mono)"' : ''}>${val}</span>${o.trail || ''}</div>${o.help ? `<div class="help ${o.err ? 'err' : ''}">${o.err ? I('alert', 'xs') : ''}<span>${o.help}</span></div>` : ''}</div>`;
 const select = (label, val, lead) => field(label, val, {lead, trail: I('cd', 's')});
 const seg = (opts, on) => `<div class="seg">${opts.map((o, i) => `<span class="${i === on ? 'on' : ''}">${o}</span>`).join('')}</div>`;
 const prog = (pct, col) => `<div class="prog"><i style="width:${Math.min(pct, 100)}%;background:${col}"></i></div>`;
@@ -687,7 +692,7 @@ const ms = (sec, id, name, src, notes, render) => M.push({sec, id, name, src, no
 ms('Onboarding & security', 'M01', 'Onboarding — welcome', 'mobile/src/app/onboarding.tsx',
   'First run. Offline is the default path; sync is opt-in. Base currency drives every converted total. On the web the intro adds: "Browsers can delete site data, so export a backup regularly."',
   () => phone(`
-  <div style="margin-top:24px">${mark(48)}</div>
+  <div class="row" style="margin-top:24px">${mark(48)}<span class="cap stone">1 of 2</span></div>
   <h1 class="d-lg" style="margin:32px 0 12px;line-height:1.05">Every account.<br>Every currency.</h1>
   <p class="b-lg mute" style="margin-bottom:32px">Pernce keeps your money on this phone. Syncing between devices is optional and end-to-end encrypted.</p>
   ${field('Your name (optional)', 'Ama', {ph: true})}
@@ -739,17 +744,17 @@ ms('Onboarding & security', 'M03d', 'Error — saved data not checked (web)', 'm
 
 ms('Onboarding & security', 'M04', 'Delete local data — confirm', 'mobile/src/app/settings.tsx',
   'Destructive confirmations use the system alert pattern; the destructive action is red text, never a red surface.',
-  () => phone(`${pageh('Settings', '', false)}<div class="group">${['Name','Base currency','Categories','Exchange rates'].map(t => `<div class="li"><span>${t}</span><span class="v">${I('cr', 'xs')}</span></div>`).join('')}</div>`, {overlay: `<div class="ph-alert"><div class="alertbox"><div class="ib" style="margin:0 auto 16px;color:var(--neg-t)">${I('trash')}</div><h2 class="h-sm" style="margin-bottom:8px">Delete all local data?</h2><p class="sm mute" style="margin-bottom:24px">Accounts, transactions and budgets on this phone are erased. Your synced copy, if any, is untouched.</p><div class="col" style="gap:10px">${btn('Delete everything', 'danger')}${btn('Cancel', 's')}</div></div></div>`}));
+  () => phone(`${pageh('Settings', '', false)}<div class="group">${['Name','Base currency','Categories','Exchange rates'].map(t => `<div class="li"><span>${t}</span><span class="v">${I('cr', 'xs')}</span></div>`).join('')}</div>`, {overlay: `<div class="ph-alert"><div class="alertbox"><div class="ib" style="margin:0 auto 16px;color:var(--neg-t)">${I('trash')}</div><h2 class="h-sm" style="margin-bottom:8px">Delete all local data?</h2><p class="sm mute" style="margin-bottom:24px">Accounts, transactions and budgets on this phone are erased. Your synced copy, if any, is untouched.</p><div class="col" style="gap:10px">${btn('Delete everything', 'danger-p')}${btn('Cancel', 's')}</div></div></div>`}));
 
 /* ---- Tabs ---- */
 // sync-banner: sync has stopped on this device (pernce_design.md, Cards, lists & status).
 const syncBanner = (title, body, action) => `<div class="card rs" style="padding:16px;gap:12px;margin-bottom:24px" role="button"><span class="ib sm" style="color:var(--warning)">${I('alert', 's')}</span><div class="grow"><div class="smb">${title}</div><div class="cap mute">${body}</div></div>${btn(action, 'p', '', 'sm" style="width:auto')}</div>`;
 // notification-panel
-const notSaved = `<div class="card inset" style="padding:16px"><div class="rs" style="gap:12px;align-items:flex-start"><span class="ib sm" style="background:var(--card);color:var(--warning)">${I('alert', 's')}</span><div class="grow"><div class="smb">Changes aren’t being saved</div><div class="cap mute" style="margin-top:4px">This browser isn’t saving Pernce’s data. Its storage may be full. Keep this tab open, or you’ll lose your latest changes. Pernce keeps trying.</div></div></div><div style="margin-top:16px">${btn('Export backup', 'p', 'upl', 'sm')}</div></div>`;
-const backupDue = `<div class="card inset" style="padding:16px"><div class="rs" style="gap:12px;align-items:flex-start"><span class="ib sm" style="background:var(--card);color:var(--warning)">${I('file', 's')}</span><div class="grow"><div class="smb">Back up your data</div><div class="cap mute" style="margin-top:4px">Your data is only on this device. Export a backup and keep the file somewhere else.</div></div></div><div class="rs" style="margin-top:16px;gap:8px">${btn('Export backup', 'p', 'upl', 'sm')}${btn('Not now', 'txt', '', 'sm')}</div></div>`;
+const notSaved = `<div class="card inset" style="padding:16px"><div class="rs" style="gap:12px;align-items:flex-start"><span class="ib sm" style="background:var(--card);color:var(--warning)">${I('alert', 's')}</span><div class="grow"><div class="smb">Changes aren’t being saved</div><div class="cap mute" style="margin-top:4px">This browser isn’t saving Pernce’s data. Its storage may be full. Keep this tab open, or you’ll lose your latest changes. Pernce keeps trying.</div></div></div><div style="margin-top:16px">${btn('Export data', 'p', 'upl', 'sm')}</div></div>`;
+const backupDue = `<div class="card inset" style="padding:16px"><div class="rs" style="gap:12px;align-items:flex-start"><span class="ib sm" style="background:var(--card);color:var(--warning)">${I('file', 's')}</span><div class="grow"><div class="smb">Back up your data</div><div class="cap mute" style="margin-top:4px">Your data is only on this device. Export it and keep the file somewhere else.</div></div></div><div class="rs" style="margin-top:16px;gap:8px">${btn('Export data', 'p', 'upl', 'sm')}${btn('Not now', 'txt', '', 'sm')}</div></div>`;
 const noNotes = `<div class="col" style="align-items:center;text-align:center;gap:8px;padding:24px 16px 16px"><span class="ib">${I('bell')}</span><div class="smb" style="margin-top:8px">No notifications</div><div class="cap mute">Anything that needs your attention shows here.</div></div>`;
-const savedPrompt = `<div class="smb">Did you save the backup?</div><div class="cap mute" style="margin-top:4px">The share sheet can’t tell. Only a file kept somewhere else can bring your data back.</div><div class="rs" style="margin-top:12px;gap:8px">${btn('Yes, I saved it', 'p', '', 'sm')}${btn('Not yet', 'txt', '', 'sm')}</div>`;
-const backupAsk = `<div class="card inset" style="padding:16px"><div class="rs" style="gap:12px;align-items:flex-start"><span class="ib sm" style="background:var(--card);color:var(--warning)">${I('file', 's')}</span><div class="grow"><div class="smb">Back up your data</div><div class="cap mute" style="margin-top:4px">Your data is only on this device. Export a backup and keep the file somewhere else.</div></div></div><div style="margin-top:16px">${savedPrompt}</div></div>`;
+const savedPrompt = `<div class="smb">Did you save the file?</div><div class="cap mute" style="margin-top:4px">The share sheet can’t tell. Only a file kept somewhere else can bring your data back.</div><div class="rs" style="margin-top:12px;gap:8px">${btn('Yes, I saved it', 'p', '', 'sm')}${btn('Not yet', 'txt', '', 'sm')}</div>`;
+const backupAsk = `<div class="card inset" style="padding:16px"><div class="rs" style="gap:12px;align-items:flex-start"><span class="ib sm" style="background:var(--card);color:var(--warning)">${I('file', 's')}</span><div class="grow"><div class="smb">Back up your data</div><div class="cap mute" style="margin-top:4px">Your data is only on this device. Export it and keep the file somewhere else.</div></div></div><div style="margin-top:16px">${savedPrompt}</div></div>`;
 const notePanel = body => `<div class="ph-sheet"><div class="sheetp"><div class="grab"></div><div class="row" style="padding:12px 0 16px"><span class="h-md">Notifications</span><span class="ib sm" aria-label="Close">${I('x', 's')}</span></div>${body}</div></div>`;
 // rate-note: currencies left out of a total (pernce_design.md, Cards, lists & status).
 const rateNote = (list, s = '') => `<div class="rs cap mute" style="gap:6px;${s}" role="link"><span style="color:var(--warning);display:flex">${I('alert', 'xs')}</span><span>Not included: ${list} (no exchange rate) · <span class="link" style="font-size:inherit">Set rates</span></span></div>`;
@@ -759,7 +764,7 @@ const homeBody = (banner = '', bellHtml = bell(false), o = {}) => `
   <div class="${o.total ? 'h-lg' : 'd-md'} num" style="margin:4px 0 ${o.note ? 12 : 6}px">${o.total || '$18,444.82'}</div>
   ${o.note ? rateNote(o.note, 'margin-bottom:20px') : `<div class="rs" style="gap:8px;margin-bottom:20px"><span class="rs pos smb" style="gap:4px">${I('up', 'xs')}+$482.10 (2.7%)</span><span class="cap mute">this month${o.est ? ' · estimated' : ''} · Rates ${o.rates || 'today'}</span></div>`}
   <div class="hs" style="margin-bottom:24px">${CUR.map(c => chip(`<span class="stone">${c[0]}</span> ${c[1]}`)).join('')}</div>
-  <div class="qa" style="margin-bottom:8px">${[['plus','Add'],['swap','Transfer'],['pie','Budgets'],['bar','Trends']].map(q => `<div><span class="ib">${I(q[0])}</span>${q[1]}</div>`).join('')}</div>
+  <div class="qa" style="margin-bottom:8px">${[['swap','Transfer'],['pie','Budgets'],['bar','Trends'],['globe','Rates']].map(q => `<div><span class="ib">${I(q[0])}</span>${q[1]}</div>`).join('')}</div>
   <div class="row" style="margin:28px 0 12px"><h2 class="bb">Accounts</h2><span class="link sm rs" style="gap:2px">See all${I('cr', 'xs')}</span></div>
   <div class="hs">${ACC.slice(3, 4).concat(ACC[0], ACC[5]).map(a => `<div class="card acard">${av(a.c, a.ab, 'sm')}<div class="cap mute" style="margin-top:16px">${a.n}</div><div class="bb num">${a.bal}</div></div>`).join('')}</div>
   <div class="card" style="margin-top:24px"><div class="row" style="margin-bottom:12px"><span class="bb">Budgets</span>${status('near', '1 near limit · 1 over')}</div>
@@ -782,13 +787,13 @@ ms('Tabs', 'M05c', 'Home — bell, needs attention', 'mobile/src/components/Noti
   'notification-bell, left of the avatar; on the other tabs, left of the gear (M06a). The dot means something needs attention now. Opening the panel doesn\'t clear it: it goes when the problem does.',
   () => phone(homeBody('', bell(true)), {tab: 'Home'}));
 ms('Tabs', 'M05d', 'Notifications — not saving (web)', 'mobile/src/components/NotificationPanel.tsx',
-  'notification-panel as a sheet. Web only: browser storage has refused several saves in a row, but the data in memory is good, so the app stays usable and keeps trying. The panel opens by itself once when this starts, because closing the tab now loses changes; it waits until nothing is being typed and no form or dialog is open, and doesn\'t take focus. "Export backup" downloads the JSON backup (M25). Not dismissible: it goes once a save works. A damaged database still shows M03b.',
+  'notification-panel as a sheet. Web only: browser storage has refused several saves in a row, but the data in memory is good, so the app stays usable and keeps trying. The panel opens by itself once when this starts, because closing the tab now loses changes; it waits until nothing is being typed and no form or dialog is open, and doesn\'t take focus. "Export data" downloads everything as JSON (M25). Not dismissible: it goes once a save works. A damaged database still shows M03b.',
   () => phone(homeBody('', bell(true)), {tab: 'Home', overlay: notePanel(notSaved)}));
 ms('Tabs', 'M05e', 'Notifications — empty', 'mobile/src/components/NotificationPanel.tsx',
   'The panel with nothing to show. The bell has no dot.',
   () => phone(homeBody('', bell(false)), {tab: 'Home', overlay: notePanel(noNotes)}));
 ms('Tabs', 'M05f', 'Notifications — backup reminder', 'mobile/src/components/NotificationPanel.tsx',
-  'A reminder, on phones and the web, when sync isn\'t on: at least 10 transactions, changes since the last export, and 30 days since it (or since the first transaction). Unlike a problem, it never opens the panel by itself, and "Not now" hides it for 7 days. "Export backup" is M25\'s.',
+  'A reminder, on phones and the web, when sync isn\'t on: at least 10 transactions, changes since the last export, and 30 days since it (or since the first transaction). Unlike a problem, it never opens the panel by itself, and "Not now" hides it for 7 days. "Export data" is M25\'s. When encrypted backups ship, this offers "Turn on backups" instead.',
   () => phone(homeBody('', bell(true)), {tab: 'Home', overlay: notePanel(backupDue)}));
 ms('Tabs', 'M05k', 'Notifications — did you save it?', 'mobile/src/components/BackupSaved.tsx',
   'Phones only: the share sheet has closed, and it can\'t say whether the file was saved or the sheet dismissed. The card\'s buttons give way to the question. "Yes, I saved it" counts the export and the reminder goes; "Not yet" puts the buttons back and the reminder stays. On the web a download counts at once and nothing is asked.',
@@ -812,12 +817,12 @@ ms('Tabs', 'M05j', 'Home — rates from an earlier day', 'mobile/src/app/(tabs)/
 ms('Tabs', 'M06', 'Accounts', 'mobile/src/app/(tabs)/accounts.tsx',
   'Grouped by account type. Non-base balances show their converted value underneath. Every tab header ends in a gear that opens Settings (M06, M07, M08, M09, M10); Home\'s avatar does the same job.',
   () => phone(`
-  ${pageh('Accounts', `<span class="ib sm brand" aria-label="Add account">${I('plus', 's')}</span>`)}
+  ${pageh('Accounts')}
   <div class="card" style="margin-bottom:8px"><div class="row"><div><div class="cap mute">Total across 6 accounts</div><div class="h-md num">$18,444.82</div></div>${chip('USD', true, I('cd', 'xs'))}</div></div>
   ${lbl('Bank accounts')}${ACC.slice(0, 3).map(accRow).join('')}
   ${lbl('Mobile money')}${ACC.slice(3, 5).map(accRow).join('')}
   ${lbl('Investments')}${accRow(ACC[5])}
-  ${lbl('Archived')}<div class="tx" style="opacity:.6">${av(C.brown, 'BB', 'sm')}<div class="grow"><div class="tx-n">Barclays (old)</div><div class="tx-s">Bank · GBP · Archived</div></div><div class="tx-a">£0.00</div></div>`, {tab: 'Accounts'}));
+  ${lbl('Archived')}<div class="tx">${av(C.brown, 'BB', 'sm')}<div class="grow"><div class="tx-n mute">Barclays (old)</div><div class="tx-s">Bank · GBP</div></div><div class="tx-a"><span class="badge">Archived</span></div></div>`, {tab: 'Accounts'}));
 
 ms('Tabs', 'M06a', 'Accounts — bell, needs attention', 'mobile/src/components/ui/layout.tsx',
   'Where the bell goes on Accounts, Activity and Insights: left of the gear, which stays right-most.',
@@ -854,7 +859,7 @@ ms('Tabs', 'M08', 'Activity — empty', 'mobile/src/app/(tabs)/activity.tsx',
 ms('Tabs', 'M09', 'Insights — Budgets', 'mobile/src/app/(tabs)/insights.tsx',
   'Insights merges Budgets and Trends behind a segmented control; the last segment used is remembered. Budgets: monthly periods. Over-budget cards take a danger hairline; status is dot + text, never colour alone. New budget (+) shows on this segment only. A card shows the budget\'s own colour and icon (its category\'s until changed) and opens M09a.',
   () => phone(`
-  ${insh(0, `<span class="ib sm brand" aria-label="New budget">${I('plus', 's')}</span>`)}
+  ${insh(0)}
   <div class="row" style="margin-bottom:16px"><span class="ib sm" aria-label="Previous month">${I('cl', 's')}</span><span class="smb">September 2026</span><span class="ib sm" aria-label="Next month">${I('cr', 's')}</span></div>
   <div class="card" style="margin-bottom:16px"><div class="row" style="margin-bottom:6px"><span class="bb">5 budgets</span>${status('over', '1 over budget')}</div><div class="cap mute">16 days left in this period</div></div>
   <div class="col" style="gap:12px">${BUD.map(budCard).join('')}</div>`, {tab: 'Insights'}));
@@ -862,7 +867,7 @@ ms('Tabs', 'M09', 'Insights — Budgets', 'mobile/src/app/(tabs)/insights.tsx',
 ms('Tabs', 'M09b', 'Insights — Budgets, missing exchange rate', 'mobile/src/app/(tabs)/budgets.tsx',
   'Some spending has no rate to the budget\'s currency. rate-note above the cards names the currencies. Known spending is the least it can be ("$30+"), the share is hidden, and the status can\'t be told, unless what\'s known is already over or past 70%: more spending can only add to it, so "Over by $90+" and "Near limit · up to $45 left" stay true (Home\'s bars read "77%+"). M09a and M20 follow the same rules.',
   () => phone(`
-  ${insh(0, `<span class="ib sm brand" aria-label="New budget">${I('plus', 's')}</span>`)}
+  ${insh(0)}
   <div class="row" style="margin-bottom:16px"><span class="ib sm" aria-label="Previous month">${I('cl', 's')}</span><span class="smb">September 2026</span><span class="ib sm" aria-label="Next month">${I('cr', 's')}</span></div>
   <div class="card" style="margin-bottom:16px"><div class="row" style="margin-bottom:6px"><span class="bb">3 budgets</span>${status('over', '1 near limit · 1 over · 1 can’t tell')}</div><div class="cap mute">16 days left in this period</div></div>
   ${rateNote('NGN', 'margin-bottom:16px')}
@@ -947,9 +952,9 @@ ms('Accounts', 'M11', 'Account detail', 'mobile/src/app/accounts/[id].tsx',
 ms('Accounts', 'M12', 'Add account', 'mobile/src/app/account-form.tsx',
   'Sheet. Currency is fixed after creation; opening balance seeds the computed balance. Colour and icon set the account\'s avatar everywhere; the default icon is its initials.',
   () => phone(`
-  ${field('Account name', 'e.g. MTN MoMo', {ph: true, focus: true})}
+  ${field('Account name', '', {focus: true, help: 'For example, MTN MoMo or Chase Checking.'})}
   <label class="fl-l">Account type</label><div class="hs" style="margin-bottom:20px">${['Bank','Mobile money','Investment','Cash','Credit','Other'].map((t, i) => chip(t, i === 1)).join('')}</div>
-  ${field('Institution / provider', 'e.g. MTN Ghana', {ph: true})}
+  ${field('Institution or provider (optional)', '', {})}
   <div class="rs" style="gap:12px;align-items:flex-start"><div class="grow">${select('Currency', 'GHS')}</div><div class="grow">${field('Opening balance', '0.00', {ph: true})}</div></div>
   ${colourRow(0)}
   ${iconRow(['wallet','home','brief','coin','globe','lock','key','heart','bag','car'], -1, {lead: 'MM', mb: 20})}
@@ -961,7 +966,7 @@ ms('Accounts', 'M13', 'Edit account', 'mobile/src/app/account-form.tsx',
   () => phone(`
   ${field('Account name', 'MTN MoMo')}
   <label class="fl-l">Account type</label><div class="hs" style="margin-bottom:20px">${['Bank','Mobile money','Investment','Cash','Credit'].map((t, i) => chip(t, i === 1)).join('')}</div>
-  ${field('Institution / provider', 'MTN Ghana')}
+  ${field('Institution or provider (optional)', 'MTN Ghana')}
   <div class="rs" style="gap:12px;align-items:flex-start"><div class="grow">${field('Currency', 'GHS', {trail: I('lock', 's'), help: 'Locked: has transactions'})}</div><div class="grow">${field('Opening balance', '1,200.00')}</div></div>
   ${colourRow(-1, {custom: '#2f8f6b'})}
   ${iconRow(['wallet','home','brief','coin','globe','lock','key','heart','bag','car'], 0, {lead: 'MM'})}
@@ -985,9 +990,9 @@ ms('Transactions', 'M15', 'New transaction — expense', 'mobile/src/app/transac
   <div class="amount"><div class="d-md num">GHS 42.50</div><span class="badge" style="margin-top:6px">≈ $2.91 USD at today’s rate</span></div>
   ${accPick('From account', ACC[3])}
   <label class="fl-l">Category</label>${catRail('food')}
-  ${field('Note', 'Osu Night Market')}
+  ${field('Note (optional)', 'Osu Night Market')}
   ${field('Date', 'Today, Sep 14', {lead: I('cal', 's'), trail: I('cd', 's')})}
-  <div class="card inset" style="margin-bottom:24px"><div class="cap mute" style="margin-bottom:10px">Live sync preview</div><div class="row sm" style="margin-bottom:8px"><span>Food &amp; Dining</span><span class="num">GHS 1,542.50 → 1,585.00 / 2,000</span></div>${prog(79, C.warn)}<div class="row sm" style="margin-top:12px"><span>MTN MoMo</span><span class="num">GHS 4,250.00 → 4,207.50</span></div><p class="cap mute" style="margin-top:10px">Balances and budgets update straight away.</p></div>
+  <div class="card inset" style="margin-bottom:24px"><div class="cap mute" style="margin-bottom:10px">After this transaction</div><div class="row sm" style="margin-bottom:8px"><span>Food &amp; Dining</span><span class="num">GHS 1,542.50 → 1,585.00 / 2,000</span></div>${prog(79, C.warn)}<div class="row sm" style="margin-top:12px"><span>MTN MoMo</span><span class="num">GHS 4,250.00 → 4,207.50</span></div><p class="cap mute" style="margin-top:10px">Balances and budgets update straight away.</p></div>
   ${btn('Save transaction')}`, {sheet: 'New transaction'}));
 
 ms('Transactions', 'M16', 'New transaction — income', 'mobile/src/app/transaction.tsx',
@@ -997,7 +1002,7 @@ ms('Transactions', 'M16', 'New transaction — income', 'mobile/src/app/transact
   <div class="amount"><div class="d-md num pos">+$450.00</div></div>
   ${accPick('To account', ACC[0])}
   <label class="fl-l">Category</label><div class="hs" style="margin-bottom:20px">${[['salary','Salary'],['income','Freelance'],['income','Gifts'],['income','Interest']].map((k, i) => `<div class="catc ${i === 1 ? 'on' : ''}">${av(CAT[k[0]].c, I(CAT[k[0]].i))}<span>${k[1]}</span></div>`).join('')}</div>
-  ${field('Note', 'Freelance payment — Sept invoice')}
+  ${field('Note (optional)', 'Freelance payment — Sept invoice')}
   ${field('Date', 'Today, Sep 14', {lead: I('cal', 's'), trail: I('cd', 's')})}
   <div style="margin-top:auto">${btn('Save transaction')}</div>`, {sheet: 'New transaction'}));
 
@@ -1011,7 +1016,7 @@ ms('Transactions', 'M17', 'New transaction — transfer', 'mobile/src/app/transa
   <div class="rs" style="gap:12px;align-items:flex-start"><div class="grow">${field('Amount sent', '$300.00')}</div><div class="grow">${field('Amount received', 'GHS 4,380.00')}</div></div>
   ${field('Exchange rate', '1 USD = 14.60 GHS', {trail: '<span class="link cap">Edit</span>', help: 'Enter the rate used. Today’s market rate is 14.59.'})}
   ${field('Fee (optional)', '$2.00', {help: 'Charged on top, from the sending account.'})}
-  ${field('Note', 'What was it for?', {ph: true})}
+  ${field('Note (optional)', '', {help: 'What was it for?'})}
   <div style="margin-top:auto">${btn('Save transfer')}</div>`, {sheet: 'New transaction'}));
 
 ms('Transactions', 'M18', 'Edit transaction', 'mobile/src/app/transaction.tsx',
@@ -1021,7 +1026,7 @@ ms('Transactions', 'M18', 'Edit transaction', 'mobile/src/app/transaction.tsx',
   <div class="amount"><div class="d-md num">−$18.40</div></div>
   ${accPick('From account', ACC[0])}
   <label class="fl-l">Category</label>${catRail('transport')}
-  ${field('Note', 'Uber')}
+  ${field('Note (optional)', 'Uber')}
   ${field('Date', 'Yesterday, Sep 13', {lead: I('cal', 's'), trail: I('cd', 's')})}
   <div class="col" style="gap:12px;margin-top:auto">${btn('Save changes')}${btn('Delete transaction', 'danger', 'trash')}</div>`, {sheet: 'Edit transaction'}));
 
@@ -1030,7 +1035,7 @@ ms('Transactions', 'M19', 'Form — validation error', 'mobile/src/app/transacti
   () => phone(`
   <div style="margin-bottom:8px">${seg(['Expense','Income','Transfer'], 2)}</div>
   ${accPick('From account', ACC[0])}
-  <div class="field"><label class="fl-l">To account</label><div class="in err pl">${I('wallet', 's')}<span class="grow">Choose where the money went</span>${I('cd', 's')}</div><div class="help err">Choose an account.</div></div>
+  <div class="field"><label class="fl-l">To account</label><div class="in err pl">${I('wallet', 's')}<span class="grow">Choose where the money went</span>${I('cd', 's')}</div><div class="help err">${I('alert', 'xs')}<span>Choose an account.</span></div></div>
   <div class="rs" style="gap:12px;align-items:flex-start"><div class="grow">${field('Amount sent', '$300.00')}</div><div class="grow">${field('Amount received', '0.00', {err: true, help: 'Enter a positive number.'})}</div></div>
   <div class="card inset" style="border:1px solid var(--neg);margin-bottom:20px"><div class="rs smb neg" style="gap:8px">${I('alert', 's')}Couldn’t save</div><p class="cap mute" style="margin-top:6px">Fix the highlighted fields and try again.</p></div>
   <div style="margin-top:auto">${btn('Save transfer')}</div>`, {sheet: 'New transaction'}));
@@ -1052,7 +1057,7 @@ ms('Budgets & categories', 'M21', 'Categories', 'mobile/src/app/categories.tsx',
   ${navh('Categories', `<span class="ib sm brand" aria-label="Add category">${I('plus', 's')}</span>`)}
   ${lbl('Spending', 'margin-top:8px')}<div class="group">${['food','transport','shopping','bills','fun','health'].map(k => `<div class="li">${catAv(k)}<span class="grow">${CAT[k].n}</span><span class="v cap">${['food','transport','bills','health'].includes(k) ? 'Essential' : 'Discretionary'} ${I('cr', 'xs')}</span></div>`).join('')}</div>
   ${lbl('Income')}<div class="group">${[['salary','Salary'],['income','Freelance'],['income','Interest']].map(k => `<div class="li">${catAv(k[0])}<span class="grow">${k[1]}</span><span class="v">${I('cr', 'xs')}</span></div>`).join('')}</div>
-  ${lbl('Archived')}<div class="group"><div class="li" style="opacity:.75">${av(C.slate, I('heart', 's'), 'sm')}<span class="grow">Gym</span><span class="btn s sm auto">Restore</span></div></div>
+  ${lbl('Archived')}<div class="group"><div class="li">${av(C.slate, I('heart', 's'), 'sm')}<span class="grow mute">Gym</span><span class="btn s sm auto">Restore</span></div></div>
   <div style="margin-top:24px">${btn('Add category', 'o', 'plus')}</div>`));
 
 ms('Budgets & categories', 'M22', 'Category form', 'mobile/src/app/category-form.tsx',
@@ -1090,9 +1095,9 @@ ms('Settings & data', 'M23', 'Settings', 'mobile/src/app/settings.tsx',
   <div class="card rs" style="margin:8px 0 4px">${av(C.primary, 'A')}<div class="grow"><div class="bb">Ama Mensah</div><div class="cap stone">Stored on this phone</div></div>${I('cr', 's')}</div>
   ${lbl('Preferences')}<div class="group">${setRow('user', 'Name', 'Ama')}${setRow('globe', 'Base currency', 'USD')}${setRow('tag', 'Categories', '14')}${setRow('swap', 'Exchange rates', 'Auto')}${setRow('mode', 'Appearance', 'System')}</div>
   ${lbl('Sync')}<div class="group">${setRow('cloud', 'Sync', '<span class="rs" style="gap:6px"><span class="dot" style="background:var(--pos)"></span>2 min ago</span>')}</div>
-  <p class="cap stone" style="margin-top:8px">End-to-end encrypted. The server only ever sees ciphertext.</p>
-  ${lbl('Your data')}<div class="group">${setRow('upl', 'Export data')}${setRow('down', 'Import CSV')}</div>
-  ${lbl('Security')}<div class="group">${setRow('face', 'App lock (Face ID / passcode)', '', '<span class="tg on"></span>')}</div>
+  <p class="cap stone" style="margin-top:8px">End-to-end encrypted. The server can’t read your data.</p>
+  ${lbl('Your data')}<div class="group">${setRow('upl', 'Export data')}${setRow('down', 'Import data')}</div>
+  ${lbl('Security')}<div class="group">${setRow('face', 'App lock', '<span class="cap stone">Face ID</span>', '<span class="tg on"></span>')}</div>
   <div class="group" style="margin-top:24px"><div class="li"><span class="ib sm" style="color:var(--neg-t)">${I('trash', 's')}</span><span class="neg">Delete local data</span></div></div>
   <p class="cap stone" style="text-align:center;margin-top:24px">Pernce · 2026.10.0</p>`));
 
@@ -1124,24 +1129,24 @@ ms('Settings & data', 'M24', 'Exchange rates', 'mobile/src/app/rates.tsx',
   <div style="margin-top:24px">${btn('Refresh now', 'o', 'refresh')}</div>`));
 
 ms('Settings & data', 'M25', 'Your data', 'mobile/src/app/data.tsx',
-  'Export and import in both directions; JSON is a full round-trippable backup, CSV is transactions only. Under the backup, when its last export was started (nothing before the first). On the web a second note says the browser can delete the data.',
+  'Export and import in both directions; JSON is everything, round-trippable and not encrypted, CSV is transactions only. Under the JSON, when its last export was started (nothing before the first). On the web a second note says the browser can delete the data.',
   () => phone(`
   ${navh('Your data')}
   ${lbl('Export', 'margin-top:8px')}
-  <div class="card" style="margin-bottom:12px"><div class="rs" style="margin-bottom:12px">${I('file')}<div><div class="bb">Full backup (JSON)</div><div class="cap mute">Accounts, transactions, budgets, categories and rates.</div></div></div>${btn('Export backup', 'p', 'upl')}<div class="cap stone" style="margin-top:12px">Last export started Sep 2</div></div>
+  <div class="card" style="margin-bottom:12px"><div class="rs" style="margin-bottom:12px">${I('file')}<div><div class="bb">All your data (JSON)</div><div class="cap mute">Accounts, transactions, budgets, categories and rates. Not encrypted: anyone with the file can read it.</div></div></div>${btn('Export data', 'p', 'upl')}<div class="cap stone" style="margin-top:12px">Last export started Sep 2</div></div>
   <div class="card"><div class="rs" style="margin-bottom:12px">${I('list')}<div><div class="bb">Transactions (CSV)</div><div class="cap mute">For spreadsheets. 1,284 rows.</div></div></div>${btn('Export CSV', 'o', 'upl')}</div>
   ${lbl('Import')}
-  <div class="group">${setRow('down', 'Import JSON backup')}${setRow('down', 'Import CSV')}</div>
+  <div class="group">${setRow('down', 'Import data (JSON)')}${setRow('down', 'Import CSV')}</div>
   <div class="note" style="margin-top:16px">${I('shield', 's')}<span>Files are created on this phone and shared only where you send them.</span></div>`));
 ms('Settings & data', 'M25c', 'Your data — did you save it?', 'mobile/src/components/BackupSaved.tsx',
-  'Phones only, after "Export backup": the share sheet can\'t say whether the file was kept, so the card asks in place of the button (as in M05k). "Yes, I saved it" sets "Last export started" and clears the backup reminder; "Not yet" brings the button back and changes nothing.',
+  'Phones only, after "Export data": the share sheet can\'t say whether the file was kept, so the card asks in place of the button (as in M05k). "Yes, I saved it" sets "Last export started" and clears the backup reminder; "Not yet" brings the button back and changes nothing.',
   () => phone(`
   ${navh('Your data')}
   ${lbl('Export', 'margin-top:8px')}
-  <div class="card" style="margin-bottom:12px"><div class="rs" style="margin-bottom:12px">${I('file')}<div><div class="bb">Full backup (JSON)</div><div class="cap mute">Accounts, transactions, budgets, categories and rates.</div></div></div>${savedPrompt}<div class="cap stone" style="margin-top:12px">Last export started Sep 2</div></div>
+  <div class="card" style="margin-bottom:12px"><div class="rs" style="margin-bottom:12px">${I('file')}<div><div class="bb">All your data (JSON)</div><div class="cap mute">Accounts, transactions, budgets, categories and rates. Not encrypted: anyone with the file can read it.</div></div></div>${savedPrompt}<div class="cap stone" style="margin-top:12px">Last export started Sep 2</div></div>
   <div class="card"><div class="rs" style="margin-bottom:12px">${I('list')}<div><div class="bb">Transactions (CSV)</div><div class="cap mute">For spreadsheets. 1,284 rows.</div></div></div>${btn('Export CSV', 'o', 'upl')}</div>
   ${lbl('Import')}
-  <div class="group">${setRow('down', 'Import JSON backup')}${setRow('down', 'Import CSV')}</div>`));
+  <div class="group">${setRow('down', 'Import data (JSON)')}${setRow('down', 'Import CSV')}</div>`));
 
 /* ---- Sync ---- */
 ms('Sync', 'M26', 'Sync — intro', 'mobile/src/app/sync.tsx',
@@ -1150,7 +1155,7 @@ ms('Sync', 'M26', 'Sync — intro', 'mobile/src/app/sync.tsx',
   ${navh('Sync')}
   <div class="ib" style="width:72px;height:72px;margin-top:16px">${I('cloud', 'xl')}</div>
   <h1 class="h-lg" style="margin:24px 0 12px">Sync between your phones</h1>
-  <p class="b mute" style="margin-bottom:28px">Your data is encrypted on this phone before it leaves. The server stores ciphertext it can’t read.</p>
+  <p class="b mute" style="margin-bottom:28px">Your data is encrypted on this phone before it leaves. The server stores data it can’t read.</p>
   <div class="col" style="gap:16px">${[['lock','End-to-end encrypted','Only your password or recovery key unlocks it.'],['refresh','Works offline','Changes queue up and upload when you’re back online.'],['key','Recovery key','A backup key in case you forget your password.']].map(r => `<div class="rs" style="align-items:flex-start"><span class="ib sm">${I(r[0], 's')}</span><div><div class="smb">${r[1]}</div><div class="cap mute">${r[2]}</div></div></div>`).join('')}</div>
   <div class="col" style="gap:12px;margin-top:auto">${btn('Create a sync account')}${btn('Sign in', 'o')}</div>`));
 
@@ -1258,7 +1263,7 @@ const homeWide = md => `
   ${wtop('Ama')}
   <div class="row" style="align-items:flex-end;flex-wrap:wrap;gap:24px">
     <div><div class="cap mute">Total net worth</div><div class="d-lg num" style="margin:4px 0 8px">$18,444.82</div><div class="rs" style="gap:8px"><span class="rs pos smb" style="gap:4px">${I('up', 'xs')}+$482.10 (2.7%)</span><span class="cap mute">this month</span></div></div>
-    <div class="qa" style="width:${md ? '100%' : '340px'}">${[['plus','Add'],['swap','Transfer'],['pie','Budgets'],['bar','Trends']].map(q => `<div><span class="ib">${I(q[0])}</span>${q[1]}</div>`).join('')}</div></div>
+    <div class="qa" style="width:${md ? '100%' : '340px'}">${[['swap','Transfer'],['pie','Budgets'],['bar','Trends'],['globe','Rates']].map(q => `<div><span class="ib">${I(q[0])}</span>${q[1]}</div>`).join('')}</div></div>
   <div class="chips" style="margin:24px 0 40px;flex-wrap:wrap">${CUR.map(c => chip(`<span class="stone">${c[0]}</span> ${c[1]}`)).join('')}</div>
   <div class="row" style="margin-bottom:16px"><h2 class="h-sm">Accounts</h2><span class="link sm rs" style="gap:2px">See all${I('cr', 'xs')}</span></div>
   <div class="${md ? 'g2' : 'g4'}" style="margin-bottom:32px">${[ACC[3], ACC[0], ACC[5], ACC[1]].map(accCard).join('')}</div>
@@ -1294,7 +1299,7 @@ wsx('Tab pages', 'W03', 'Accounts', 'mobile/src/app/(tabs)/accounts.tsx',
   <div class="card p32" style="margin-bottom:24px"><div class="row"><div><div class="cap mute">Total across 6 accounts</div><div class="d-md num">$18,444.82</div></div>${chip('USD', true, I('cd', 'xs'))}</div></div>
   <div class="g2" style="align-items:start">
     <div class="col" style="gap:24px"><div class="card" style="padding:4px 24px 8px">${lbl('Bank accounts', 'margin-top:16px')}${hov(accRow(ACC[0]))}${ACC.slice(1, 3).map(accRow).join('')}</div><div class="card" style="padding:4px 24px 8px">${lbl('Investments', 'margin-top:16px')}${accRow(ACC[5])}</div></div>
-    <div class="col" style="gap:24px"><div class="card" style="padding:4px 24px 8px">${lbl('Mobile money', 'margin-top:16px')}${ACC.slice(3, 5).map(accRow).join('')}</div><div class="card" style="padding:4px 24px 8px">${lbl('Archived', 'margin-top:16px')}<div class="tx" style="opacity:.6">${av(C.brown, 'BB', 'sm')}<div class="grow"><div class="tx-n">Barclays (old)</div><div class="tx-s">Bank · GBP · Archived</div></div><div class="tx-a">£0.00</div></div></div></div>
+    <div class="col" style="gap:24px"><div class="card" style="padding:4px 24px 8px">${lbl('Mobile money', 'margin-top:16px')}${ACC.slice(3, 5).map(accRow).join('')}</div><div class="card" style="padding:4px 24px 8px">${lbl('Archived', 'margin-top:16px')}<div class="tx">${av(C.brown, 'BB', 'sm')}<div class="grow"><div class="tx-n mute">Barclays (old)</div><div class="tx-s">Bank · GBP</div></div><div class="tx-a"><span class="badge">Archived</span></div></div></div></div>
   </div>`));
 
 const activityWide = () => `
@@ -1368,8 +1373,8 @@ wsx('Dialogs & popovers', 'W09', 'New transaction — expense', 'mobile/src/app/
   <div class="amount"><div class="d-md num">GHS 42.50</div><span class="badge" style="margin-top:6px">≈ $2.91 USD at today’s rate</span></div>
   ${accPick('From account', ACC[3])}
   <label class="fl-l">Category</label>${catWrap('food')}
-  <div class="g2" style="gap:16px">${field('Note', 'Osu Night Market')}${field('Date', 'Today, Sep 14', {lead: I('cal', 's'), trail: I('cd', 's')})}</div>
-  <div class="card inset"><div class="cap mute" style="margin-bottom:10px">Live sync preview</div><div class="row sm" style="margin-bottom:8px"><span>Food &amp; Dining</span><span class="num">GHS 1,542.50 → 1,585.00 / 2,000</span></div>${prog(79, C.warn)}<div class="row sm" style="margin-top:12px"><span>MTN MoMo</span><span class="num">GHS 4,250.00 → 4,207.50</span></div></div>`, foot('Save transaction'))}));
+  <div class="g2" style="gap:16px">${field('Note (optional)', 'Osu Night Market')}${field('Date', 'Today, Sep 14', {lead: I('cal', 's'), trail: I('cd', 's')})}</div>
+  <div class="card inset"><div class="cap mute" style="margin-bottom:10px">After this transaction</div><div class="row sm" style="margin-bottom:8px"><span>Food &amp; Dining</span><span class="num">GHS 1,542.50 → 1,585.00 / 2,000</span></div>${prog(79, C.warn)}<div class="row sm" style="margin-top:12px"><span>MTN MoMo</span><span class="num">GHS 4,250.00 → 4,207.50</span></div></div>`, foot('Save transaction'))}));
 
 wsx('Dialogs & popovers', 'W09a', 'Edit transaction — transfer', 'mobile/src/app/transaction.tsx',
   'M17 / M18 in the dialog: from and to stay stacked with the swap button between them, then the paired amounts, then rate and fee. Delete sits alone on the left of the footer, in place of Cancel.',
@@ -1378,12 +1383,12 @@ wsx('Dialogs & popovers', 'W09a', 'Edit transaction — transfer', 'mobile/src/a
   ${accPick('From account', ACC[0])}<div style="display:flex;justify-content:center;margin:-10px 0 6px"><span class="ib sm">${I('swap', 's')}</span></div>${accPick('To account', ACC[3])}
   <div class="g2" style="gap:16px">${field('Amount sent', '$300.00')}${field('Amount received', 'GHS 4,380.00')}</div>
   <div class="g2" style="gap:16px">${field('Exchange rate', '1 USD = 14.60 GHS', {help: 'Market rate on Sep 12: 14.59'})}${field('Fee (optional)', '$2.00', {help: 'From the sending account.'})}</div>
-  ${field('Note', 'Monthly top-up')}`, `<span style="margin-right:auto">${btn('Delete transaction', 'danger', 'trash', 'auto')}</span>${btn('Save changes', 'p', '', 'auto')}`)}));
+  ${field('Note (optional)', 'Monthly top-up')}`, `<span style="margin-right:auto">${btn('Delete transaction', 'danger', 'trash', 'auto')}</span>${btn('Save changes', 'p', '', 'auto')}`)}));
 
 const accountForm = `
-  ${field('Account name', 'e.g. MTN MoMo', {ph: true, focus: true})}
+  ${field('Account name', '', {focus: true, help: 'For example, MTN MoMo or Chase Checking.'})}
   <label class="fl-l">Account type</label><div class="chips" style="flex-wrap:wrap;margin-bottom:20px">${['Bank','Mobile money','Investment','Cash','Credit','Other'].map((t, i) => chip(t, i === 1)).join('')}</div>
-  ${field('Institution / provider', 'e.g. MTN Ghana', {ph: true})}
+  ${field('Institution or provider (optional)', '', {})}
   <div class="g2" style="gap:16px">${select('Currency', 'GHS')}${field('Opening balance', '0.00', {ph: true})}</div>
   ${colourRow(0)}
   ${iconRow(['wallet','home','brief','coin','globe','lock','key','heart','bag','car'], -1, {lead: 'MM', mb: 8})}`;
@@ -1403,8 +1408,8 @@ const settingsWide = () => `
   <div class="card rs" style="margin-bottom:4px">${av(C.primary, 'A')}<div class="grow"><div class="bb">Ama Mensah</div><div class="cap stone">Stored in this browser</div></div>${I('cr', 's')}</div>
   ${lbl('Preferences')}<div class="group">${setRow('user', 'Name', 'Ama')}${hov(setRow('globe', 'Base currency', 'USD'))}${setRow('tag', 'Categories', '14')}${setRow('swap', 'Exchange rates', 'Auto')}${setRow('mode', 'Appearance', 'System').replace('class="li"', 'class="li kf"')}</div>
   ${lbl('Sync')}<div class="group">${setRow('cloud', 'Sync', '<span class="rs" style="gap:6px"><span class="dot" style="background:var(--pos)"></span>2 min ago</span>')}</div>
-  <p class="cap stone" style="margin-top:8px">End-to-end encrypted. The server only ever sees ciphertext.</p>
-  ${lbl('Your data')}<div class="group">${setRow('upl', 'Export data')}${setRow('down', 'Import CSV')}</div>
+  <p class="cap stone" style="margin-top:8px">End-to-end encrypted. The server can’t read your data.</p>
+  ${lbl('Your data')}<div class="group">${setRow('upl', 'Export data')}${setRow('down', 'Import data')}</div>
   <div class="group" style="margin-top:24px"><div class="li"><span class="ib sm" style="color:var(--neg-t)">${I('trash', 's')}</span><span class="neg">Delete local data</span></div></div>
   <p class="cap stone" style="text-align:center;margin-top:24px">Pernce · 2026.10.0</p>`;
 wsx('Settings & sync pages', 'W12', 'Settings', 'mobile/src/app/settings.tsx',
@@ -1420,7 +1425,7 @@ wsx('Settings & sync pages', 'W13', 'Sync — sign in', 'mobile/src/components/S
   ${wtop('Sync', '', `<span class="link" style="font-weight:500">Settings</span>${I('cr', 'xs')}Sync`)}
   <div class="ib" style="width:72px;height:72px">${I('cloud', 'xl')}</div>
   <h2 class="h-lg" style="margin:24px 0 12px">Sync between your phones</h2>
-  <p class="b mute" style="margin-bottom:28px">Your data is encrypted on this device before it leaves. The server stores ciphertext it can’t read.</p>
+  <p class="b mute" style="margin-bottom:28px">Your data is encrypted on this device before it leaves. The server stores data it can’t read.</p>
   <div class="rs" style="gap:12px">${btn('Create a sync account', 'p', '', 'auto')}${btn('Sign in', 'o', '', 'auto')}</div>`, {narrow: true, overlay: dlg('Sync account', `
   <h1 class="h-lg" style="margin-bottom:8px">Sign in to sync</h1><p class="sm mute" style="margin-bottom:24px">Use the account you created on your other phone.</p>
   ${field('Email', 'ama@example.com', {lead: I('mail', 's')})}
@@ -1450,21 +1455,19 @@ const shot = (html, fullW, scale, h, cls = '') => `<div class="shot" style="widt
 const devPh = (html, scale, style, mode = 't-dark') => `<div class="device" style="${style}">${shot(html, 390, scale, Math.round(844 * scale), mode)}</div>`;
 /* heroStage(): M05 dark in front, M09 light peeking behind it, both whole (nothing cropped mid-word) */
 const heroStage = () => `<div class="stage" style="height:680px">${devPh(M.find(m => m.id === 'M09').render(), .6, 'left:56px;top:120px', 't-light')}${devPh(phone(homeBody(), {tab: 'Home'}), .7, 'right:64px;top:36px')}</div>`;
-const storeBadge = os => `<span class="store">${I('phone')}<span><span>Coming soon</span><b>${os}</b></span></span>`;
-const stores = (gap = 12) => `<div class="rs" style="gap:${gap}px;flex-wrap:wrap">${storeBadge('iPhone')}${storeBadge('Android')}</div>`;
 
 const LP = {
   sub: 'Bank accounts, mobile money, cards and cash, each in its own currency. Pernce adds them up into one net worth, and keeps your data on your device.',
   more: [
-    ['down', 'Import & export', 'A full JSON backup you can restore, and every transaction as CSV.'],
-    ['lang', 'English & French', 'The whole app in either language.'],
-    ['mode', 'Light and dark', 'Follows your system, or pick one in Settings.']
+    ['down', 'Bring your data, take it with you', 'Import a CSV from your bank, and export everything whenever you like.'],
+    ['globe', '150+ currencies', 'Every currency with today\'s rates, and past rates for past dates.'],
+    ['lang', 'In English or French', 'The whole app, in either language.']
   ],
   priv: [
     ['offline', 'Works offline', 'No connection needed. Install it from your browser and it opens like an app.'],
-    ['user', 'No account', 'Open it and start. There\'s nothing to sign up for and no server holding your money.'],
+    ['user', 'No account needed', 'Open it and start. There\'s nothing to sign up for, and no server holding your money.'],
     ['face', 'App lock', 'Face ID, fingerprint or your passcode before Pernce opens on your phone.'],
-    ['shield', 'Encrypted sync, later', 'Syncing between devices is coming as an option, end-to-end encrypted: the server only sees ciphertext.']
+    ['shield', 'Sync is coming, free', 'Link your phone and laptop by scanning a code. Changes will travel end-to-end encrypted, and the server will delete them after 30 days. Backups will go to your own iCloud or Google Drive.']
   ],
   repo: [['core', 'Money logic, no dependencies'], ['mobile', 'The iOS, Android and web app'], ['web', 'Exchange rates and the sync server']]
 };
@@ -1518,29 +1521,29 @@ const lpPrivacy = ph => `<div class="lp${ph ? ' ph' : ''}">${lpNav(ph).replace(/
 const lpFoot = ph => `<div class="lp-in lp-foot">${lpLogo(24).replace('class="logo"', 'class="logo" style="font-size:16px"')}<span class="cap stone">© 2026 Pernce</span>${ph ? '' : '<span style="margin-left:auto"></span>'}<div class="rs" style="gap:24px;flex-wrap:wrap">${['Open the app', 'Privacy notice', 'GitHub', 'Changelog'].map(t => `<span class="sm mute">${t}</span>`).join('')}</div></div>`;
 
 ss('Landing page', 'S01', 'Landing — desktop', 'web/public-store/ (pernce.com/) · app at pernce.com/app',
-  'pernce.com/ on a 1440 window; content runs 1200 wide, centred (a marketing page, unlike the app\'s left-aligned pages). One primary action everywhere: Open the app (→ /app, offline, no sign-up). GitHub is the secondary. Store badges are outlined, generic phone icon, "Coming soon", no Apple or Google marks until there are listings. The hero shot is two whole phones on an inset stage: M05 (dark) in front, M09 Budgets (light) peeking out behind it; both keep their theme in either page mode, so the page always shows both. Sections: hero → features (S01a) → privacy on an inset band → open source → closing call to action → footer. No pricing, no testimonials, no analytics. The footer links to the privacy notice (S03).',
+  'pernce.com/ on a 1440 window; content runs 1200 wide, centred (a marketing page, unlike the app\'s left-aligned pages). One primary action, to /app: "Start free in your browser" in the hero and the closing section, "Open the app" in the nav. GitHub is the secondary. Right under the buttons, the reassurance ("No sign-up. Your data stays on your device."), then one caption for the phone apps ("iPhone and Android apps are on the way."): no store badges until there are listings, so nothing looks like a button that isn\'t one. The hero shot is two whole phones on an inset stage: M05 (dark) in front, M09 Budgets (light) peeking out behind it; both keep their theme in either page mode, so the page always shows both. Sections: hero → features (S01a) → privacy on an inset band, with "Why is it free?" → open source → closing call to action → footer. No pricing, no analytics, and no testimonials until real users give real quotes. The footer links to the privacy notice (S03).',
   () => `<div class="lp">${lpNav()}
   <div class="lp-in lp-hero">
     <div>
-      <span class="lp-kick"><span class="dot" style="background:var(--brand)"></span>Free · Works offline · Open source</span>
+      <span class="lp-kick"><span class="dot" style="background:var(--brand)"></span>Free · Works offline · Open source · No tracking</span>
       <h1 class="d-xl" style="margin:20px 0 24px">Every currency.<br>One ledger.</h1>
       <p class="b-lg mute" style="max-width:500px;margin-bottom:40px">${LP.sub}</p>
-      <div class="rs" style="gap:12px;margin-bottom:24px">${btn('Open the app', 'p', '', 'auto')}${btn('View on GitHub', 'o', 'code', 'auto')}</div>
-      ${stores()}
-      <p class="cap stone" style="margin-top:20px">Runs in your browser today. No sign-up.</p>
+      <div class="rs" style="gap:12px;margin-bottom:16px">${btn('Start free in your browser', 'p', '', 'auto')}${btn('View on GitHub', 'o', 'code', 'auto')}</div>
+      <p class="sm mute">No sign-up. Your data stays on your device.</p>
+      <p class="cap stone" style="margin-top:24px">${I('phone', 'xs').replace('class="i xs"', 'class="i xs" style="display:inline;vertical-align:-2px;margin-right:6px"')}iPhone and Android apps are on the way.</p>
     </div>
     ${heroStage()}
   </div>
   ${featSec('Accounts', 0)}
   <div class="lp-in lp-sec"><div class="band2">
-    <div><span class="ib" style="width:56px;height:56px;background:var(--card);margin-bottom:24px">${I('lock')}</span><h2 class="d-lg" style="margin-bottom:16px">Your money stays on your device.</h2><p class="b-lg mute">Pernce stores everything locally, in this browser or on your phone. Nobody else holds a copy, including us.</p></div>
+    <div><span class="ib" style="width:56px;height:56px;background:var(--card);margin-bottom:24px">${I('lock')}</span><h2 class="d-lg" style="margin-bottom:16px">Your money stays on your device.</h2><p class="b-lg mute">Pernce stores everything locally, in this browser or on your phone. Nobody else holds a copy, including us.</p><div style="margin-top:32px"><h3 class="h-sm" style="margin-bottom:8px">Why is it free?</h3><p class="b mute">Pernce runs on your device, so there are no servers full of your data to pay for, and nothing to sell. The code is open, so nobody can quietly change that.</p></div></div>
     <div class="g2" style="gap:40px 32px">${LP.priv.map(p => pt(p)).join('')}</div>
   </div></div>
   <div class="lp-in lp-sec"><div class="g2" style="gap:64px;align-items:center">
     <div><h2 class="d-lg" style="margin-bottom:16px">Open source, top to bottom.</h2><p class="b-lg mute" style="margin-bottom:32px;max-width:520px">The apps, the server and the money logic are all on GitHub under Apache 2.0. Read how your numbers are worked out, run it yourself, or open an issue.</p><div class="rs" style="gap:12px">${btn('View on GitHub', 'o', 'code', 'auto')}${btn('Read the changelog', 'txt', '', 'auto')}</div></div>
     ${repoCard()}
   </div></div>
-  <div class="lp-in lp-sec" style="text-align:center"><div class="col" style="align-items:center;gap:24px"><h2 class="d-lg">Every currency. One ledger.</h2><p class="b-lg mute">Free. Runs in your browser, no sign-up.</p>${btn('Open the app', 'p', '', 'auto')}${stores()}</div></div>
+  <div class="lp-in lp-sec" style="text-align:center"><div class="col" style="align-items:center;gap:24px"><h2 class="d-lg">Every currency. One ledger.</h2><p class="b-lg mute">Free. Runs in your browser, no sign-up.</p>${btn('Start free in your browser', 'p', '', 'auto')}</div></div>
   ${lpFoot()}</div>`);
 
 ss('Landing page', 'S01a', 'Landing — features, Budgets tab', 'web/public-store/ (pernce.com/) · app at pernce.com/app',
@@ -1548,23 +1551,24 @@ ss('Landing page', 'S01a', 'Landing — features, Budgets tab', 'web/public-stor
   () => `<div class="lp" style="padding-bottom:120px">${featSec('Budgets', 1)}</div>`);
 
 ss('Landing page', 'S02', 'Landing — phone', 'web/public-store/ (pernce.com/) · app at pernce.com/app',
-  'S01 under 768: one column, 20 gutter, the nav down to the logo and a small Open app pill. The stage keeps only the front phone (M05, dark), cropped by the bottom edge of the stage. Features: the tabs become a row of chips (the fourth may run off the edge; it swipes), the accordion sits above its visual, and the visuals drop rows to fit 350; the privacy band and repo card follow. Store badges sit side by side and wrap if they must.',
+  'S01 under 768: one column, 20 gutter, the nav down to the logo and a small Open app pill. The stage keeps only the front phone (M05, dark), cropped by the bottom edge of the stage. Features: the tabs become a row of chips (the fourth may run off the edge; it swipes), the accordion sits above its visual, and the visuals drop rows to fit 350; the privacy band and repo card follow. The reassurance and the phone-apps caption sit under the stacked buttons, left-aligned like the rest of the hero.',
   () => `<div class="lp ph">${lpNav(true)}
   <div class="lp-in lp-hero">
-    <span class="lp-kick"><span class="dot" style="background:var(--brand)"></span>Free · Offline · Open source</span>
+    <span class="lp-kick"><span class="dot" style="background:var(--brand)"></span>Free · Offline · Open source · No tracking</span>
     <h1 class="d-lg" style="margin:16px 0 16px;line-height:1.05">Every currency.<br>One ledger.</h1>
     <p class="b mute" style="margin-bottom:28px">${LP.sub}</p>
-    <div class="col" style="gap:12px;margin-bottom:20px">${btn('Open the app')}${btn('View on GitHub', 'o', 'code')}</div>
-    ${stores(8).replace(/class="store"/g, 'class="store" style="flex:1;padding:0 12px"')}
+    <div class="col" style="gap:12px;margin-bottom:12px">${btn('Start free in your browser')}${btn('View on GitHub', 'o', 'code')}</div>
+    <p class="sm mute">No sign-up. Your data stays on your device.</p>
+    <p class="cap stone" style="margin-top:16px">iPhone and Android apps are on the way.</p>
     <div class="stage" style="height:460px">${devPh(phone(homeBody(), {tab: 'Home'}), .7, 'left:50%;top:40px;transform:translateX(-50%)')}</div>
   </div>
   ${featSec('Accounts', 0, true)}
   <div class="lp-in lp-sec"><div class="band2">
-    <span class="ib" style="width:52px;height:52px;background:var(--card);margin-bottom:20px">${I('lock')}</span><h2 class="h-lg" style="margin-bottom:12px">Your money stays on your device.</h2><p class="b mute" style="margin-bottom:32px">Pernce stores everything locally, in this browser or on your phone. Nobody else holds a copy, including us.</p>
+    <span class="ib" style="width:52px;height:52px;background:var(--card);margin-bottom:20px">${I('lock')}</span><h2 class="h-lg" style="margin-bottom:12px">Your money stays on your device.</h2><p class="b mute">Pernce stores everything locally, in this browser or on your phone. Nobody else holds a copy, including us.</p><div style="margin:24px 0 32px"><h3 class="h-sm" style="margin-bottom:8px">Why is it free?</h3><p class="sm mute">Pernce runs on your device, so there are no servers full of your data to pay for, and nothing to sell. The code is open, so nobody can quietly change that.</p></div>
     <div class="col" style="gap:24px">${LP.priv.map(p => pt(p, true)).join('')}</div>
   </div></div>
   <div class="lp-in lp-sec"><h2 class="h-lg" style="margin-bottom:12px">Open source, top to bottom.</h2><p class="b mute" style="margin-bottom:24px">The apps, the server and the money logic are all on GitHub under Apache 2.0.</p>${repoCard().replace('card repo p32', 'card repo')}<div style="margin-top:16px">${btn('View on GitHub', 'o', 'code')}</div></div>
-  <div class="lp-in lp-sec" style="text-align:center"><div class="col" style="align-items:center;gap:20px"><h2 class="h-lg">Every currency.<br>One ledger.</h2><p class="b mute">Free. Runs in your browser, no sign-up.</p>${btn('Open the app')}</div></div>
+  <div class="lp-in lp-sec" style="text-align:center"><div class="col" style="align-items:center;gap:20px"><h2 class="h-lg">Every currency.<br>One ledger.</h2><p class="b mute">Free. Runs in your browser, no sign-up.</p>${btn('Start free in your browser')}</div></div>
   ${lpFoot(true)}</div>`);
 
 ss('Landing page', 'S03', 'Privacy notice — desktop', 'web/public-store/privacy.html (pernce.com/privacy)',
@@ -1609,7 +1613,7 @@ const fdType = () => `<div class="fd"><h1 class="d-lg" style="margin-bottom:8px"
   <div class="rs" style="gap:16px;align-items:flex-end">${[4,6,8,14,16,24,32,48,80].map(s => `<div class="col" style="gap:8px;align-items:center"><div style="width:${s}px;height:${s}px;background:var(--primary);border-radius:2px"></div><span class="cap mute">${s}</span></div>`).join('')}</div></div>`;
 const fdComp = () => `<div class="fd"><h1 class="d-lg" style="margin-bottom:8px">Components</h1><p class="b-lg mute" style="margin-bottom:40px;max-width:760px">Pills for every button, 20px cards, 12px inputs, no drop shadows — depth comes from surface steps only. Touch targets 44px minimum on mobile.</p>
   <div class="g3" style="gap:40px">
-  <div class="col" style="gap:12px"><div class="lbl" style="margin-top:0">Buttons</div>${btn('Primary')}${btn('Outline', 'o')}${btn('Soft', 's')}${btn('Destructive', 'danger', 'trash')}${btn('With icon', 'p', 'plus')}<div class="rs">${btn('Small', 'p', '', 'sm auto')}${btn('Small soft', 's', '', 'sm auto')}</div></div>
+  <div class="col" style="gap:12px"><div class="lbl" style="margin-top:0">Buttons</div>${btn('Primary')}${btn('Outline', 'o')}${btn('Soft', 's')}${btn('Destructive', 'danger', 'trash')}${btn('Confirm destructive', 'danger-p', 'trash')}${btn('With icon', 'p', 'plus')}<div class="rs">${btn('Small', 'p', '', 'sm auto')}${btn('Small soft', 's', '', 'sm auto')}</div></div>
   <div class="col" style="gap:12px"><div class="lbl" style="margin-top:0">Selection</div><div class="chips" style="flex-wrap:wrap">${chip('Selected', true)}${chip('Chip')}${chip('With menu', false, I('cd', 'xs'))}</div>${seg(['Expense','Income','Transfer'], 0)}<div class="rs"><span class="tg on"></span><span class="tg"></span><span class="badge">Badge</span><span class="badge brand">New</span></div><div class="rs">${['food','transport','shopping'].map(k => `<div class="catc ${k === 'food' ? 'on' : ''}">${av(CAT[k].c, I(CAT[k].i))}<span>${CAT[k].n.split(' ')[0]}</span></div>`).join('')}</div><div class="swatches">${[C.yellow, C.lblue, C.pink, C.teal].map((c, i) => `<span class="sw ${i === 0 ? 'on' : ''}" style="background:${c}"></span>`).join('')}</div></div>
   <div class="col"><div class="lbl" style="margin-top:0">Inputs</div>${field('Default', 'Placeholder', {ph: true})}${field('Focused', 'Osu Night Market', {focus: true})}${field('Error', '0.00', {err: true, help: 'Enter a positive number.'})}${select('Select', 'USD')}</div>
   <div class="col" style="gap:12px"><div class="lbl" style="margin-top:0">Rows</div><div class="card" style="padding:4px 20px">${txRow(TX[0])}${txRow(TX[1])}${accRow(ACC[3])}</div><div class="group">${setRow('globe', 'Settings row', 'USD')}${setRow('face', 'Toggle row', '', '<span class="tg on"></span>')}</div></div>
