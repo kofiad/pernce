@@ -29,7 +29,7 @@ import { COLLECTIONS, toPayload } from "../collections";
 import { applyIncoming, type IncomingRecord } from "../merge";
 import { collectOutbox, collectOversized, finishPush, type OutboxRow } from "../outbox";
 import { SyncV2Error } from "./api";
-import { nowOf, type DeviceSecrets, type V2Context } from "./context";
+import { nowOf, type DeviceKeys, type V2Context } from "./context";
 import { keyFor, openBatch, openHandoffDescriptor, openSnapshot, randomBytes, sealBatch, sealHandoffDescriptor, sealSnapshot } from "../keys";
 import {
   dropQueued,
@@ -138,7 +138,7 @@ export function fillOutbox(db: DB, deviceId: string): number {
  * Returns how many went out. A `key_changed` means a rotation happened:
  * the caller adopts the keys and calls again (the plaintext is the same,
  * so the chain is unbroken). */
-export async function drainOutbox(ctx: V2Context, secrets: DeviceSecrets, bundle: Bundle): Promise<number> {
+export async function drainOutbox(ctx: V2Context, secrets: DeviceKeys, bundle: Bundle): Promise<number> {
   let sent = 0;
   for (;;) {
     const [next] = queuedBatches(ctx.db);
@@ -171,9 +171,9 @@ export type PullOutcome = {
 
 /** Pulls and applies until caught up, or until a gap. Adopts new keys (and
  * learns new devices) on the way when a batch needs them. */
-export async function pullAll(ctx: V2Context, secrets: DeviceSecrets): Promise<PullOutcome & { bundle: Bundle }> {
+export async function pullAll(ctx: V2Context, secrets: DeviceKeys): Promise<PullOutcome & { bundle: Bundle }> {
   const { db, api } = ctx;
-  let bundle = loadBundle(ctx, secrets);
+  let bundle = await loadBundle(ctx, secrets);
   const out: PullOutcome = { applied: 0, rejected: 0, page: null, gap: false, expired: false };
   for (;;) {
     let page: PullBatchesResponse;
@@ -188,13 +188,13 @@ export async function pullAll(ctx: V2Context, secrets: DeviceSecrets): Promise<P
       throw e;
     }
     out.page = page;
-    if (page.keyVersion > requireTrust(ctx).keyVersion) bundle = adoptKeys(ctx, secrets, await api.keys(requireTrust(ctx).keyVersion));
+    if (page.keyVersion > requireTrust(ctx).keyVersion) bundle = await adoptKeys(ctx, secrets, await api.keys(requireTrust(ctx).keyVersion));
     for (const b of page.batches) {
       let trust = requireTrust(ctx);
       const firstCatchUp = inFirstCatchUp(db);
       const known = () => !!trust.seenDevices[b.deviceId] || !!getChains(db)[b.deviceId];
       if (b.keyVersion > trust.keyVersion || !known()) {
-        bundle = adoptKeys(ctx, secrets, await api.keys(trust.keyVersion));
+        bundle = await adoptKeys(ctx, secrets, await api.keys(trust.keyVersion));
         trust = requireTrust(ctx);
         // A sender this device never saw: fine under an older key (a device
         // removed before this one joined; the cutoff bounds it) or during the
@@ -332,7 +332,7 @@ export function snapshotRecords(db: DB): RelayRecord[] {
  * current data key can open the descriptor, bound to the target. Call
  * only right after a pull that caught up. Returns false if another device
  * is already answering. */
-export async function answerHandoff(ctx: V2Context, secrets: DeviceSecrets, bundle: Bundle, targetDeviceId: string): Promise<boolean> {
+export async function answerHandoff(ctx: V2Context, secrets: DeviceKeys, bundle: Bundle, targetDeviceId: string): Promise<boolean> {
   const snapshot = encodeSnapshot({
     seq: getCursor(ctx.db),
     chains: Object.entries(getChains(ctx.db)).map(([deviceId, c]) => ({ deviceId, deviceSeq: c.deviceSeq, hash: fromBase64(c.hash) })),
@@ -368,7 +368,7 @@ export async function answerHandoff(ctx: V2Context, secrets: DeviceSecrets, bund
  * size, merges every record by last-writer-wins (so this device's own
  * unsynced edits survive), takes the snapshot's chain map and seq, and
  * deletes it. True if one was imported. */
-export async function importHandoff(ctx: V2Context, secrets: DeviceSecrets, bundle: Bundle): Promise<boolean> {
+export async function importHandoff(ctx: V2Context, secrets: DeviceKeys, bundle: Bundle): Promise<boolean> {
   if (!handoffWanted(ctx.db)) return false;
   const { handoffs } = await ctx.api.listHandoffs();
   for (const h of handoffs) {

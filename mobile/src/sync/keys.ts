@@ -164,7 +164,12 @@ export type OpenedBundle = { bundle: Bundle; bundleBytes: Uint8Array; bundleSig:
  * recovery wrap established it). Null on any failure: `sealTo` is
  * anonymous, so opening proves nothing by itself. */
 export function openEnvelopeData(box: BoxKey, deviceId: string, keyVersion: number, data: Uint8Array, accountPub: Uint8Array): OpenedBundle | null {
-  const plain = openFrom(box, data, envelopeDataAad(deviceId, keyVersion));
+  return checkEnvelopeData(openFrom(box, data, envelopeDataAad(deviceId, keyVersion)), keyVersion, accountPub);
+}
+
+/** The checks on an opened data part (the opening may happen in
+ * WebCrypto): bundleSig under the trusted account key, and the version. */
+export function checkEnvelopeData(plain: Uint8Array | null, keyVersion: number, accountPub: Uint8Array): OpenedBundle | null {
   if (!plain) return null;
   try {
     const { bundleBytes, bundleSig } = parseEnvelopeData(plain);
@@ -257,6 +262,8 @@ export function openHandoffDescriptor(dataKey: Uint8Array, keyVersion: number, h
 // ---- the bundle at rest ----
 
 export const sealBundleAtRest = (bundleKey: Uint8Array, bundleBytes: Uint8Array) => sealWithKey(bundleKey, bundleBytes, BUNDLE_AT_REST_AAD);
+
+export const openBundleAtRestBytes = (bundleKey: Uint8Array, sealed: Uint8Array) => openWithKey(bundleKey, sealed, BUNDLE_AT_REST_AAD);
 
 export function openBundleAtRest(bundleKey: Uint8Array, sealed: Uint8Array): Bundle | null {
   const plain = openWithKey(bundleKey, sealed, BUNDLE_AT_REST_AAD);

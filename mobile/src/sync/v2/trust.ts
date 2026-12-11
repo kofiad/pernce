@@ -5,7 +5,9 @@ import {
   deviceListFreshness,
   deviceListSigMessage,
   fromBase64,
+  envelopeDataAad,
   headReportMessage,
+  parseBundle,
   parseDeviceList,
   toBase64,
   verifyTransitions,
@@ -15,8 +17,8 @@ import {
   type KeysResponse,
   type SignedListWire,
 } from "@pernce/core";
-import { nowOf, type DeviceSecrets, type V2Context } from "./context";
-import { boxKeyFromSecret, openBundleAtRest, openEnvelopeData, sealBundleAtRest, verifyEd25519 } from "../keys";
+import { nowOf, type DeviceKeys, type V2Context } from "./context";
+import { checkEnvelopeData, verifyEd25519 } from "../keys";
 import {
   getSealedBundle,
   getTrust,
@@ -67,15 +69,21 @@ export function requireTrust(ctx: V2Context): Trust {
   return t;
 }
 
-export function loadBundle(ctx: V2Context, secrets: DeviceSecrets): Bundle {
+export async function loadBundle(ctx: V2Context, device: DeviceKeys): Promise<Bundle> {
   const sealed = getSealedBundle(ctx.db);
-  const bundle = sealed && openBundleAtRest(secrets.bundleKey, sealed);
+  const plain = sealed && (await device.openAtRest(sealed));
+  let bundle: Bundle | null = null;
+  try {
+    bundle = plain ? parseBundle(plain) : null;
+  } catch {
+    bundle = null;
+  }
   if (!bundle) throw new Error("This device's keys are damaged. Link it again.");
   return bundle;
 }
 
-export function storeBundle(ctx: V2Context, secrets: DeviceSecrets, bundleBytes: Uint8Array) {
-  setSealedBundle(ctx.db, sealBundleAtRest(secrets.bundleKey, bundleBytes));
+export async function storeBundle(ctx: V2Context, device: DeviceKeys, bundleBytes: Uint8Array) {
+  setSealedBundle(ctx.db, await device.sealAtRest(bundleBytes));
 }
 
 /** Checks a signed list under `accountPub`: signature, freshness, and no
@@ -116,9 +124,9 @@ export function withList(trust: Trust, wire: SignedListWire, list: DeviceList): 
  * background task can do it), checks the bundle against the chain, and
  * adopts it. The seed part is stored as it came. Then checks the list and
  * head reports. */
-export function adoptKeys(ctx: V2Context, secrets: DeviceSecrets, keys: KeysResponse): Bundle {
+export async function adoptKeys(ctx: V2Context, device: DeviceKeys, keys: KeysResponse): Promise<Bundle> {
   const trust = requireTrust(ctx);
-  const old = loadBundle(ctx, secrets);
+  const old = await loadBundle(ctx, device);
   let bundle = old;
   let next = trust;
   if (keys.keyVersion < trust.keyVersion) return untrusted(ctx, { kind: "keys", detail: "an older key version (rollback)" });
@@ -140,7 +148,7 @@ export function adoptKeys(ctx: V2Context, secrets: DeviceSecrets, keys: KeysResp
       return untrusted(ctx, { kind: "keys", detail: "the transitions don't reach the server's key" });
     }
     if (!keys.envelope) return untrusted(ctx, { kind: "keys", detail: "no envelope for this device" });
-    const opened = openEnvelopeData(boxKeyFromSecret(secrets.boxSecret), secrets.deviceId, keys.keyVersion, fromBase64(keys.envelope.data), state.accountPub);
+    const opened = checkEnvelopeData(await device.open(fromBase64(keys.envelope.data), envelopeDataAad(device.deviceId, keys.keyVersion)), keys.keyVersion, state.accountPub);
     if (!opened) return untrusted(ctx, { kind: "keys", detail: "this device's envelope doesn't check out" });
     try {
       checkAdoptedBundle(opened.bundle, old, steps);
@@ -151,14 +159,14 @@ export function adoptKeys(ctx: V2Context, secrets: DeviceSecrets, keys: KeysResp
     const heads = { ...trust.chainHeads };
     for (const s of steps) heads[s.transition.toVersion] = toBase64(s.chainHead);
     next = { ...trust, accountPub: keys.accountPublicKey, keyVersion: keys.keyVersion, chainHeads: heads };
-    storeBundle(ctx, secrets, opened.bundleBytes);
+    await storeBundle(ctx, device, opened.bundleBytes);
     setSealedSeed(ctx.db, { keyVersion: keys.keyVersion, sealed: keys.envelope.seed });
   } else if (keys.accountPublicKey !== trust.accountPub) {
     return untrusted(ctx, { kind: "keys", detail: "a different account key at the same version" });
   }
   const list = checkList(ctx, keys, fromBase64(next.accountPub), next, { allowSame: false });
   if (list.keyVersion !== next.keyVersion) return untrusted(ctx, { kind: "keys", detail: "the list is at another key version" });
-  if (!list.devices.some((d) => d.id === secrets.deviceId)) {
+  if (!list.devices.some((d) => d.id === device.deviceId)) {
     setTrust(ctx.db, withList(next, keys, list));
     setV2State(ctx.db, "removed");
     throw new DeviceOut("removed");

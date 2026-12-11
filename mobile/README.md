@@ -121,8 +121,10 @@ or its native modules (ESLint enforces it), because the store build
 can't load them. The wiring:
 
 - `src/lib/syncV2.ts`: where the device keys live (SecureStore on phones,
-  with the admin key behind the phone's unlock; `localStorage` on the web
-  for now), the API client and when to sync; `src/lib/backgroundSync.ts`:
+  with the admin key behind the phone's unlock; non-extractable WebCrypto
+  keys in IndexedDB on the web, `src/lib/webDeviceKeys.ts`, with raw keys
+  in `localStorage` only where the browser lacks WebCrypto Ed25519/X25519),
+  the API client and when to sync; `src/lib/backgroundSync.ts`:
   the background task (it never rotates keys); the one-time cleanup of sync
   v1's state and keychain items
 - `src/lib/syncApp.ts`: what screens use, loaded only via `syncApp()`
@@ -275,8 +277,9 @@ What differs on web:
   grow with the history (the outbox, the JSON and CSV exports) go through
   `allPages()` in `src/data/db.ts`, 200 rows per call; anything new that
   can return a whole table should too.
-- **Sync**: the device keys live in `localStorage` for now (the plan's
-  non-extractable WebCrypto keys are still to come). The database and keys
+- **Sync**: the device keys are non-extractable WebCrypto keys in
+  IndexedDB (raw keys in `localStorage` only in browsers without WebCrypto
+  Ed25519/X25519). The database and keys
   belong to the origin: on another origin the app starts empty and links
   again. A browser can't scan, so it always shows its own link code; no
   background task, so it syncs while the page is open.
