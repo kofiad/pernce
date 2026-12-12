@@ -177,6 +177,7 @@ button.chip:hover:not(.on){background:color-mix(in srgb,var(--chip) 100%,var(--t
 .lp-legal h1{margin-bottom:48px}
 .lp-legal section{margin-bottom:40px}
 .lp-legal h2{margin-bottom:8px}
+.lp-legal .links{display:flex;flex-wrap:wrap;column-gap:24px}
 .os{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:64px;align-items:center}
 .os p{margin-bottom:32px;max-width:520px}
 .os .cta{margin:0}
