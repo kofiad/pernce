@@ -427,6 +427,14 @@ is worth repeating after a deploy. 7 onwards waits until sync goes public
    Home Screen. The public app has its own origin, so its data is separate
    from the `pernce.vercel.app` web app's.
 
+Google Drive backups (#36, optional): the web apps back up to Drive only
+when built with `GOOGLE_WEB_CLIENT_ID`. The Google Cloud project, consent
+screen, web and Android clients, and the redirect URIs
+(`https://pernce.com/app/`, `https://pernce.vercel.app/`) are in
+[mobile/README.md](../mobile/README.md), "Backups". Then set the variable
+in Vercel's project environment (for `build:app`) and in the shell that
+runs `build:store-app` before step 4.
+
 Frozen; only if sync goes public:
 
 7. **Settle what's left before public sync.** The CPU blocker is gone

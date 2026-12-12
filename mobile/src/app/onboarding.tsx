@@ -1,14 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { CloudRestore, LookingForBackup, RelinkOffer, useFoundBackup } from "../components/CloudRestore";
 import { Icon } from "../components/Icon";
 import { ChoiceSheet, CurrencyPicker } from "../components/inputs";
 import { Actions, Between, BrandMark, Button, Field, FieldMessage, Group, IconButton, ListRow, Logo, NavHeader, Note, Row, Screen, T, Toggle } from "../components/ui";
+import type { FoundBackup } from "../data/cloudBackup";
 import type { BackupProfile } from "../data/encryptedBackup";
 import { setupProfile, setupRestoredProfile } from "../data/profile";
 import { db } from "../db/client";
 import { translateError } from "../i18n";
-import { cloudBackupsSupported } from "../lib/cloudBackups";
+import { cloudProvider, findBackupInDrive } from "../lib/cloudBackups";
+import { googleReturn } from "../lib/googleAuth";
+import { isSignInCancelled } from "../lib/googleAuthShared";
 import { useT } from "../lib/i18n";
 import { useLayout } from "../lib/layout";
 import { LOCK_AFTER, authenticate, canUseLock, lockAfterLabel, setLockAfter, setLockEnabled } from "../lib/lock";
@@ -33,8 +36,12 @@ export default function Onboarding() {
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState<"welcome" | "lock" | "sync" | "relink">("welcome");
   const { nav, wide } = useLayout();
-  // M40: on iPhone, a backup in iCloud is offered before setup.
-  const found = useFoundBackup(cloudBackupsSupported);
+  // M40: on iPhone, a backup in iCloud is offered before setup. Google
+  // Drive needs a sign-in first, so Android and the web have a button (M40a).
+  const iCloudFound = useFoundBackup(cloudProvider === "icloud");
+  const [driveFound, setDriveFound] = useState<FoundBackup | null>(null);
+  const [lookingInDrive, setLookingInDrive] = useState(false);
+  const found = driveFound ?? iCloudFound;
   const [skippedRestore, setSkippedRestore] = useState(false);
   const [restoredProfile, setRestoredProfile] = useState<BackupProfile | null>(null);
 
@@ -48,6 +55,33 @@ export default function Onboarding() {
       showAlert(t.onboarding.couldntSetUp, translateError(e, t));
     }
   }
+
+  /** M40a: sign in to Google, then offer the backup found in Drive (M40). */
+  async function restoreFromDrive() {
+    setLookingInDrive(true);
+    try {
+      const { backup, account } = await findBackupInDrive();
+      if (backup) {
+        setSkippedRestore(false);
+        setDriveFound(backup);
+      } else {
+        showAlert(t.backups.noBackupInDrive, t.backups.noBackupInDriveBody(account ?? t.backups.thisAccount));
+      }
+    } catch (e) {
+      if (!isSignInCancelled(e)) showAlert(t.common.somethingWentWrong, e instanceof Error ? e.message : String(e));
+    } finally {
+      setLookingInDrive(false);
+    }
+  }
+
+  // The web leaves for Google's sign-in and comes back here: carry on.
+  useEffect(() => {
+    void googleReturn().then((back) => {
+      if (back?.resume === "restore" && back.ok) void restoreFromDrive();
+    });
+    // Once, on the load that came back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function toggleLock(next: boolean) {
     if (!next) return setLock(false);
@@ -164,6 +198,9 @@ export default function Onboarding() {
         {/* No app lock on web (no Face ID or passcode in a browser). */}
         <Button label={t.onboarding.getStarted} onPress={() => (Platform.OS === "web" ? finishLock(false) : setStep("lock"))} />
         {syncEnabled ? <Button label="Link with another device" variant="text" onPress={() => setStep("sync")} /> : null}
+        {cloudProvider === "gdrive" ? (
+          <Button label={t.backups.restoreFromDrive} variant="text" icon="cloud" loading={lookingInDrive} onPress={() => void restoreFromDrive()} />
+        ) : null}
       </Actions>
     </>
   );

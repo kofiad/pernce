@@ -61,7 +61,7 @@ function Notification({ kind }: AppNotification) {
   const { c } = useTheme();
   const t = useT();
   const { exporting, asking, start, answer } = useBackupExport();
-  // Once automatic iCloud backups exist here, the reminder offers them
+  // Where automatic cloud backups exist, the reminder offers them
   // rather than a file (pernce_design.md, notification-panel).
   const backupsOn = useData(cloudBackupsOn);
   const offerCloud = reminder && cloudBackupsSupported && !backupsOn;
