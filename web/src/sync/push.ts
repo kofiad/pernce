@@ -24,6 +24,9 @@ export type PushEnv = {
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 /** Expo accepts at most 100 messages per request. */
 const MAX_PER_REQUEST = 100;
+/** The batch upload waits for the wake-up, so a slow push service gives
+ * up rather than holding every upload. */
+const TIMEOUT_MS = 3000;
 
 /** One silent message for a token: no title or body, `_contentAvailable`
  * so iOS wakes the app in the background, high priority on Android. */
@@ -54,6 +57,7 @@ export function expoPusher(env: PushEnv): Pusher {
             ...(env.EXPO_ACCESS_TOKEN ? { authorization: `Bearer ${env.EXPO_ACCESS_TOKEN}` } : {}),
           },
           body: JSON.stringify(chunk.map(wakeMessage)),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
         });
         if (!res.ok) {
           console.error(`Expo push returned ${res.status}`);

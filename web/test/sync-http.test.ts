@@ -191,6 +191,16 @@ describe("silent push on batch (#32)", async () => {
     const [b] = await t.db.select({ pushToken: syncDevices.pushToken }).from(syncDevices).where(eq(syncDevices.id, bId));
     assert.equal(b.pushToken, null, "the stale token should be cleared");
   });
+
+  test("a token registered again by another device row moves to it", async () => {
+    // B's install reused A's token (a reinstall that linked again).
+    await t.db.update(syncDevices).set({ pushToken: aToken }).where(eq(syncDevices.id, bId));
+    assert.equal((await t.json("POST", "/api/sync/push-token", { token: aToken }, bearer(access))).status, 200);
+    const [b] = await t.db.select({ pushToken: syncDevices.pushToken }).from(syncDevices).where(eq(syncDevices.id, bId));
+    assert.equal(b.pushToken, null);
+    const [a] = await t.db.select({ pushToken: syncDevices.pushToken }).from(syncDevices).where(eq(syncDevices.id, A.id));
+    assert.equal(a.pushToken, aToken);
+  });
 });
 
 describe("email codes: a guess budget per window, not per code", async () => {

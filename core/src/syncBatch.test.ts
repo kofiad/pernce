@@ -22,6 +22,7 @@ import {
   ZERO_HASH,
   type RelayRecord,
 } from "./syncBatch";
+import { stateEntryOf } from "./syncDigest";
 
 const A = "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a";
 const B = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
@@ -93,11 +94,17 @@ test("HLC drift: more than an hour ahead doesn't move the clock", () => {
 
 test("snapshots and handoff descriptors round-trip", () => {
   const h = new Uint8Array(randomBytes(32));
-  const s = { seq: 42, chains: [{ deviceId: B, deviceSeq: 3, hash: h }, { deviceId: A, deviceSeq: 9, hash: h }], records: [live("t1", 5), tomb("a1", 6)] };
+  const s = { seq: 42, chains: [{ deviceId: B, deviceSeq: 3, hash: h }, { deviceId: A, deviceSeq: 9, hash: h }], records: [live("t1", 5), tomb("a1", 6)], state: [stateEntryOf(tomb("a1", 6), 2), stateEntryOf(live("t1", 5), 1)] };
   const parsed = parseSnapshot(encodeSnapshot(s));
   assert.deepEqual(parsed.chains.map((c) => c.deviceId), [A, B]);
   assert.deepEqual(parsed.records, s.records);
+  assert.deepEqual(parsed.state, s.state);
   assert.throws(() => encodeSnapshot({ ...s, chains: [s.chains[0], s.chains[0]] }));
+  // State entries are sorted and unique, so a snapshot has one encoding.
+  assert.throws(() => encodeSnapshot({ ...s, state: [s.state[1], s.state[0]] }), /sorted/);
+  assert.throws(() => encodeSnapshot({ ...s, state: [s.state[0], s.state[0]] }), /sorted/);
+  // A source without the whole stream says so, and vouches for no state.
+  assert.equal(parseSnapshot(encodeSnapshot({ ...s, state: null })).state, null);
 
   const d = { handoffId: "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c", targetDeviceId: B, sourceDeviceId: A, seq: 42, blobHash: h, size: 1234, blobKey: h };
   assert.deepEqual(parseHandoffDescriptor(encodeHandoffDescriptor(d)), d);
@@ -119,9 +126,9 @@ test("padding: sealed batches land on size buckets; snapshots on powers of two",
   const bad = Uint8Array.from(plain);
   bad[bad.length - 1] = 1;
   assert.throws(() => parseBatch(bad), /padding/);
-  const snap = encodeSnapshot({ seq: 1, chains: [], records: [live("t1", 1)] });
+  const snap = encodeSnapshot({ seq: 1, chains: [], records: [live("t1", 1)], state: [] });
   assert.equal(snap.length + SEAL_OVERHEAD, 64 * 1024);
-  const big = encodeSnapshot({ seq: 1, chains: [], records: Array.from({ length: 2000 }, (_, i) => live(`t${i}`, 1)) });
+  const big = encodeSnapshot({ seq: 1, chains: [], records: Array.from({ length: 2000 }, (_, i) => live(`t${i}`, 1)), state: [] });
   const sealedBig = big.length + SEAL_OVERHEAD;
   assert.ok(sealedBig >= 128 * 1024 && (sealedBig & (sealedBig - 1)) === 0, `a power of two: ${sealedBig}`);
 });

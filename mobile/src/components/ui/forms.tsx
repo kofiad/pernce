@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from "react-native";
+import { pressedState } from "../../lib/a11y";
 import { FONT, useTheme } from "../../lib/theme";
 import { Icon } from "../Icon";
 import { T } from "./display";
@@ -198,7 +199,7 @@ export function Segmented<V extends string>({
           <Pressable
             key={o.value}
             accessibilityRole="button"
-            accessibilityState={{ selected: active }}
+            {...pressedState(active)}
             onPress={() => onChange?.(o.value)}
             disabled={!onChange}
             style={(state) => [styles.segItem, active ? { backgroundColor: c.chipActive } : hoverTint(c, state)]}
@@ -219,6 +220,8 @@ export function Toggle({ value, onChange, label }: { value: boolean; onChange: (
       accessibilityRole="switch"
       accessibilityLabel={label}
       accessibilityState={{ checked: value }}
+      // react-native-web drops accessibilityState's checked: say it to the web too.
+      aria-checked={value}
       onPress={() => onChange(!value)}
       // 31 high: the hit area reaches 45 (pernce_design.md, touch targets).
       hitSlop={7}

@@ -11,14 +11,14 @@ import type { AppEnv } from "./types";
  * the Worker's `env` (vars, secrets, bindings) per request; Workers have no
  * process.env at import time.
  *
- * Not deployed yet (docs/web-deployment.md): the public web app is
- * offline-only until sync goes public.
+ * The store app syncs with it (#38); deploying it is the owner's checklist
+ * in docs/web-deployment.md.
  *
  * Limits of this host, written down in docs/web-deployment.md:
- * - the sign-in rate limiters are in memory (src/lib/rate-limit.ts), so each
- *   isolate counts separately and a determined caller isn't throttled
- *   reliably. Add a Cloudflare rate limiting rule on /api/sync/* before the
- *   API is public;
+ * - the in-memory rate limiters (src/lib/rate-limit.ts) count per isolate,
+ *   so the Rate Limiting bindings in wrangler.jsonc (SYNC_LIMITER,
+ *   SYNC_AUTH_LIMITER; src/middleware/rateLimit.ts) are what throttle a
+ *   caller across isolates;
  * - sync v2 has no password hashing: its heaviest requests (approving a link,
  *   rotating keys) measured 4 to 6 ms in workerd, under the free plan's 10 ms
  *   of CPU per request (docs/web-deployment.md). */

@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { AccountWithBalance } from "../data/accounts";
 import type { Category } from "../db/schema";
 import { currencyName, currencyRows, dateLabel } from "../i18n";
+import { pressedState } from "../lib/a11y";
 import { useT } from "../lib/i18n";
 import { useLayout } from "../lib/layout";
 import { currencyPrefix, fmtMinor } from "../lib/money";
@@ -471,7 +472,7 @@ function CategoryChoice({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={category.name}
-      accessibilityState={{ selected }}
+      {...pressedState(!!selected)}
       onPress={onPress}
       disabled={!onPress}
       style={[s.catChip, wide ? { width: "25%" } : null]}

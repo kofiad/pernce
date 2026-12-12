@@ -1,5 +1,6 @@
 import type { D1Env } from "./db/d1";
 import type { LibsqlEnv } from "./db/libsql";
+import type { RateLimitEnv } from "./middleware/rateLimit";
 import type { SyncContext, SyncEnv } from "./sync/context";
 
 /** Everything the app reads from its host's environment: process.env on
@@ -8,7 +9,8 @@ import type { SyncContext, SyncEnv } from "./sync/context";
  * import time. */
 export type AppEnv = SyncEnv &
   LibsqlEnv &
-  D1Env & {
+  D1Env &
+  RateLimitEnv & {
   /** `Authorization: Bearer <this>` authenticates the cron routes. */
   CRON_SECRET?: string;
   /** Origins allowed to call the API from a browser, comma-separated, e.g.

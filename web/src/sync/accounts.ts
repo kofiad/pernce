@@ -42,6 +42,7 @@ import {
   recoveredMessage,
   startedOverMessage,
   startOverCancelledMessage,
+  startOverStaleMessage,
   startOverCodeMessage,
   startOverScheduledMessage,
   verifyEmailMessage,
@@ -490,7 +491,13 @@ export async function startOverFinalize(input: { accountPublicKey: string; ts: n
   const [pending] = await ctx.db.select().from(syncPendingStartOver).where(eq(syncPendingStartOver.accountPublicKey, input.accountPublicKey)).limit(1);
   if (pending) {
     if (pending.startOverAt.getTime() > ctx.now()) return { scheduled: true, startOverAt: pending.startOverAt.getTime() };
-    return executeStartOver(ctx, await loadAccount(ctx, pending.accountId), pendingMaterial(pending));
+    try {
+      return await executeStartOver(ctx, await loadAccount(ctx, pending.accountId), pendingMaterial(pending));
+    } catch (err) {
+      if (!(err instanceof SyncHttpError && err.code === "key_changed")) throw err;
+      await dropStaleStartOver(ctx, pending.accountId);
+      throw startOverCancelled();
+    }
   }
   // No pending row: the cron may already have installed this key, in which
   // case the device is in the account and can join; otherwise a linked
@@ -523,11 +530,25 @@ export async function finalizeDueStartOvers(ctx: SyncContext): Promise<number> {
       await executeStartOver(ctx, await loadAccount(ctx, pending.accountId), pendingMaterial(pending));
       done++;
     } catch (err) {
+      if (err instanceof SyncHttpError && err.code === "key_changed") {
+        await dropStaleStartOver(ctx, pending.accountId);
+        continue;
+      }
       console.error("Couldn't finalize a scheduled start over:", err);
       await ctx.db.delete(syncPendingStartOver).where(eq(syncPendingStartOver.accountId, pending.accountId));
     }
   }
   return done;
+}
+
+/** A scheduled start over whose signed list is for a key version that has
+ * since moved on (a linked device rotated during the delay) can't install.
+ * It's dropped, and the owner is told rather than left waiting. */
+async function dropStaleStartOver(ctx: SyncContext, accountId: string): Promise<void> {
+  const deleted = await ctx.db.delete(syncPendingStartOver).where(eq(syncPendingStartOver.accountId, accountId)).returning({ accountId: syncPendingStartOver.accountId });
+  if (deleted.length === 0) return;
+  const account = await loadAccount(ctx, accountId);
+  await notify(ctx, account.email, startOverStaleMessage());
 }
 
 /** Every row an account holds besides itself, children first (there is

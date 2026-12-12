@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "2d37478e-ca7e-43e0-9734-f3aaf56c37c2",
+  "id": "9c6bde07-9a1f-4043-b682-34e39a3ec5a7",
   "prevId": "6725056e-5233-4525-826c-9f3b9512b2f5",
   "tables": {
     "currencies": {
@@ -425,13 +425,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "push_token": {
-          "name": "push_token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "head_key_version": {
           "name": "head_key_version",
           "type": "integer",
@@ -441,6 +434,20 @@
         },
         "head_chain": {
           "name": "head_chain",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "head_applied_seq": {
+          "name": "head_applied_seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "head_digest": {
+          "name": "head_digest",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

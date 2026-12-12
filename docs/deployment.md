@@ -3,12 +3,13 @@
 How the server and the web apps are hosted. Both hosts run the same Hono app
 from `web/`. The Vercel side (the personal instance) and the public store web app at
 pernce.com (Cloudflare) are live; the API Worker for api.pernce.com is built
-and tested but **not deployed until sync goes public** ([roadmap.md](roadmap.md)). For status, free-plan measurements and the owner's checklist see
+and tested, and the store app syncs with it; the owner deploys it from the
+checklist (#38). For status, free-plan measurements and the owner's checklist see
 [web-deployment.md](web-deployment.md); for local development see
 [development.md](development.md).
 
 - [Deploying to Vercel (Hobby, free)](#deploying-to-vercel-hobby-free)
-- [Deploying to Cloudflare (pernce.com live, API not deployed)](#deploying-to-cloudflare-perncecom-live-api-not-deployed)
+- [Deploying to Cloudflare (pernce.com live, API ready)](#deploying-to-cloudflare-perncecom-live-api-ready)
 
 ## Deploying to Vercel (Hobby, free)
 
@@ -26,8 +27,8 @@ Vercel's zero-config Hono support runs as a function) and the personal web app a
   has its own lockfile (it isn't in the workspace). Vercel uses the pnpm
   version in `packageManager` only with Corepack on, so the project sets
   the `ENABLE_EXPERIMENTAL_COREPACK=1` environment variable.
-- **Build**: `pnpm run build:app` (the personal variant's web export,
-  `APP_VARIANT=personal pnpm exec expo export -p web`, written into
+- **Build**: `pnpm run build:app` (the personal web export,
+  `SYNC_URL=same-origin pnpm exec expo export -p web`, written into
   `web/public/`, which is git-ignored), then `pnpm run build`
   (a type-check of the server, then esbuild bundles it into `web/server.mjs`,
   the entry Vercel's Hono builder runs; `@pernce/core` and `src/` are inlined,
@@ -81,7 +82,7 @@ server build (it connects on first query, not at import) but can't reach
 your data: a preview's web app runs, but can't sign in to sync. `web/vercel.json` declares the two daily crons (`/api/cron/fx-rates` at
 06:00 UTC, `/api/cron/sync-prune` at 06:30); Hobby allows once-a-day crons.
 
-## Deploying to Cloudflare (pernce.com live, API not deployed)
+## Deploying to Cloudflare (pernce.com live, API ready)
 
 Cloudflare hosts the public side, from the same `web/` package. Two Workers,
 two configs, both on free tiers; neither sets an `account_id` (a login can
@@ -92,7 +93,7 @@ checklist, the free-plan measurements and the caveats are in
 `docs/web-deployment.md`.
 
 - **pernce.com** (`web/wrangler.app.jsonc`): the landing page (`web/site/`)
-  at `/` and the offline-only store build under `/app`, as Workers static
+  at `/` and the store build (syncing with api.pernce.com) under `/app`, as Workers static
   assets with a small Worker script (`web/cloudflare/site-worker.ts`) for
   what no asset matches (`/`, `/app/` and its client-side routes, 301s for
   old root-level app links).
@@ -104,9 +105,9 @@ checklist, the free-plan measurements and the caveats are in
   assets-only Worker can't redirect by hostname): `docs/web-deployment.md`.
 - **API Worker** (`web/wrangler.jsonc`, <https://api.pernce.com>): `src/worker.ts`,
   the same Hono app with a D1 binding (`DB`), CORS for `ALLOWED_ORIGINS`
-  (`https://pernce.com`) and Cron Triggers for the two jobs. **Built and
-  tested, not deployed**: the public web app is offline-only until sync
-  goes public. `pnpm --filter @pernce/web build:worker` bundles it
+  (`https://pernce.com`), Cron Triggers for the two jobs and two Rate
+  Limiting bindings. **Built and tested, ready to deploy**: the store app
+  syncs with it, so deploy it before redeploying pernce.com. `pnpm --filter @pernce/web build:worker` bundles it
   (`wrangler deploy --dry-run`: no login, nothing uploaded).
   `drizzle-kit`'s `web/drizzle/` SQL files are what `wrangler d1
   migrations apply` reads (`migrations_dir`); the `database_id` in

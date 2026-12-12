@@ -10,6 +10,48 @@ release pages are not public.
 
 ## [Unreleased]
 
+### Added
+
+- **Automatic encrypted backups to iCloud Drive** (iPhone and iPad, every
+  build; #35). Turned on from Settings → Backups (or the backup reminder,
+  Your data, the Sync screen): after changes, at most once a day, on going
+  to the background and in the background task, plus "Back up now". Two
+  generations are kept, so a failed write never leaves none. A full
+  iCloud, being signed out or iCloud being unreachable is shown with the
+  last good backup's time. A fresh install finds the backup and restores
+  it with the recovery key before setup, then offers to link sync. While
+  backups are on, Pernce's database is left out of the iPhone's own
+  backup. The background task is now in the store build too. Needs the
+  iCloud container on the App ID (mobile/README.md, "Backups").
+- **Automatic encrypted backups to Google Drive** (Android and the web,
+  every build; #36), the same backups as iCloud's: two generations in the
+  app's hidden Drive folder (`drive.appdata` scope), the same schedule,
+  errors and restore. The Backups screen shows the Google account and
+  can switch it. A fresh install or a new browser restores from a
+  "Restore from Google Drive" button on the welcome screen. On the web,
+  signing in is a trip to Google's page and back (the app is cross-origin
+  isolated, so no popup), a sign-in lasts an hour, and backups run while
+  the app is open. Android's own device backup now always leaves the
+  database out (`plugins/withBackupRules.js`). Needs `GOOGLE_WEB_CLIENT_ID`
+  and the owner's Google Cloud setup (mobile/README.md, "Backups");
+  without it, Android and the web have no automatic backups, as before.
+- **Passkey-protected backups** (every build; #37). Backups → "Passkey"
+  (or "Also protect with a passkey" when turning backups on) adds a
+  passkey for pernce.com; every backup after that, cloud or shared file,
+  also opens with it, and a new device signed in to the same iCloud
+  Keychain or Google Password Manager restores with "Use a passkey
+  instead", no recovery key needed. The key comes from the passkey's
+  WebAuthn PRF output alone, with no server; the device keeps only a
+  public key, so automatic backups never ask for Face ID. The recovery key
+  stays mandatory. Needs iOS 18, Android 14 or a browser with WebAuthn
+  PRF; elsewhere the passkey options are hidden. pernce.com now serves
+  `/.well-known/apple-app-site-association`, `assetlinks.json` (once
+  `ANDROID_CERT_SHA256` is set) and `webauthn` (so the personal app on
+  pernce.vercel.app can use the same passkeys); owner's steps in
+  mobile/README.md, "Backups". The backup format gains the `passkey` method
+  and a `recovery` field in the content (still version 1: no release has
+  written backups yet).
+
 ### Changed
 
 - **Sync v2: linked devices and a relay server.** No password: a device
@@ -26,6 +68,24 @@ release pages are not public.
   10 guesses per email a day, however many codes are sent. A device whose
   clock runs ahead no longer makes the next key rotation fail, or stop
   later devices in "Sync is paused".
+- **Sync integrity: a state digest across devices** (#40). Each device
+  keeps an LtHash digest of the synced data the relay has carried, signs
+  it with the relay position in its head report, and compares it with the
+  other devices' on every sync; a device that holds different data at the
+  same position re-syncs from another device, and rows only it had are
+  sent again. Each key renewal commits to that digest too, so a server
+  that drops one device's change across a renewal, or adds one under an
+  old key afterwards, stops sync in "Sync is paused". Handoff snapshots
+  carry the digest's state. **Breaking:** head reports, key transitions
+  and snapshots are new formats (`pernce-head-v2`, `pernce-rotate-v2`,
+  `pernce-snapshot-v2`); server migration 0008 erases every sync account
+  (devices get "link again"; their local data stays), and the mobile app
+  adds the `sync_stream_state` table (migration 0007).
+- pernce.com describes sync as live and free (#39): the landing page's
+  privacy band says how linking, the 30-day relay and backups work, and
+  the privacy notice names the sync relay (Cloudflare, what it keeps and
+  for how long), the email sender (Gmail) and automatic backups to the
+  user's own iCloud Drive or Google Drive.
 
 ### Removed
 
@@ -37,8 +97,10 @@ release pages are not public.
   Restore encrypted backup, every build): everything in one `.pernce` file
   that only the recovery key opens (the same key as sync recovery; a device
   without sync makes one the first time). Compressed, then chunked
-  XChaCha20-Poly1305, so a cut or rearranged file is refused. Automatic
-  backups to iCloud and Google Drive come next.
+  XChaCha20-Poly1305, so a cut or rearranged file is refused. Continue on
+  the recovery key screen stays disabled until the key is saved (a
+  `pernce-recovery-key.txt` download on the web), and a new key is kept
+  only then. Automatic backups to iCloud and Google Drive come next.
 
 ### Added
 

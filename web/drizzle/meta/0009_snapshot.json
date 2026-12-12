@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "8df58e3a-73e3-451c-ad83-5c0270cad5f2",
-  "prevId": "2d37478e-ca7e-43e0-9734-f3aaf56c37c2",
+  "id": "035d35e5-a332-40f4-abca-db56e5a8008a",
+  "prevId": "9c6bde07-9a1f-4043-b682-34e39a3ec5a7",
   "tables": {
     "currencies": {
       "name": "currencies",
@@ -446,6 +446,20 @@
           "notNull": false,
           "autoincrement": false
         },
+        "head_applied_seq": {
+          "name": "head_applied_seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "head_digest": {
+          "name": "head_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "head_sig": {
           "name": "head_sig",
           "type": "text",
@@ -816,107 +830,6 @@
       },
       "indexes": {},
       "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "sync_pending_start_over": {
-      "name": "sync_pending_start_over",
-      "columns": {
-        "account_id": {
-          "name": "account_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "account_public_key": {
-          "name": "account_public_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "key_version": {
-          "name": "key_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "device_list": {
-          "name": "device_list",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "device_list_sig": {
-          "name": "device_list_sig",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "wrapped_recovery": {
-          "name": "wrapped_recovery",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "device_id": {
-          "name": "device_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "envelope_data": {
-          "name": "envelope_data",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "envelope_seed": {
-          "name": "envelope_seed",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "start_over_at": {
-          "name": "start_over_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "sync_pending_start_over_account_id_sync_accounts_id_fk": {
-          "name": "sync_pending_start_over_account_id_sync_accounts_id_fk",
-          "tableFrom": "sync_pending_start_over",
-          "tableTo": "sync_accounts",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}

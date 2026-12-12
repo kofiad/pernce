@@ -7,8 +7,9 @@ import { forget } from "../sync/v2/account";
 import { getV2Status } from "../sync/v2/store";
 import { Dot, Group, GroupLabel, Inline, Row, T } from "./ui";
 
-/** Settings' Sync group (M23), personal build only. English only, like the
- * other sync screens: the personal build has one user. */
+/** Settings' Sync group (M23). English only, like the other sync screens,
+ * which were written for the personal build; translating them is still to
+ * do (docs/web-deployment.md, "Owner checklist"). */
 export function SyncSettingsGroup() {
   const { c } = useTheme();
   const sync = useData(getV2Status);

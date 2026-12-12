@@ -2,7 +2,10 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { Platform, Share, View } from "react-native";
 import { fromBase64, parseDeviceList } from "@pernce/core";
+import { cloudBackupsOn } from "../data/cloudBackup";
 import { db } from "../db/client";
+import { backUpToCloud, cloudBackupsSupported } from "../lib/cloudBackups";
+import { ignoreCancelled } from "../lib/googleAuthShared";
 import { lastEncryptedBackup, shareEncryptedBackup } from "../lib/encryptedBackups";
 import { useData } from "../lib/hooks";
 import { requestSync, rotationDue, syncV2, timeAgo } from "../lib/syncV2";
@@ -39,6 +42,8 @@ export function SyncScreen() {
   });
   const backedUpAt = useData(() => lastEncryptedBackup());
   const startOverAt = useData(() => getScheduledStartOverAt(db));
+  const backupsOn = useData(cloudBackupsOn);
+  const offerCloud = cloudBackupsSupported && !backupsOn;
 
   async function run(label: string, fn: () => Promise<void>) {
     setBusy(label);
@@ -253,7 +258,17 @@ export function SyncScreen() {
             </T>
           </View>
         </Inline>
-        <Button label="Back up now" icon="upload" variant={backedUpAt ? "outline" : undefined} loading={busy === "backup"} onPress={() => run("backup", async () => void (await shareEncryptedBackup()))} />
+        <View style={{ gap: 12 }}>
+          {/* Automatic backups to iCloud or Google Drive (M39a) are the better offer. */}
+          {offerCloud ? <Button label="Turn on backups" icon="cloud" onPress={() => router.push("/backups")} /> : null}
+          <Button
+            label="Back up now"
+            icon="upload"
+            variant={backedUpAt || offerCloud ? "outline" : undefined}
+            loading={busy === "backup"}
+            onPress={() => run("backup", async () => void (await (backupsOn ? backUpToCloud({ signIn: "backup" }).catch(ignoreCancelled) : shareEncryptedBackup())))}
+          />
+        </View>
         <T variant="caption" color={c.stone} style={{ marginTop: 12 }}>
           {backedUpAt ? `Last backup ${timeAgo(backedUpAt)}` : "No backup yet"}
         </T>

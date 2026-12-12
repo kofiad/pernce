@@ -15,33 +15,35 @@ import { requestSync, syncV2 } from "./syncV2";
  * the app still syncs on open, on foreground, after an edit and on a 60 s
  * foreground fallback. The web has no push and isn't wired here.
  *
- * Loaded only through syncApp() in the personal build (lib/syncFeature.ts);
- * importing it registers the background task, which must happen at module
- * scope before the first render. */
+ * Imported by the root layout, so the background task is defined at module
+ * scope before the first render, as a background launch needs. */
 
-/** Kept out of the user's way: a wake push shows nothing. */
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: false,
-    shouldShowList: false,
-    shouldPlaySound: false,
-    shouldSetBadge: false,
-  }),
-});
-
-/** Runs when a wake push arrives while the app is backgrounded (iOS) or in
- * the background/killed (Android data message). Defined at module scope so
- * a background launch finds it; registered by registerForPush(). */
 const PUSH_TASK = "pernce-push-sync";
-TaskManager.defineTask(PUSH_TASK, async () => {
-  try {
-    await prepareDatabase();
-    // Never rotates keys: that needs the foreground (and the unlock).
-    await requestSync({ foreground: false });
-  } catch {
-    // Best-effort; the next open or poll catches up.
-  }
-});
+
+if (Platform.OS !== "web") {
+  /** Kept out of the user's way: a wake push shows nothing. */
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: false,
+      shouldShowList: false,
+      shouldPlaySound: false,
+      shouldSetBadge: false,
+    }),
+  });
+
+  /** Runs when a wake push arrives while the app is backgrounded (iOS) or
+   * in the background/killed (Android data message); registered by
+   * registerForPush(). */
+  TaskManager.defineTask(PUSH_TASK, async () => {
+    try {
+      await prepareDatabase();
+      // Never rotates keys: that needs the foreground (and the unlock).
+      await requestSync({ foreground: false });
+    } catch {
+      // Best-effort; the next open or poll catches up.
+    }
+  });
+}
 
 /** Gets this device's Expo push token and registers it with the server, so
  * other devices can wake it. Never prompts (the wake push is silent and
