@@ -1432,6 +1432,34 @@ ms('Backups', 'M40', 'Backups — restore on a fresh install', 'mobile/src/app/b
   <div class="card inset cap mute">If this backup syncs, your devices are linked again after it restores. Changes from the last 30 days come back from the server; older ones are in the backup.</div>
   <div class="col" style="gap:12px;margin-top:auto">${btn('Restore')}${btn('Use a passkey instead', 'o', 'face')}${btn('Start fresh', 'txt')}</div>`, {sheet: 'Set up Pernce'}));
 
+ms('Backups', 'M39c', 'Backups — Google Drive (Android, web)', 'mobile/src/app/backups.tsx',
+  'M39 on Android and the web (#36): Where is Google Drive, with the Google account it goes to and "Use another account" (signs out, then Google\'s account chooser, then a backup to the new account). The files sit in the app\'s hidden Drive folder (drive.appdata), which counts against the account\'s storage. A Drive write is the upload, so there is no "waiting to upload". The note under it: on Android, Pernce\'s data is always left out of the phone\'s own Google backup; in a browser, backups run only while Pernce is open.',
+  () => phone(`
+  ${navh('Backups')}
+  <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="background:var(--chip-on);color:var(--chip-on-t)">${I('check')}</span><div><div class="bb">Backed up</div><div class="cap mute">Today, 9:12 · Google Drive</div></div></div>${btn('Back up now', 'p', 'upl')}</div>
+  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'Daily, after changes', true)}${setRow('cloud', 'Where', 'Google Drive', ' ')}${setRow('user', 'Google account', 'ama@gmail.com', ' ')}${setRow('key', 'Protected by', 'Recovery key', ' ')}${setRow('swap', 'Use another account')}</div>
+  <div class="note" style="margin-top:16px">${I('shield', 's')}<span>Pernce’s server never holds your history — it keeps synced changes just 30 days. This backup is your only full copy if you lose every device.</span></div>
+  <div class="note" style="margin-top:8px">${I('info', 's')}<span>Pernce’s data is always left out of this phone’s own Google backup, so no unencrypted copy is kept there.</span></div>`));
+
+ms('Backups', 'M39d', 'Backups — signed out of Google (web)', 'mobile/src/app/backups.tsx',
+  'M39b\'s signed-out case on the web. A browser sign-in to Google lasts an hour and can\'t be renewed without going back to Google, which only a click should do, so automatic backups stop there and the card asks. The button replaces "Try again" with "Sign in to Google": the page goes to Google\'s sign-in and comes back to this screen, which then backs up. It goes to the same account without the chooser. On Android the same card says "You’re signed out of Google", which only happens if the person signs out of Google on the phone.',
+  () => phone(`
+  ${navh('Backups')}
+  <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="color:var(--warning)">${I('alert')}</span><div><div class="bb">Couldn’t back up</div><div class="cap mute">Sign in to Google to back up. In a browser, a sign-in lasts an hour, so Pernce asks again after that.</div></div></div>${btn('Sign in to Google', 'p', 'user')}<div class="cap stone" style="margin-top:12px">Last good backup Today, 9:12</div></div>
+  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'Daily, after changes', true)}${setRow('cloud', 'Where', 'Google Drive', ' ')}${setRow('user', 'Google account', 'ama@gmail.com', ' ')}${setRow('key', 'Protected by', 'Recovery key', ' ')}</div>
+  <div class="note" style="margin-top:16px">${I('info', 's')}<span>In a browser, Pernce backs up while it’s open.</span></div>`));
+
+ms('Backups', 'M40a', 'Backups — restore from Google Drive (welcome)', 'mobile/src/app/onboarding.tsx',
+  'Android and the web can\'t look in Google Drive before a sign-in, so M01 gets a text button, "Restore from Google Drive", under the others (iOS looks in iCloud on its own, M40). It signs in (the web goes to Google\'s page and comes back here), then shows M40 with "your Google Drive". If the account\'s Drive has no Pernce backup, a dialog says so ("No backup found … Try another account, or start fresh") and signs out, so a second try shows the account chooser. #36.',
+  () => phone(`
+  <div class="row" style="margin-top:24px">${mark(48)}<span class="cap stone">1 of 2</span></div>
+  <h1 class="d-lg" style="margin:32px 0 12px;line-height:1.05">Every account.<br>Every currency.</h1>
+  <p class="b-lg mute" style="margin-bottom:32px">Pernce keeps your money on this phone. Syncing between devices is optional and end-to-end encrypted.</p>
+  ${field('Your name (optional)', 'Ama', {ph: true})}
+  ${select('Base currency', 'USD — US dollar', `<span class="badge" style="padding:2px 8px">$</span>`)}
+  <div class="help" style="margin:-12px 0 24px">Totals, budgets and analytics convert into this.</div>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Get started')}${btn('Restore from Google Drive', 'txt', 'cloud')}</div>`));
+
 /* =========================================================================
    Web shell + screens: the personal build in a browser, 768px and wider.
    Below 768 the web app is the mobile frames above, full width.

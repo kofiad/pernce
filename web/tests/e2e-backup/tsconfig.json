@@ -1,0 +1,8 @@
+{
+  // Like tests/e2e-sync: page.evaluate() callbacks run in the page, so the
+  // DOM types are on.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "lib": ["esnext", "dom", "dom.iterable"], "types": ["node"] },
+  "include": ["backup.spec.ts", "playwright.config.ts"],
+  "exclude": ["node_modules"]
+}

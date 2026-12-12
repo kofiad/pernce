@@ -23,6 +23,18 @@ release pages are not public.
   backups are on, Pernce's database is left out of the iPhone's own
   backup. The background task is now in the store build too. Needs the
   iCloud container on the App ID (mobile/README.md, "Backups").
+- **Automatic encrypted backups to Google Drive** (Android and the web,
+  every build; #36), the same backups as iCloud's: two generations in the
+  app's hidden Drive folder (`drive.appdata` scope), the same schedule,
+  errors and restore. The Backups screen shows the Google account and
+  can switch it. A fresh install or a new browser restores from a
+  "Restore from Google Drive" button on the welcome screen. On the web,
+  signing in is a trip to Google's page and back (the app is cross-origin
+  isolated, so no popup), a sign-in lasts an hour, and backups run while
+  the app is open. Android's own device backup now always leaves the
+  database out (`plugins/withBackupRules.js`). Needs `GOOGLE_WEB_CLIENT_ID`
+  and the owner's Google Cloud setup (mobile/README.md, "Backups");
+  without it, Android and the web have no automatic backups, as before.
 
 ### Changed
 

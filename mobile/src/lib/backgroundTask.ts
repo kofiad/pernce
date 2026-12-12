@@ -5,11 +5,11 @@ import { TASK } from "./backgroundWork";
 import { runDueCloudBackup } from "./cloudBackups";
 import { syncApp, syncEnabled } from "./syncFeature";
 
-/** The one background task, in every build (issue #35): it syncs (personal
- * build, sync on) and makes an automatic backup when one is due (iCloud
- * backups on). Best effort: the OS decides when it runs (iOS may rarely run
- * it at all), which is fine, since the app also syncs and backs up in the
- * foreground and on going to the background. */
+/** The one background task, in every build (issues #35, #36): it syncs
+ * (personal build, sync on) and makes an automatic backup when one is due
+ * (iCloud or Google Drive backups on). Best effort: the OS decides when it
+ * runs (iOS may rarely run it at all), which is fine, since the app also
+ * syncs and backs up in the foreground and on going to the background. */
 
 // Must be defined at module scope, before the app renders, so a background
 // launch finds it. Imported from the root layout.

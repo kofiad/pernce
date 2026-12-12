@@ -40,6 +40,14 @@ const APP_ID = checked("APP_ID", /^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*
 const EAS_OWNER = checked("EAS_OWNER", /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, "your-expo-username");
 const EAS_PROJECT_ID = checked("EAS_PROJECT_ID", /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, "a UUID from `eas init`");
 
+/** GOOGLE_WEB_CLIENT_ID: the OAuth client ID ("Web application" type) from
+ * the Google Cloud project for Drive backups on Android and the web (#36;
+ * owner's setup: mobile/README.md, "Backups"). The web signs in with it;
+ * Android finds its own client by package name and signing certificate and
+ * passes this one along. Unset, Drive backups are hidden (lib/cloudProvider.ts),
+ * as in a fork that hasn't set up Google; iOS uses iCloud either way. */
+const GOOGLE_WEB_CLIENT_ID = checked("GOOGLE_WEB_CLIENT_ID", /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/, "123456789012-abc123.apps.googleusercontent.com");
+
 /** Two builds from one codebase (static settings are in app.json):
  *
  * - default: the store app, offline-only. The sync native modules are
@@ -85,13 +93,18 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Automatic encrypted backups to the app's iCloud Drive container (#35).
     // The container is iCloud.<bundle ID>, so a fork with its own APP_ID gets
     // its own; it has to be added to the App ID in the Apple Developer
-    // portal (mobile/README.md, "Backups").
+    // portal (mobile/README.md, "Backups"). Google Drive (#36) needs no
+    // plugin: Google sign-in has no Firebase here, and package.json keeps it
+    // out of the iOS build.
     "react-native-cloud-storage",
+    // Android's own device backup leaves the database out, in every build (#36).
+    "./plugins/withBackupRules",
     ...(PERSONAL
       ? [
           [
             "expo-secure-store",
-            { configureAndroidBackup: true, faceIDPermission: "Pernce uses Face ID to unlock the app and to approve changes to your linked devices." },
+            // Its Android backup rule is in plugins/withBackupRules.js, with the database's.
+            { configureAndroidBackup: false, faceIDPermission: "Pernce uses Face ID to unlock the app and to approve changes to your linked devices." },
           ] as [string, unknown],
           // Scanning the code that links a device (sync v2). No microphone.
           [
@@ -107,5 +120,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     variant: PERSONAL ? "personal" : "store",
     // Left out rather than null: Expo's config serializer turns null into {}.
     ...(PERSONAL && SYNC_URL ? { syncUrl: SYNC_URL } : {}),
+    ...(GOOGLE_WEB_CLIENT_ID ? { googleWebClientId: GOOGLE_WEB_CLIENT_ID } : {}),
   },
 });

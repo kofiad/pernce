@@ -156,58 +156,133 @@ Its tests run in Node (`pnpm test`); the client against the real server is
 ## Backups
 
 Every build makes encrypted backups (`../docs/backup-format.md`): a file to
-share from Your data (M25d) on every platform, and on iPhone and iPad
-automatic backups to iCloud Drive (#35, design M39–M40). Google Drive on
-Android and the web is #36; until then the Backups screen and its entry
-points show only on iOS.
+share from Your data (M25d) on every platform, and automatic backups to the
+user's own cloud: iCloud Drive on iPhone and iPad (#35), Google Drive on
+Android and the web (#36; design M39–M40a). `src/lib/cloudProvider.ts`
+picks the cloud. A build without `GOOGLE_WEB_CLIENT_ID` has no automatic
+backups off iOS, and the Backups screen and its entry points are hidden
+there.
 
-- **Where**: the app's own iCloud container, `iCloud.<bundle ID>` (so
-  `iCloud.com.pernce.app`, or the fork's own with `APP_ID`), written with
-  `react-native-cloud-storage` in its `app_data` scope, so the files don't
-  show in the Files app. Its config plugin adds the iCloud entitlement in
-  both builds. **Owner's step**: in the Apple Developer portal, create the
-  iCloud container `iCloud.<bundle ID>`, enable the iCloud capability on
-  the App ID and assign the container to it, then rebuild (the
-  provisioning profile has to include it, or signing fails).
+- **Where**: on iOS, the app's own iCloud container, `iCloud.<bundle ID>`
+  (so `iCloud.com.pernce.app`, or the fork's own with `APP_ID`), written
+  with `react-native-cloud-storage` in its `app_data` scope, so the files
+  don't show in the Files app. Its config plugin adds the iCloud
+  entitlement in both builds. On Android and the web, the app's hidden
+  `appDataFolder` in the user's Google Drive (scope `drive.appdata`, which
+  Google lists as non-sensitive), through the same library's Drive client
+  (plain `fetch`). The folder doesn't show in Drive, but counts against the
+  account's storage.
 - **Two generations**: `pernce-backup.bin` and `pernce-backup.prev.bin`.
   The current file is copied to the previous one, then the new one is
   written, so a failed write always leaves a complete backup
   (`src/data/cloudBackup.ts`, `writeGenerations`). A damaged current file
   isn't copied over a good previous one, and restore falls back to it.
 - **When**: after changes (once they settle for a minute), at most once a
-  day; on going to the background; in the background task; and "Back up
-  now". A failure is retried at most hourly. The rules are in
+  day; on going to the background; in the background task (phones); and
+  "Back up now". A failure is retried at most hourly. The rules are in
   `src/data/cloudBackup.ts` (tested in Node); `src/lib/cloudBackups.ts`
-  does the iCloud side.
-- **Errors**: writing only puts the file in the local container; iOS
-  uploads it later. A full iCloud is reported only on the file
+  does the cloud side. A browser has no background task: the web backs up
+  while the app is open.
+- **Google sign-in**: on Android, `@react-native-google-signin/google-signin`
+  (its free API, no Firebase, no config plugin; `package.json` keeps it out
+  of the iOS build), `src/lib/googleAuth.android.ts`. Play services keep the
+  session, so automatic and background backups sign in silently. On the
+  web, `src/lib/googleAuth.web.ts`: OAuth's token flow by **full-page
+  redirect**, not Google Identity Services' popup. The app is cross-origin
+  isolated (COOP `same-origin`, for expo-sqlite), and under that a popup
+  can't hand the token back. The page saves its database, goes to Google,
+  and comes back to the app's root with the token in the URL fragment, then
+  carries on with what was asked (back up, turn on, restore) on the screen
+  it was asked from. The token lasts an hour and is kept in localStorage
+  until then. Automatic backups never sign in: after the hour they record
+  "signed out", and the Backups screen asks (M39d). A signed-in account is
+  shown on the Backups screen, with "Use another account" (M39c).
+- **Errors**: iCloud: writing only puts the file in the local container;
+  iOS uploads it later. A full iCloud is reported only on the file
   (`NSUbiquitousFileNotUploadedDueToQuotaError`), which the library doesn't
   expose, so the local Expo module `modules/pernce-icloud` (Swift, iOS only)
   reads the upload state and error. The app asks on start, on coming back
   and every 10 s while the Backups screen is open, and shows "Couldn’t back
   up" with the reason (full, signed out, unavailable) and the last good
   backup's time (M39b). Until the upload is confirmed the card says
-  "Waiting to upload".
-- **Restore**: on a fresh install the app looks in iCloud (for up to 8 s)
-  before the welcome screen and offers the backup (M40); the recovery key
-  opens it. Its profile sets up the app; in the personal build, if the
-  backup recorded a sync account, the app then offers to link this device
-  (M29), and says what skipping costs. A restored device keeps the key's
-  public values and turns automatic backups on.
-- **The phone's own backup**: while automatic backups are on, the database
-  folder is marked "excluded from backup" (the same module), so the
-  iCloud/Finder device backup holds no plaintext copy; turning them off
+  "Waiting to upload". Google Drive: a write is the upload, so the answer
+  is immediate: a full Drive (`storageQuotaExceeded`), signed out (no token,
+  or a 401, which also drops the token), or unreachable (network, rate
+  limits).
+- **Restore**: on a fresh iOS install the app looks in iCloud (for up to
+  8 s) before the welcome screen and offers the backup (M40). Drive can't be
+  looked in before a sign-in, so on Android and the web the welcome screen
+  has "Restore from Google Drive" (M40a): it signs in, then offers the
+  backup (M40), or says there is none and signs out, so a second try shows
+  the account chooser. The recovery key opens it. Its profile sets up the
+  app; in the personal build, if the backup recorded a sync account, the
+  app then offers to link this device (M29), and says what skipping costs.
+  A restored device keeps the key's public values and turns automatic
+  backups on.
+- **The phone's own backup**: on iOS, while automatic backups are on, the
+  database folder is marked "excluded from backup" (the same module), so
+  the iCloud/Finder device backup holds no plaintext copy; turning them off
   includes it again. This follows WhatsApp's advice (research §4.1). The
   cost: restoring a whole iPhone from its device backup doesn't bring
   Pernce's data back by itself; the app finds the encrypted backup instead
-  (M40), which needs the recovery key.
-- **Known limit**: two iPhones on one Apple ID that both back up share the
-  same files, and the last to write wins. With sync they hold the same
-  data; without it, turn backups on on one of them.
+  (M40), which needs the recovery key. On Android this can't change while
+  the app runs, so `plugins/withBackupRules.js` leaves the database out of
+  Auto Backup and device-to-device transfer **always**, in every build:
+  expo-sqlite's `files/SQLite` folder, the `database` domain, and
+  expo-secure-store's preferences (its own rule, so its plugin's
+  `configureAndroidBackup` is off). Other app data is still backed up.
+  `allowBackup` stays true. A new Android phone gets Pernce's data from the
+  Drive backup (M40a) or sync, never from the device backup.
+- **Known limit**: two devices on one Apple ID, or on one Google account,
+  that both back up share the same files, and the last to write wins. With
+  sync they hold the same data; without it, turn backups on on one of them.
 
-Testing it needs a real iPhone signed in to iCloud: back up, delete the
+**Owner's steps, iCloud**: in the Apple Developer portal, create the iCloud
+container `iCloud.<bundle ID>`, enable the iCloud capability on the App ID
+and assign the container to it, then rebuild (the provisioning profile has
+to include it, or signing fails).
+
+**Owner's steps, Google Drive** (once; a fork does the same with its own
+project):
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create
+   a project (e.g. "Pernce") and enable the **Google Drive API**.
+2. **OAuth consent screen** (Google Auth Platform → Branding): app name
+   Pernce, the support email, the logo, the home page
+   `https://pernce.com`, the privacy policy URL, and `pernce.com` (and
+   `pernce.vercel.app` if the personal web app backs up) as authorized
+   domains. Data access: add only `.../auth/drive.appdata`. It's
+   non-sensitive, so publishing to production needs only the basic
+   verification (no security assessment). Until it's published, add your
+   test accounts under Audience.
+3. **Web client** (Clients → Create → Web application): authorized
+   JavaScript origins `https://pernce.com` and `https://pernce.vercel.app`
+   (and `http://localhost:8081` for `expo start --web`); authorized
+   redirect URIs are the app's root on each, with the trailing slash:
+   `https://pernce.com/app/`, `https://pernce.vercel.app/` (and
+   `http://localhost:8081/`). Its client ID is `GOOGLE_WEB_CLIENT_ID`.
+4. **Android client** (Clients → Create → Android): package `com.pernce.app`
+   (or the fork's `APP_ID`) and the SHA-1 of each signing certificate: the
+   EAS/Play upload key (`eas credentials`), Google Play's app signing key
+   (Play Console → App integrity), and the debug keystore for dev builds
+   (`keytool -list -v -keystore ~/.android/debug.keystore -storepass
+   android`). Nothing from it goes in the app: Google matches the app by
+   package and certificate.
+5. Set `GOOGLE_WEB_CLIENT_ID` wherever the app is built: `mobile/.env.local`
+   for local builds, EAS environment variables for phone builds, and the
+   environment of `build:app` (Vercel) and `build:store-app` (pernce.com)
+   for the web exports. It's public (it ships in the app), not a secret.
+   After changing it, export with `--clear` once: Metro can keep the old
+   app config in its cache.
+
+Testing on iOS needs a real iPhone signed in to iCloud: back up, delete the
 app, reinstall, restore. To see the quota error, fill the iCloud storage
-(or use an account on the free 5 GB) and back up.
+(or use an account on the free 5 GB) and back up. On Android, a real phone
+with a Google account: back up, uninstall, reinstall, "Restore from Google
+Drive". The web is covered by Playwright (`pnpm run test:e2e-backup` after
+`pnpm run build:app:e2e`, `web/tests/e2e-backup`), with Google's sign-in
+page and the Drive API mocked at the network layer; a real sign-in needs
+the web client above.
 
 ## Web
 

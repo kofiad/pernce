@@ -1,14 +1,26 @@
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
-import { View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Platform, View } from "react-native";
 import { CloudRestore } from "../components/CloudRestore";
 import { RecoveryKeyView } from "../components/RecoveryKeyView";
 import { Actions, Button, Card, Group, GroupLabel, IconButton, Inline, InsetNote, NavHeader, Note, Row, Screen, T, Toggle } from "../components/ui";
 import { cloudBackupStatus, cloudBackupsSetUp, type CloudBackupStatus, type FoundBackup } from "../data/cloudBackup";
 import { dateTimeLabel } from "../i18n";
 import { showAlert } from "../lib/alert";
-import { backUpToCloud, cloudBackupsSupported, findBackupInCloud, refreshCloudStatus, setAutomaticBackups } from "../lib/cloudBackups";
+import {
+  backUpToCloud,
+  cloudBackupsSupported,
+  cloudProvider,
+  existingBackupForTurnOn,
+  refreshCloudStatus,
+  setAutomaticBackups,
+  signInForBackups,
+  switchGoogleAccount,
+  clearExistingOffer,
+  existingOfferNow,
+} from "../lib/cloudBackups";
 import { canBackUp, newBackupRecoveryKey, type NewBackupKey } from "../lib/encryptedBackups";
+import { isSignInCancelled } from "../lib/googleAuthShared";
 import { useData } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 import { useTheme } from "../lib/theme";
@@ -16,10 +28,12 @@ import { useTheme } from "../lib/theme";
 /** How often the screen asks iCloud whether the backup has uploaded. */
 const POLL_MS = 10_000;
 
-/** M39 / M39a / M39b: automatic encrypted backups to iCloud Drive (#35).
- * iOS only for now (Google Drive is #36); the entry points are hidden
- * elsewhere. First time: M39a, making a recovery key first if there isn't
- * one (M30), then the first backup. */
+/** M39 / M39a / M39b / M39c / M39h: automatic encrypted backups to iCloud Drive on
+ * iOS (#35) and Google Drive on Android and the web (#36). Where neither is
+ * available (a build without Google's client ID) the entry points are
+ * hidden elsewhere. First time: M39a, making a recovery key first if there
+ * isn't one (M30), then the first backup, which signs in to Google for
+ * Drive. */
 export default function BackupsScreen() {
   const { c } = useTheme();
   const t = useT();
@@ -30,49 +44,90 @@ export default function BackupsScreen() {
   // M39h: a backup this device didn't write, found on turning on; restoring
   // is M40's form.
   const [existing, setExisting] = useState<{ found: FoundBackup; restoring: boolean } | null>(null);
+  /** M39h was asked (or nothing was there) for this turn-on. */
+  const checked = useRef(false);
+  // Back from Google's sign-in on the web with a backup already in Drive.
+  const offer = useData(existingOfferNow);
+  const shown = existing ?? (offer ? { found: offer, restoring: false } : null);
 
   useEffect(() => {
-    if (!cloudBackupsSupported) return;
+    if (cloudProvider !== "icloud") return;
     void refreshCloudStatus();
     const timer = setInterval(() => void refreshCloudStatus(), POLL_MS);
     return () => clearInterval(timer);
   }, []);
 
   const header = <NavHeader parent={{ label: t.settings.title, href: "/settings" }} title={t.backups.title} />;
+  const drive = cloudProvider === "gdrive";
+  const where = drive ? t.backups.googleDrive : t.backups.iCloudDrive;
+  // The phone's own backup: iOS leaves the data out while backups are on,
+  // Android always (plugins/withBackupRules.js); a browser has none.
+  const deviceNote =
+    cloudProvider === "icloud" ? (status.on ? t.backups.deviceBackupNote : null) : Platform.OS === "android" ? t.backups.deviceBackupNoteAndroid : t.backups.webNote;
 
   if (!cloudBackupsSupported) {
     return (
       <Screen narrow>
         {header}
-        <Note icon="info">{t.backups.onlyIos}</Note>
+        <Note icon="info">{t.backups.notAvailable}</Note>
       </Screen>
     );
   }
 
-  /** The first backup; a failure shows on the status card (M39b), so only
-   * the unexpected is alerted. */
-  async function backUpNow() {
+  /** A backup from a button: may sign in to Google. A failure shows on the
+   * status card (M39b), so only the unexpected is alerted. True unless the
+   * person closed the sign-in. */
+  async function backUpNow(): Promise<boolean> {
     setBusy(true);
     try {
-      await backUpToCloud();
-    } catch {
-      // Recorded for the status card.
+      await backUpToCloud({ signIn: "backup" });
+    } catch (e) {
+      // Anything else is recorded for the status card.
+      if (isSignInCancelled(e)) return false;
     } finally {
       setBusy(false);
     }
+    return true;
   }
 
-  /** M39a's Turn on. A device that has never backed up checks the cloud
-   * first: a backup already there would be replaced (M39h). */
-  async function turnOn() {
+  /** Turning on: Google's sign-in first, so closing it leaves backups off
+   * and the screen on M39a; then on, and the first backup. */
+  async function firstBackup() {
+    setBusy(true);
+    try {
+      if (!(await signInForBackups())) return;
+    } finally {
+      setBusy(false);
+    }
+    // Google Drive can only be looked in once signed in (M39h).
+    if (drive && !(await noBackupInTheWay())) return;
+    await setAutomaticBackups(true);
+    await backUpNow();
+  }
+
+  /** M39h: true to go on, false when a backup already in the cloud is
+   * shown first. Asked once per turn-on. */
+  async function noBackupInTheWay(): Promise<boolean> {
+    if (checked.current) return true;
     setBusy(true);
     let found: FoundBackup | null;
     try {
-      found = await findBackupInCloud();
+      found = await existingBackupForTurnOn();
     } finally {
       setBusy(false);
     }
-    if (found) return setExisting({ found, restoring: false });
+    checked.current = true;
+    if (!found) return true;
+    setExisting({ found, restoring: false });
+    return false;
+  }
+
+  /** M39a's Turn on. A device that has never backed up checks the cloud
+   * first: a backup already there would be replaced (M39h). iCloud is
+   * looked in now; Google Drive after its sign-in (firstBackup). */
+  async function turnOn() {
+    checked.current = false;
+    if (!drive && !(await noBackupInTheWay())) return;
     await replaceAndTurnOn();
   }
 
@@ -80,10 +135,20 @@ export default function BackupsScreen() {
     setExisting(null);
     try {
       if (!(await canBackUp())) return setNewKey(newBackupRecoveryKey());
-      await setAutomaticBackups(true);
-      await backUpNow();
+      await firstBackup();
     } catch (e) {
       showAlert(t.common.somethingWentWrong, e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function switchAccount() {
+    setBusy(true);
+    try {
+      await switchGoogleAccount();
+    } catch {
+      // A closed chooser leaves no account; anything else is on the status card.
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -96,18 +161,18 @@ export default function BackupsScreen() {
           onDone={() => {
             newKey.keep();
             setNewKey(null);
-            void setAutomaticBackups(true).then(backUpNow);
+            void firstBackup().catch((e: unknown) => showAlert(t.common.somethingWentWrong, e instanceof Error ? e.message : String(e)));
           }}
         />
       </Screen>
     );
   }
 
-  if (existing?.restoring) {
+  if (shown?.restoring) {
     // M40's form; restoring keeps its key and turns backups on.
     return (
       <CloudRestore
-        found={existing.found}
+        found={shown.found}
         header={header}
         skipLabel={t.common.cancel}
         onSkip={() => setExisting(null)}
@@ -116,7 +181,7 @@ export default function BackupsScreen() {
     );
   }
 
-  if (existing) {
+  if (shown) {
     // M39h.
     return (
       <Screen narrow>
@@ -128,13 +193,34 @@ export default function BackupsScreen() {
           {t.backups.existingTitle}
         </T>
         <T variant="bodySm" color={c.mute} style={{ marginBottom: 24 }}>
-          {t.backups.existingBody(dateTimeLabel(new Date(existing.found.createdAt).toISOString(), t))}
+          {t.backups.existingBody(dateTimeLabel(new Date(shown.found.createdAt).toISOString(), t), where)}
         </T>
         <InsetNote icon="info">{t.backups.existingNote}</InsetNote>
         <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
-          <Button label={t.backups.restoreIt} onPress={() => setExisting({ ...existing, restoring: true })} />
-          <Button label={t.backups.replaceIt} variant="outline" onPress={() => void replaceAndTurnOn()} />
-          <Button label={t.common.cancel} variant="text" onPress={() => setExisting(null)} />
+          <Button
+            label={t.backups.restoreIt}
+            onPress={() => {
+              setExisting({ found: shown.found, restoring: true });
+              clearExistingOffer();
+            }}
+          />
+          <Button
+            label={t.backups.replaceIt}
+            variant="outline"
+            onPress={() => {
+              checked.current = true;
+              clearExistingOffer();
+              void replaceAndTurnOn();
+            }}
+          />
+          <Button
+            label={t.common.cancel}
+            variant="text"
+            onPress={() => {
+              setExisting(null);
+              clearExistingOffer();
+            }}
+          />
         </Actions>
       </Screen>
     );
@@ -156,7 +242,11 @@ export default function BackupsScreen() {
         </T>
         <GroupLabel first>{t.backups.backUpTo}</GroupLabel>
         <Group>
-          <Row icon="cloud" title={t.backups.iCloudDrive} value={t.backups.onThisIPhone} chevron={false} />
+          {drive ? (
+            <Row icon="cloud" title={t.backups.googleDrive} value={t.backups.withGoogle} chevron={false} />
+          ) : (
+            <Row icon="cloud" title={t.backups.iCloudDrive} value={t.backups.onThisIPhone} chevron={false} />
+          )}
         </Group>
         <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
           <Button label={t.backups.turnOn} onPress={turnOn} loading={busy} />
@@ -169,7 +259,7 @@ export default function BackupsScreen() {
   return (
     <Screen narrow>
       {header}
-      <StatusCard status={status} busy={busy} onBackUp={backUpNow} />
+      <StatusCard status={status} busy={busy} onBackUp={() => void backUpNow()} />
       <GroupLabel>{t.backups.backup}</GroupLabel>
       <Group>
         <Row
@@ -178,34 +268,42 @@ export default function BackupsScreen() {
           sub={t.backups.automaticBody}
           right={<Toggle value={status.on} onChange={(on) => void setAutomaticBackups(on)} label={t.backups.automatic} />}
         />
-        <Row icon="cloud" title={t.backups.where} value={t.backups.iCloudDrive} chevron={false} />
+        <Row icon="cloud" title={t.backups.where} value={where} chevron={false} />
+        {drive ? <Row icon="user" title={t.backups.account} value={status.account ?? "—"} chevron={false} /> : null}
         <Row icon="key" title={t.backups.protectedBy} value={t.backups.recoveryKey} chevron={false} />
+        {drive ? <Row icon="swap" title={t.backups.switchAccount} onPress={busy ? undefined : () => void switchAccount()} /> : null}
       </Group>
       <Note icon="shield" style={{ marginTop: 16 }}>
         {t.backups.note}
       </Note>
-      {status.on ? (
+      {deviceNote ? (
         <Note icon="info" style={{ marginTop: 8 }}>
-          {t.backups.deviceBackupNote}
+          {deviceNote}
         </Note>
       ) : null}
     </Screen>
   );
 }
 
-/** The status card: backed up (M39), waiting to upload, or couldn't back
- * up with the reason and the last good backup (M39b). */
+/** The status card: backed up (M39), waiting to upload (iCloud), or
+ * couldn't back up with the reason and the last good backup (M39b). Signed
+ * out of Google, the button signs in. */
 function StatusCard({ status, busy, onBackUp }: { status: CloudBackupStatus; busy: boolean; onBackUp: () => void }) {
   const { c } = useTheme();
   const t = useT();
   const { error, waiting, goodAt } = status;
+  const drive = cloudProvider === "gdrive";
+  const errors = drive ? t.backups.driveErrors : t.backups.errors;
+  const signIn = drive && error?.kind === "signed_out";
   const title = busy ? t.backups.backingUp : error ? t.backups.couldnt : waiting ? t.backups.waiting : goodAt ? t.backups.backedUp : t.backups.noneYet;
   const body = error
-    ? (t.backups.errors[error.kind] ?? t.backups.errors.other)
+    ? signIn && Platform.OS === "web"
+      ? t.backups.signedOutWeb
+      : (errors[error.kind] ?? errors.other)
     : waiting
       ? t.backups.waitingBody
       : goodAt
-        ? t.backups.when(dateTimeLabel(goodAt, t), t.backups.iCloudDrive)
+        ? t.backups.when(dateTimeLabel(goodAt, t), drive ? t.backups.googleDrive : t.backups.iCloudDrive)
         : null;
   const lastGood = error || waiting ? goodAt : null;
   return (
@@ -225,7 +323,12 @@ function StatusCard({ status, busy, onBackUp }: { status: CloudBackupStatus; bus
           ) : null}
         </View>
       </Inline>
-      <Button label={error ? t.backups.tryAgain : t.backups.backUpNow} icon={error ? "refresh" : "upload"} loading={busy} onPress={onBackUp} />
+      <Button
+        label={signIn ? t.backups.signIn : error ? t.backups.tryAgain : t.backups.backUpNow}
+        icon={signIn ? "user" : error ? "refresh" : "upload"}
+        loading={busy}
+        onPress={onBackUp}
+      />
       {lastGood ? (
         <T variant="caption" color={c.stone} style={{ marginTop: 12 }}>
           {t.backups.lastGood(dateTimeLabel(lastGood, t))}

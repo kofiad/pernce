@@ -5,6 +5,7 @@ import { fromBase64, parseDeviceList } from "@pernce/core";
 import { cloudBackupsOn } from "../data/cloudBackup";
 import { db } from "../db/client";
 import { backUpToCloud, cloudBackupsSupported } from "../lib/cloudBackups";
+import { ignoreCancelled } from "../lib/googleAuthShared";
 import { lastEncryptedBackup, shareEncryptedBackup } from "../lib/encryptedBackups";
 import { useData } from "../lib/hooks";
 import { requestSync, rotationDue, syncV2, timeAgo } from "../lib/syncV2";
@@ -236,14 +237,14 @@ export function SyncScreen() {
           </View>
         </Inline>
         <View style={{ gap: 12 }}>
-          {/* iPhone: automatic backups to iCloud Drive (M39a) are the better offer. */}
+          {/* Automatic backups to iCloud or Google Drive (M39a) are the better offer. */}
           {offerCloud ? <Button label="Turn on backups" icon="cloud" onPress={() => router.push("/backups")} /> : null}
           <Button
             label="Back up now"
             icon="upload"
             variant={backedUpAt || offerCloud ? "outline" : undefined}
             loading={busy === "backup"}
-            onPress={() => run("backup", async () => void (await (backupsOn ? backUpToCloud() : shareEncryptedBackup())))}
+            onPress={() => run("backup", async () => void (await (backupsOn ? backUpToCloud({ signIn: "backup" }).catch(ignoreCancelled) : shareEncryptedBackup())))}
           />
         </View>
         <T variant="caption" color={c.stone} style={{ marginTop: 12 }}>
