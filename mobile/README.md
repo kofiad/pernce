@@ -158,7 +158,8 @@ Its tests run in Node (`pnpm test`); the client against the real server is
 Every build makes encrypted backups (`../docs/backup-format.md`): a file to
 share from Your data (M25d) on every platform, and automatic backups to the
 user's own cloud: iCloud Drive on iPhone and iPad (#35), Google Drive on
-Android and the web (#36; design M39–M40a). `src/lib/cloudProvider.ts`
+Android and the web (#36; design M39–M40a), and a passkey can open
+them as well as the recovery key (#37, below). `src/lib/cloudProvider.ts`
 picks the cloud. A build without `GOOGLE_WEB_CLIENT_ID` has no automatic
 backups off iOS, and the Backups screen and its entry points are hidden
 there.
@@ -274,6 +275,74 @@ project):
    for the web exports. It's public (it ships in the app), not a secret.
    After changing it, export with `--clear` once: Metro can keep the old
    app config in its cache.
+
+### Passkeys (#37)
+
+A passkey can open backups as well as the recovery key (design M39e–M39g,
+M40b; format in `../docs/backup-format.md`). There's no server involved,
+and no WhatsApp-style server key: the passkey belongs to the `pernce.com`
+relying party (`PASSKEY_RP_ID`, `app.config.ts`) only so that its WebAuthn
+**PRF** output can be derived from. Turning it on (Backups → "Passkey", or
+"Also protect with a passkey" on M39a) creates a passkey, unlocks it once
+if creation didn't return PRF (Android, most browsers), and keeps only the
+derived X25519 public key and MAC key (`backup_passkey` meta), so automatic
+and background backups seal to it without a Face ID prompt. Every backup,
+cloud or shared file, then has a `passkey` method beside the `recovery` one.
+Restoring with "Use a passkey instead" (M40, and the file restore M25e)
+asks for that passkey, opens the backup with PRF alone, and keeps the
+passkey's values plus the recovery key's public values that the backup
+carries, so the new device's backups open with both. The recovery key
+stays mandatory: it's the only way in if the passkey is lost.
+
+- **Where it works**: iOS 18+, Android 14+ (API 34), and browsers whose
+  `PublicKeyCredential.getClientCapabilities()` reports `extension:prf`
+  (`src/lib/passkeys.ts`, `passkeys.web.ts`; the shared flow is
+  `passkeysShared.ts`). Anywhere else every passkey control is hidden,
+  with no message (M39g). A provider without PRF (some third-party
+  password managers, a security key without hmac-secret) gets M39f's card
+  and backups carry on with the recovery key.
+- **Native**: `react-native-passkeys` (ASAuthorization, Credential Manager).
+  The iOS entitlement `webcredentials:<PASSKEY_RP_ID>` comes from
+  `app.config.ts`; the domain has to serve the association files below.
+- **Web**: WebAuthn called directly. The store app on `pernce.com/app` is
+  in the relying party's domain. The personal app on `pernce.vercel.app` is
+  allowed by `https://pernce.com/.well-known/webauthn` (related origin
+  requests, Chrome and Safari 18+); a browser without that support fails
+  the passkey and keeps the recovery key. On `localhost` the relying party
+  is `localhost` (dev and the Playwright test).
+- **Residual risk** (research §6, §7.4): the passkey and the backup sit with
+  the same provider (iCloud Keychain and iCloud Drive, or Google Password
+  Manager and Drive). Both are end-to-end encrypted by the provider, but
+  whoever controls the account controls both.
+
+**Owner's steps, passkeys** (pernce.com's `/.well-known/` files are written
+by `web/scripts/well-known.mjs` during `build:store-app`; set these in its
+environment):
+
+1. `APPLE_TEAM_ID` (default `JMM68997D7`) and `APP_ID` (default
+   `com.pernce.app`) give `apple-app-site-association`
+   (`webcredentials.apps`). Rebuild the iOS app after any change to the
+   entitlement; Apple's CDN caches the file, so allow time after a deploy.
+2. `ANDROID_CERT_SHA256`: the SHA-256 fingerprints of every signing
+   certificate, comma-separated: Google Play's app signing key (Play
+   Console → App integrity), the upload/EAS key (`eas credentials`), and
+   the debug keystore for dev builds. Without it, `assetlinks.json` isn't
+   written and passkeys fail on Android (no crash: the recovery key still
+   works).
+3. `PASSKEY_ORIGINS` (default `https://pernce.vercel.app`): other web
+   origins allowed to use pernce.com passkeys.
+4. Deploy pernce.com (`deploy:store-app`), then check
+   `https://pernce.com/.well-known/apple-app-site-association` and
+   `/.well-known/assetlinks.json` return JSON.
+
+A fork sets `PASSKEY_RP_ID` to its own domain and serves the same files
+there.
+
+Testing passkeys needs two real devices on the same iCloud Keychain or
+Google account: turn the passkey on and back up on one; on the other,
+install, restore with "Use a passkey instead". The web is covered by
+`web/tests/e2e-backup/passkey.spec.ts` (Chromium's virtual authenticator
+with PRF; a wiped browser stands in for the new device).
 
 Testing on iOS needs a real iPhone signed in to iCloud: back up, delete the
 app, reinstall, restore. To see the quota error, fill the iCloud storage

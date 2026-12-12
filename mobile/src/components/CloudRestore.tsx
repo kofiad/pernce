@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import type { FoundBackup } from "../data/cloudBackup";
-import type { BackupProfile } from "../data/encryptedBackup";
+import { PASSKEY_MISMATCH, type BackupProfile } from "../data/encryptedBackup";
 import { dateTimeLabel } from "../i18n";
 import { cloudProvider, findBackupInCloud, restoreFromCloud } from "../lib/cloudBackups";
+import { canOpenWithPasskey, passkeyOpener } from "../lib/encryptedBackups";
 import { useT } from "../lib/i18n";
+import { isPasskeyCancelled } from "../lib/passkeysShared";
 import { syncEnabled } from "../lib/syncFeature";
 import { useTheme } from "../lib/theme";
 import { Actions, Button, ErrorCard, Field, IconButton, InsetNote, Screen, T } from "./ui";
@@ -32,6 +34,42 @@ export function useFoundBackup(enabled: boolean): FoundBackup | null | undefined
   return found;
 }
 
+/** True once it's known that this backup file opens with a passkey here
+ * (it has one, and this device can use passkeys): M40, M25e. */
+export function usePasskeyOpens(file: Uint8Array | null): boolean {
+  // Which file the answer is for, so a new file starts at false.
+  const [answer, setAnswer] = useState<{ file: Uint8Array; ok: boolean } | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (file) void canOpenWithPasskey(file).then((ok) => live && setAnswer({ file, ok }));
+    return () => {
+      live = false;
+    };
+  }, [file]);
+  return answer !== null && answer.file === file && answer.ok;
+}
+
+/** A restore error for the error card: a passkey that doesn't open the
+ * backup gets M40b's title and copy; anything else its own message. */
+export function restoreErrorOf(e: unknown, t: ReturnType<typeof useT>): { title: string; body: string } {
+  const message = e instanceof Error ? e.message : String(e);
+  if (message === PASSKEY_MISMATCH) return { title: t.backups.passkeyNoOpen, body: t.backups.passkeyNoOpenBody };
+  return { title: t.common.somethingWentWrong, body: message };
+}
+
+/** Restores with the backup's passkey: unlocks it, then runs `restore`
+ * with the opener. Closing the system sheet is not an error (null). */
+export async function withPasskey<T>(file: Uint8Array, restore: (opener: Awaited<ReturnType<typeof passkeyOpener>>) => T | Promise<T>): Promise<T | null> {
+  let opener;
+  try {
+    opener = await passkeyOpener(file);
+  } catch (e) {
+    if (isPasskeyCancelled(e)) return null;
+    throw e;
+  }
+  return restore(opener);
+}
+
 export function LookingForBackup() {
   const { c } = useTheme();
   const t = useT();
@@ -48,7 +86,8 @@ export function LookingForBackup() {
 }
 
 /** M40: restore the backup found in iCloud or Google Drive before the app
- * is set up. The data is imported here; the profile is set up by the caller
+ * is set up, with the recovery key or, when the backup has one and this
+ * device can use it, the passkey (M40b for one that doesn't open it). The data is imported here; the profile is set up by the caller
  * once it has offered to link sync, which opens the app. */
 export function CloudRestore({
   found,
@@ -62,18 +101,20 @@ export function CloudRestore({
   const { c } = useTheme();
   const t = useT();
   const [key, setKey] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<{ title: string; body: string } | null>(null);
+  const [busy, setBusy] = useState<"key" | "passkey" | null>(null);
+  const passkeyOpens = usePasskeyOpens(found.bytes);
 
-  async function restore() {
-    setBusy(true);
+  async function restore(by: "key" | "passkey") {
+    setBusy(by);
     setError(null);
     try {
-      const restored = await restoreFromCloud(found, key);
+      const restored = by === "key" ? await restoreFromCloud(found, key) : await withPasskey(found.bytes, (opener) => restoreFromCloud(found, opener));
+      if (!restored) return setBusy(null);
       onRestored({ profile: restored.profile, synced: restored.syncMeta !== null });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      setBusy(false);
+      setError(restoreErrorOf(e, t));
+      setBusy(null);
     }
   }
 
@@ -91,12 +132,20 @@ export function CloudRestore({
       <Field label={t.data.recoveryKeyLabel} value={key} onChangeText={setKey} lead="key" autoCapitalize="characters" autoCorrect={false} />
       {syncEnabled ? <InsetNote icon="info">{t.backups.restoreSyncNote}</InsetNote> : null}
       {error ? (
-        <ErrorCard title={t.common.somethingWentWrong} style={{ marginTop: 16 }}>
-          {error}
+        <ErrorCard title={error.title} style={{ marginTop: 16 }}>
+          {error.body}
         </ErrorCard>
       ) : null}
       <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
-        <Button label={busy ? t.backups.restoring : t.backups.restore} loading={busy} disabled={key.replace(/[\s-]/g, "").length < 52} onPress={restore} />
+        <Button
+          label={busy === "key" ? t.backups.restoring : t.backups.restore}
+          loading={busy === "key"}
+          disabled={busy !== null || key.replace(/[\s-]/g, "").length < 52}
+          onPress={() => void restore("key")}
+        />
+        {passkeyOpens ? (
+          <Button label={t.backups.usePasskey} variant="outline" icon="face" loading={busy === "passkey"} disabled={busy !== null} onPress={() => void restore("passkey")} />
+        ) : null}
         <Button label={t.backups.startFresh} variant="text" onPress={onSkip} />
       </Actions>
     </Screen>

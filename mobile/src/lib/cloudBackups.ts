@@ -29,7 +29,7 @@ import { db } from "../db/client";
 import { directoryUri } from "../db/databaseName";
 import { setBackgroundWork } from "./backgroundWork";
 import { cloudBackupsSupported, cloudProvider } from "./cloudProvider";
-import { backupSource, keepRecoveryKey } from "./encryptedBackups";
+import { backupSource, keepRestoredKeys, type passkeyOpener } from "./encryptedBackups";
 import { googleReturn, googleSession, googleSignOut, googleTokenRefused } from "./googleAuth";
 import { isSignInCancelled, type GoogleResume } from "./googleAuthShared";
 
@@ -132,7 +132,7 @@ async function backUp(signIn?: GoogleResume) {
     if (!source) throw coded("no_key");
     // Mark the data before the file is built: a change made meanwhile isn't in it.
     const version = dataVersion(db);
-    const file = makeEncryptedBackup(db, source.values, { syncMeta: source.syncMeta });
+    const file = makeEncryptedBackup(db, source.values, { syncMeta: source.syncMeta, passkey: source.passkey });
     await writeGenerations(store, file);
     recordCloudWritten(db, version);
     // Drive has it once the request returns; iCloud uploads later (refreshCloudStatus).
@@ -243,13 +243,14 @@ export async function switchGoogleAccount(): Promise<void> {
   await backUpToCloud({ signIn: "backup" });
 }
 
-/** Restores a found backup on a fresh install. Keeps the recovery key's
+/** Restores a found backup on a fresh install, with the recovery key as
+ * typed or the backup's passkey (passkeyOpener, #37). Keeps the keys'
  * public values and turns automatic backups on, so this device carries on
- * backing up to the same place with the same key. Throws a message fit to
+ * backing up to the same place with the same keys. Throws a message fit to
  * show (wrong key, damaged). */
-export async function restoreFromCloud(found: FoundBackup, recoveryKeyText: string) {
-  const restored = restoreEncryptedBackup(db, found.bytes, recoveryKeyText);
-  keepRecoveryKey(recoveryKeyText);
+export async function restoreFromCloud(found: FoundBackup, opener: string | Awaited<ReturnType<typeof passkeyOpener>>) {
+  const restored = restoreEncryptedBackup(db, found.bytes, opener);
+  keepRestoredKeys(opener, restored.recovery);
   await setAutomaticBackups(true);
   notifyChange();
   return restored;

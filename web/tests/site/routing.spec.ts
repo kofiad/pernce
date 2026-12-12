@@ -121,3 +121,18 @@ test("the old app files are gone from the root", async ({ request }) => {
     expect((await get(request, path)).status(), path).toBe(404);
   }
 });
+
+test("the passkey files are JSON at /.well-known/, and a missing one is a 404 (#37)", async ({ request }) => {
+  const aasa = await get(request, "/.well-known/apple-app-site-association");
+  expect(aasa.status()).toBe(200);
+  expect(aasa.headers()["content-type"]).toMatch(/^application\/json/);
+  expect((await aasa.json()).webcredentials.apps).toEqual(["JMM68997D7.com.pernce.app"]);
+  const related = await get(request, "/.well-known/webauthn");
+  expect(related.status()).toBe(200);
+  expect(related.headers()["content-type"]).toMatch(/^application\/json/);
+  expect((await related.json()).origins).toContain("https://pernce.vercel.app");
+  // No Android fingerprint in this build: no assetlinks.json, and no redirect into the app.
+  const links = await get(request, "/.well-known/assetlinks.json");
+  expect(links.status()).toBe(404);
+  expect(links.headers()["location"]).toBeUndefined();
+});

@@ -1,6 +1,6 @@
 import { bytesEqual, concatBytes, utf8Encode } from "./bytes";
 import { enc, EncReader } from "./enc";
-import { sha256 } from "./sha256";
+import { hkdfSha256, sha256 } from "./sha256";
 
 /** The encrypted backup file (docs/whatsapp-research.md 7.4, issue #34).
  *
@@ -13,17 +13,24 @@ import { sha256 } from "./sha256";
  *   method "recovery": wrapped = c || HMAC(recoveryAuth, c),
  *                      c = sealTo(recoveryPub, encaps, encapsAad)
  *              (the same values as sync recovery: one key opens both)
+ *   method "passkey" (#37): wrapped = enc("pernce-backup-passkey-v1",
+ *                      credentialId, prfSalt, c || HMAC(auth, c)),
+ *                      c = sealTo(passkeyPub, encaps, encapsAad), where
+ *                      passkeyPub and auth derive from the passkey's
+ *                      WebAuthn PRF output for prfSalt (backupPasskeyDerivations)
  *   chunk_i  = XChaCha20-Poly1305(root, noncePrefix || u64be(i), plaintext_i,
  *                                 chunkAad(fileId, i, final, SHA-256(header)))
  *              a STREAM construction: every chunk but the last is chunkSize
  *              bytes of plaintext; the last carries final = true, so a file
  *              cut short or with chunks moved doesn't open.
- *   content  = enc("pernce-backup-content-v1", json, syncMeta) where json is
- *              the app's export (mobile/src/data/backup.ts) and syncMeta the
- *              sync position, or empty.
+ *   content  = enc("pernce-backup-content-v1", compression, json, syncMeta,
+ *                  recovery) where json is the app's export
+ *              (mobile/src/data/backup.ts), syncMeta the sync position or
+ *              empty, and recovery the recovery key's public values (so a
+ *              device restored with a passkey seals to the same key).
  *
- * Sealing happens on the device; core gives the exact bytes. More methods
- * (a passkey, #37) add entries without re-encrypting the content. */
+ * Sealing happens on the device; core gives the exact bytes. Methods are
+ * entries in the header, so adding one never re-encrypts the content. */
 
 export const BACKUP_MAGIC = utf8Encode("PERNCEBK");
 export const BACKUP_FILE_VERSION = 1;
@@ -139,12 +146,19 @@ export type BackupCompression = "none" | "deflate-raw";
 
 const COMPRESSIONS: readonly BackupCompression[] = ["none", "deflate-raw"];
 
+/** The recovery key's public values the file was sealed to. A device that
+ * restores with a passkey (#37) never sees the recovery key, so it takes
+ * these from the content and its own backups open with the same key. */
+export type BackupRecoveryValues = { pub: Uint8Array; auth: Uint8Array };
+
 /** The content as it sits inside the file: `json` is the app's export
  * (`exportBackup()`), serialized and then compressed as `compression` says;
- * `syncMeta` is the sync position (uncompressed) or null. */
-export type BackupContent = { compression: BackupCompression; json: Uint8Array; syncMeta: Uint8Array | null };
+ * `syncMeta` is the sync position (uncompressed) or null; `recovery` the
+ * recovery key's public values, or null. */
+export type BackupContent = { compression: BackupCompression; json: Uint8Array; syncMeta: Uint8Array | null; recovery: BackupRecoveryValues | null };
 
-export const encodeBackupContent = (c: BackupContent) => enc("pernce-backup-content-v1", c.compression, c.json, c.syncMeta);
+export const encodeBackupContent = (c: BackupContent) =>
+  enc("pernce-backup-content-v1", c.compression, c.json, c.syncMeta, c.recovery ? enc("pernce-backup-recovery-v1", c.recovery.pub, c.recovery.auth) : null);
 
 export function parseBackupContent(bytes: Uint8Array): BackupContent {
   const r = new EncReader(bytes, "pernce-backup-content-v1");
@@ -152,6 +166,60 @@ export function parseBackupContent(bytes: Uint8Array): BackupContent {
   if (!COMPRESSIONS.includes(compression as BackupCompression)) throw new Error("This backup uses a compression this version of Pernce doesn't know.");
   const json = r.bytesField();
   const meta = r.bytesField();
+  const rec = r.bytesField();
   r.end();
-  return { compression: compression as BackupCompression, json, syncMeta: meta.length ? meta : null };
+  let recovery: BackupRecoveryValues | null = null;
+  if (rec.length) {
+    const rr = new EncReader(rec, "pernce-backup-recovery-v1");
+    recovery = { pub: rr.fixed(32), auth: rr.fixed(32) };
+    rr.end();
+  }
+  return { compression: compression as BackupCompression, json, syncMeta: meta.length ? meta : null, recovery };
+}
+
+/** The "passkey" method (#37, docs/backup-format.md). WhatsApp combines the
+ * passkey's PRF output with a server-held key; Pernce uses the PRF output
+ * alone (docs/whatsapp-research.md §6). A device that adds a passkey runs
+ * PRF once and keeps the X25519 public key and the MAC key (`auth`), as it
+ * keeps a recovery key's values, so automatic backups seal to it without
+ * asking for Face ID. Opening runs PRF again. */
+export type BackupPasskeyEntry = {
+  /** The WebAuthn credential id (raw bytes), so a restore can ask for it. */
+  credentialId: Uint8Array;
+  /** The PRF input (32 random bytes, chosen when the passkey was added). */
+  prfSalt: Uint8Array;
+  /** sealed || HMAC-SHA256(auth, sealed), as wrapRecovery. */
+  wrapped: Uint8Array;
+};
+
+export const BACKUP_PASSKEY_SALT_BYTES = 32;
+
+export function encodeBackupPasskeyEntry(e: BackupPasskeyEntry): Uint8Array {
+  if (e.credentialId.length < 1 || e.credentialId.length > 1023) throw new Error("Bad passkey credential id");
+  if (e.prfSalt.length !== BACKUP_PASSKEY_SALT_BYTES) throw new Error("A passkey PRF salt is 32 bytes");
+  return enc("pernce-backup-passkey-v1", e.credentialId, e.prfSalt, e.wrapped);
+}
+
+export function parseBackupPasskeyEntry(bytes: Uint8Array): BackupPasskeyEntry {
+  const r = new EncReader(bytes, "pernce-backup-passkey-v1");
+  const credentialId = r.bytesField();
+  const prfSalt = r.fixed(BACKUP_PASSKEY_SALT_BYTES);
+  const wrapped = r.bytesField();
+  r.end();
+  if (credentialId.length < 1 || credentialId.length > 1023) throw new Error("This backup's header is damaged.");
+  return { credentialId, prfSalt, wrapped };
+}
+
+/** From the passkey's PRF output (32 bytes, WebAuthn `prf.results.first`
+ * for the entry's salt): k = HKDF(prf, "pernce-backup-passkey-v1"), then
+ * an X25519 secret and a MAC key from k, as a recovery key gives its own
+ * (syncKeys.ts recoveryDerivations). */
+export function backupPasskeyDerivations(prfOutput: Uint8Array): { boxSecret: Uint8Array; auth: Uint8Array } {
+  if (prfOutput.length !== 32) throw new Error("A passkey PRF output is 32 bytes");
+  const none = new Uint8Array(0);
+  const k = hkdfSha256(prfOutput, none, utf8Encode("pernce-backup-passkey-v1"), 32);
+  return {
+    boxSecret: hkdfSha256(k, none, utf8Encode("pernce-backup-passkey-box-v1"), 32),
+    auth: hkdfSha256(k, none, utf8Encode("pernce-backup-passkey-auth-v1"), 32),
+  };
 }

@@ -8,6 +8,8 @@
 //   /app/              the store web app (assets: /app/index.html)
 //   /app/<route>       a client-side route of the app: /app/index.html, 200
 //   /app/<file>        app files (assets)
+//   /.well-known/*     passkey files (assets, scripts/well-known.mjs); a
+//                      miss is a 404, never a redirect into the app
 //
 // Links from before the landing page existed (pernce.com/settings) had the
 // app at the root: they 301 to the same path under /app. A miss with a file
@@ -77,6 +79,7 @@ export async function handle(request: Request, env: SiteEnv): Promise<Response> 
   }
   if (pathname.startsWith("/app/")) return notFound();
   if (pathname === "/api" || pathname.startsWith("/api/")) return notFound();
+  if (pathname.startsWith("/.well-known/")) return notFound();
   if (!hasExtension(pathname)) return redirect(`/app${pathname}${search}`);
   return notFound();
 }

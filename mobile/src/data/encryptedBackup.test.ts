@@ -8,7 +8,15 @@ import { formatRecoveryKey } from "../sync/recoveryKey";
 import { createAccount, listAccounts } from "./accounts";
 import { exportBackup } from "./backup";
 import { listCategories } from "./categories";
-import { encryptBackupContent, makeEncryptedBackup, openEncryptedBackup, recoveryValuesOf, restoreEncryptedBackup } from "./encryptedBackup";
+import {
+  backupPasskeyOf,
+  encryptBackupContent,
+  makeEncryptedBackup,
+  openEncryptedBackup,
+  passkeyValuesOf,
+  recoveryValuesOf,
+  restoreEncryptedBackup,
+} from "./encryptedBackup";
 import { setupProfile } from "./profile";
 import { createTestDb } from "./test-utils";
 import { createTransaction, listTransactions } from "./transactions";
@@ -75,7 +83,7 @@ test("the wrong key, a damaged or cut file, swapped chunks and other files are a
   const key = keyBytes();
   const values = recoveryValuesOf(key);
   // Three chunks of content (built directly so the size is controlled).
-  const content = encodeBackupContent({ compression: "none", json: utf8Encode("x".repeat(BACKUP_CHUNK_BYTES * 2 + 100)), syncMeta: null });
+  const content = encodeBackupContent({ compression: "none", json: utf8Encode("x".repeat(BACKUP_CHUNK_BYTES * 2 + 100)), syncMeta: null, recovery: null });
   const file = encryptBackupContent(content, values, Date.now());
   assert.equal(splitBackupFile(file).chunks.length, 3);
   assert.equal(openEncryptedBackup(file, formatRecoveryKey(key)).json.length, BACKUP_CHUNK_BYTES * 2 + 100);
@@ -140,16 +148,17 @@ test("raw DEFLATE round-trips through the content format", () => {
   const json = utf8Encode(JSON.stringify({ note: "the quick brown fox ".repeat(100) }));
   const deflated = deflateSync(json);
   assert.ok(deflated.length < json.length);
-  const content = encodeBackupContent({ compression: "deflate-raw", json: deflated, syncMeta: utf8Encode('{"cursor":1}') });
+  const content = encodeBackupContent({ compression: "deflate-raw", json: deflated, syncMeta: utf8Encode('{"cursor":1}'), recovery: { pub: new Uint8Array(32).fill(1), auth: new Uint8Array(32).fill(2) } });
   const parsed = parseBackupContent(content);
   assert.equal(parsed.compression, "deflate-raw");
   assert.deepEqual(inflateSync(parsed.json), json);
   assert.equal(utf8Decode(parsed.syncMeta!), '{"cursor":1}');
+  assert.deepEqual(parsed.recovery, { pub: new Uint8Array(32).fill(1), auth: new Uint8Array(32).fill(2) });
 });
 
 test("a bad compression tag is rejected", () => {
   // Hand-built content with an unknown compression value.
-  const content = encodeBackupContent({ compression: "none", json: utf8Encode("{}"), syncMeta: null });
+  const content = encodeBackupContent({ compression: "none", json: utf8Encode("{}"), syncMeta: null, recovery: null });
   const bad = new TextDecoder("latin1").decode(content).replace("none", "gzip!");
   assert.throws(() => parseBackupContent(new TextEncoder().encode(bad)), /compression/);
 });
@@ -162,7 +171,7 @@ test("backup file test vector (docs/backup-format.md)", () => {
   setRandomSource((len) => Uint8Array.from({ length: len }, () => n++ & 0xff));
   try {
     const recoveryKey = new Uint8Array(32).fill(0x42);
-    const content = encodeBackupContent({ compression: "none", json: utf8Encode('{"v":2}'), syncMeta: utf8Encode('{"cursor":7}') });
+    const content = encodeBackupContent({ compression: "none", json: utf8Encode('{"v":2}'), syncMeta: utf8Encode('{"cursor":7}'), recovery: null });
     const file = encryptBackupContent(content, recoveryValuesOf(recoveryKey), 1_765_000_000_000);
     assert.equal(toHex(file), VECTOR_FILE_HEX);
 
@@ -170,6 +179,68 @@ test("backup file test vector (docs/backup-format.md)", () => {
     assert.equal(opened.json, '{"v":2}');
     assert.equal(opened.syncMeta, '{"cursor":7}');
     assert.equal(opened.createdAt, 1_765_000_000_000);
+  } finally {
+    setRandomSource((len) => webcrypto.getRandomValues(new Uint8Array(len)));
+  }
+});
+
+test("a backup with a passkey opens with its PRF output or the recovery key (#37)", async () => {
+  const a = await createTestDb();
+  setupProfile(a, { name: "Ama", baseCurrency: "GHS" });
+  createAccount(a, { name: "Wave", type: "mobile_money", currency: "XOF", color: "primary", openingBalance: 5000_00 });
+  const key = keyBytes();
+  const credentialId = keyBytes().subarray(0, 20);
+  const salt = keyBytes();
+  const prf = keyBytes();
+  const passkey = passkeyValuesOf(credentialId, salt, prf);
+  const file = makeEncryptedBackup(a, recoveryValuesOf(key), { passkey });
+
+  assert.deepEqual(splitBackupFile(file).header.methods.map((m) => m.kind), ["recovery", "passkey"]);
+  assert.deepEqual(backupPasskeyOf(file), { credentialId, prfSalt: salt });
+
+  // A new device: the passkey alone restores it, and the recovery key still does.
+  const b = await createTestDb();
+  const restored = restoreEncryptedBackup(b, file, { prf });
+  assert.deepEqual(listAccounts(b).map((x) => x.name), ["Wave"]);
+  // It carries the recovery key's public values, so the new device's own
+  // backups open with the same recovery key.
+  assert.deepEqual(restored.recovery, recoveryValuesOf(key));
+  assert.equal(JSON.parse(openEncryptedBackup(file, formatRecoveryKey(key)).json).profile.name, "Ama");
+
+  // Another passkey's PRF output (or another salt's) doesn't open it.
+  assert.throws(() => openEncryptedBackup(file, { prf: keyBytes() }), /passkey doesn't open/);
+  assert.throws(() => openEncryptedBackup(file, { prf: new Uint8Array(16) }), /32 bytes/);
+
+  // Without a passkey there is none to ask for, and PRF can't open it.
+  const plain = makeEncryptedBackup(a, recoveryValuesOf(key));
+  assert.equal(backupPasskeyOf(plain), null);
+  assert.throws(() => openEncryptedBackup(plain, { prf }), /can't be opened with a passkey/);
+});
+
+test("the passkey entry's MAC is checked before anything is opened", async () => {
+  const a = await createTestDb();
+  const prf = keyBytes();
+  const real = passkeyValuesOf(new Uint8Array([1, 2, 3]), keyBytes(), prf);
+  // Sealed to the right public key, but MACed with a key that isn't the passkey's.
+  const forged = { ...real, auth: keyBytes() };
+  const file = makeEncryptedBackup(a, recoveryValuesOf(keyBytes()), { passkey: forged });
+  assert.throws(() => openEncryptedBackup(file, { prf }), /passkey doesn't open/);
+});
+
+test("passkey backup test vector (docs/backup-format.md)", () => {
+  let n = 0;
+  setRandomSource((len) => Uint8Array.from({ length: len }, () => n++ & 0xff));
+  try {
+    const recoveryKey = new Uint8Array(32).fill(0x42);
+    const prf = new Uint8Array(32).fill(0x50);
+    const passkey = passkeyValuesOf(new Uint8Array(16).fill(0xc1), new Uint8Array(32).fill(0x5a), prf);
+    assert.equal(toHex(passkey.pub), VECTOR_PASSKEY_PUB_HEX);
+    const values = recoveryValuesOf(recoveryKey);
+    const content = encodeBackupContent({ compression: "none", json: utf8Encode('{"v":2}'), syncMeta: null, recovery: { pub: values.recoveryPub, auth: values.recoveryAuth } });
+    const file = encryptBackupContent(content, values, 1_765_000_000_000, passkey);
+    assert.equal(toHex(file), VECTOR_PASSKEY_FILE_HEX);
+    assert.equal(openEncryptedBackup(file, { prf }).json, '{"v":2}');
+    assert.equal(openEncryptedBackup(file, formatRecoveryKey(recoveryKey)).json, '{"v":2}');
   } finally {
     setRandomSource((len) => webcrypto.getRandomValues(new Uint8Array(len)));
   }
@@ -183,5 +254,7 @@ test("raw DEFLATE test vector (docs/backup-format.md)", () => {
   assert.deepEqual(inflateSync(deflateSync(input)), input);
 });
 
-const VECTOR_FILE_HEX = "5045524e4345424b00000168000000107065726e63652d6261636b75702d763100000008000000000000000100000010000102030405060708090a0b0c0d0e0f000000080000019af232b20000000008000000000001000000000008000000000000000100000008000000000000003f00000010505152535455565758595a5b5c5d5e5f00000048606162636465666768696a6b6c6d6e6f7071727374757677cbcbea0e2ec8e9b68ccc4c679e93ce26cd79022d90c77126a0833d16f56a271e922710bb0f19a58fc50c97aeaf6919b7000000080000000000000001000000087265636f76657279000000887ea13ddfcbacd8a13542dece890886486fb8024d0d3cc7f95ed8bb4efad66b7398999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaff9d68fc623bdb47dc809fe93cb00d5d2ffbb9625be50575d2ea96c71ada4c038cadd397e3259d486d7331571b9474c92a01935874342095872f3f08615025ec4317b864aa7734b274dbba04f479f924ea1b2d36b4941b2ab03374cdc231b8495ba91dd3b226ab5b3277bde38fa2f6b2ce5377ea64c73e33b21976c821c128b4c648c18238721f6a840b2a449de23ded6d827bcd1c9d045afa8689474a66f9a";
 const VECTOR_DEFLATE_HEX = "2b482dca4b4e259e0400";
+const VECTOR_PASSKEY_PUB_HEX = "4d164ac38d0a000a98e40b23b67fdd9cd96ed4b0ae081d0238beb881578f6130";
+const VECTOR_PASSKEY_FILE_HEX = "5045524e4345424b00000257000000107065726e63652d6261636b75702d763100000008000000000000000100000010000102030405060708090a0b0c0d0e0f000000080000019af232b20000000008000000000001000000000008000000000000000100000008000000000000009c00000010505152535455565758595a5b5c5d5e5f00000048606162636465666768696a6b6c6d6e6f7071727374757677cbcbea0e2ec8e9b68ccc4c679e93ce26cd79022d90c77126a0833d16f56a271e922710bb0f19a58fc50c97aeaf6919b7000000080000000000000002000000087265636f76657279000000887ea13ddfcbacd8a13542dece890886486fb8024d0d3cc7f95ed8bb4efad66b7398999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaff9d68fc623bdb47dc809fe93cb00d5d2ffbb9625be50575d2ea96c71ada4c038cadd397e3259d486d7331571b9474c92a01935874342095872f3f08615025ec4317b864aa7734b274dbba04f479f924e00000007706173736b6579000000e0000000187065726e63652d6261636b75702d706173736b65792d763100000010c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1000000205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a000000883f3e5f6d86926c9c128cf84581574f96840d98ee5ab53b1ec3b76e2bb25b945ed0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e751a96e2b506b6657fb1377f70dd120f5cf738e114c53ff44d33759a8f4dd8832ecb7c2f1ce822b360fc9ddc1b898230d9ba4d4baa5258c779341428395bf37e31b4e0850828ab66cc698102a734189fba1b2d36b4941b2ab03374cdc231b8495ba91dd3b226ab5b3277bde38fa2f6b2ce5377ea64c73e33b21976c821c128b4c648c1458a542e6da33ddcf1b8166cd26625b74d445bd4b7c837b1e7f32c97e593f300f4853151e5b3e8de536eca94c92d4dd40649746fb14fe40bde2fecc9a0574a535f3d12c164084500f12284da349c99c81d838994854374e4bb99a77c6cc8cf60b514b68463da131fe2682518bd93341f56363b3b242169c303b";
+const VECTOR_FILE_HEX = "5045524e4345424b00000168000000107065726e63652d6261636b75702d763100000008000000000000000100000010000102030405060708090a0b0c0d0e0f000000080000019af232b20000000008000000000001000000000008000000000000000100000008000000000000004300000010505152535455565758595a5b5c5d5e5f00000048606162636465666768696a6b6c6d6e6f7071727374757677cbcbea0e2ec8e9b68ccc4c679e93ce26cd79022d90c77126a0833d16f56a271e922710bb0f19a58fc50c97aeaf6919b7000000080000000000000001000000087265636f76657279000000887ea13ddfcbacd8a13542dece890886486fb8024d0d3cc7f95ed8bb4efad66b7398999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaff9d68fc623bdb47dc809fe93cb00d5d2ffbb9625be50575d2ea96c71ada4c038cadd397e3259d486d7331571b9474c92a01935874342095872f3f08615025ec4317b864aa7734b274dbba04f479f924ea1b2d36b4941b2ab03374cdc231b8495ba91dd3b226ab5b3277bde38fa2f6b2ce5377ea64c73e33b21976c821c128b4c648c18238721f6a840b2a449de23de450776167d151e00c982d780cd933a9635d57d1c";
