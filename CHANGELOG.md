@@ -68,6 +68,19 @@ release pages are not public.
   10 guesses per email a day, however many codes are sent. A device whose
   clock runs ahead no longer makes the next key rotation fail, or stop
   later devices in "Sync is paused".
+- **Sync integrity: a state digest across devices** (#40). Each device
+  keeps an LtHash digest of the synced data the relay has carried, signs
+  it with the relay position in its head report, and compares it with the
+  other devices' on every sync; a device that holds different data at the
+  same position re-syncs from another device, and rows only it had are
+  sent again. Each key renewal commits to that digest too, so a server
+  that drops one device's change across a renewal, or adds one under an
+  old key afterwards, stops sync in "Sync is paused". Handoff snapshots
+  carry the digest's state. **Breaking:** head reports, key transitions
+  and snapshots are new formats (`pernce-head-v2`, `pernce-rotate-v2`,
+  `pernce-snapshot-v2`); server migration 0008 erases every sync account
+  (devices get "link again"; their local data stays), and the mobile app
+  adds the `sync_stream_state` table (migration 0007).
 - pernce.com describes sync as live and free (#39): the landing page's
   privacy band says how linking, the 30-day relay and backups work, and
   the privacy notice names the sync relay (Cloudflare, what it keeps and

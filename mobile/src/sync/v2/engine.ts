@@ -4,8 +4,9 @@ import type { DB } from "../../data/db";
 import { SyncV2Error } from "./api";
 import { postHead, rotate, rotationDue } from "./account";
 import { nowOf, type V2Context } from "./context";
-import { answerHandoff, drainOutbox, fillOutbox, importHandoff, pullAll } from "./relay";
-import { getV2Account, getV2State, recordV2Result, setV2State, setUntrusted } from "./store";
+import { fromBase64, parseDeviceList } from "@pernce/core";
+import { answerHandoff, askForHandoff, drainOutbox, fillOutbox, importHandoff, pullAll } from "./relay";
+import { getTrust, getV2Account, getV2State, handoffWanted, recordV2Result, setV2State, setUntrusted } from "./store";
 import { adoptKeys, DeviceOut, KeysExpired, KeysUntrusted, requireTrust } from "./trust";
 
 /** One sync v2 run (docs/sync-v2-plan.md 4.5, 4.10, 4.11): pull and merge,
@@ -56,7 +57,9 @@ async function syncOnce(ctx: V2Context, opts: { foreground: boolean }): Promise<
   let pulled = await pullAll(ctx, secrets);
   let handoffs = 0;
   const page = pulled.page;
-  if (page && !pulled.gap && !pulled.expired) {
+  // A device waiting for a handoff doesn't trust its own state enough to
+  // hand it to another (two diverged devices would swap states).
+  if (page && !pulled.gap && !pulled.expired && !handoffWanted(ctx.db)) {
     for (const target of page.handoffRequests) {
       if (target !== secrets.deviceId && (await answerHandoff(ctx, secrets, pulled.bundle, target))) handoffs++;
     }
@@ -65,6 +68,11 @@ async function syncOnce(ctx: V2Context, opts: { foreground: boolean }): Promise<
     const again = await pullAll(ctx, secrets);
     pulled = { ...again, applied: again.applied + pulled.applied, rejected: again.rejected + pulled.rejected };
   }
+  // Another device holds a different state at the same seq (4.12). Only
+  // one side re-syncs, the one with the higher id, so the two never just
+  // swap; it takes a handoff from whichever device answers.
+  const divergent = pulled.divergent;
+  if (divergent.some((id) => secrets.deviceId > id)) await askForHandoff(ctx);
 
   const tooLarge = fillOutbox(ctx.db, secrets.deviceId);
   let pushed = 0;
@@ -87,7 +95,26 @@ async function syncOnce(ctx: V2Context, opts: { foreground: boolean }): Promise<
   if (tooLarge > 0) throw new Error(`${tooLarge} change${tooLarge === 1 ? " is" : "s are"} too large to sync (very long notes?).`);
   if (pulled.expired) throw new Error("This device was away too long. It's catching up from another device.");
   if (pulled.gap) throw new Error("Some changes from another device are missing. Retrying.");
+  if (divergent.length > 0) {
+    const names = divergent.map((id) => deviceName(ctx, id));
+    throw new Error(
+      divergent.some((id) => secrets.deviceId > id)
+        ? `The synced data on this device differs from ${names.join(", ")}. Fetching a fresh copy from another device.`
+        : `The synced data on ${names.join(", ")} differs from this device. It's fetching a fresh copy.`,
+    );
+  }
   return { ok: true, pulled: pulled.applied, pushed, rejected: pulled.rejected, rotation, handoffs };
+}
+
+function deviceName(ctx: V2Context, id: string): string {
+  try {
+    const trust = getTrust(ctx.db);
+    const d = trust && parseDeviceList(fromBase64(trust.listBytes)).devices.find((x) => x.id === id);
+    if (d) return d.name;
+  } catch {
+    // fall through
+  }
+  return "another device";
 }
 
 function describe(ctx: V2Context, e: unknown): string {

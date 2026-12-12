@@ -95,8 +95,14 @@ past a rotation, hand a device keys it made itself, or change a record,
 tombstone or HLC. It can withhold or delete things, and, together with a
 removed device, fork the key chain for devices that were offline during
 the removal: devices sign head reports and compare them, and stop syncing
-in "Sync is paused" when one disagrees. The full threat model is in the
-plan, 4.9.
+in "Sync is paused" when one disagrees. Dropping, holding back or adding
+batches for some devices only is caught too (#40, plan 4.12): each device
+keeps a digest of the synced data the relay carried, signs it with its
+position in its head report, and compares it with the others' on every
+sync; a device whose data differs re-syncs from another device. Each key
+renewal commits to that digest, so a batch dropped across a renewal, or
+one added under an old key afterwards, stops sync in "Sync is paused".
+The full threat model is in the plan, 4.9.
 
 ## Limits
 

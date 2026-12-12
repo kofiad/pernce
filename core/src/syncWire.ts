@@ -54,7 +54,8 @@ export type AccountState = {
 export type EnvelopeWire = { data: B64; seed: B64 };
 export type SignedListWire = { listBytes: B64; listSig: B64 };
 export type TransitionWire = { transitionBytes: B64; sig: B64 };
-export type HeadReportWire = { deviceId: string; keyVersion: number; chainHead: B64; sig: B64 };
+/** A signed head report (core headReportMessage, pernce-head-v2). */
+export type HeadReportWire = { deviceId: string; keyVersion: number; chainHead: B64; appliedSeq: number; stateDigest: B64; sig: B64 };
 
 // ---- account creation (4.2) ----
 
@@ -121,7 +122,7 @@ export type RotateRequest = SignedListWire & {
   newRecoveryKey: boolean;
 };
 
-export type HeadRequest = { keyVersion: number; chainHead: B64; sig: B64 };
+export type HeadRequest = { keyVersion: number; chainHead: B64; appliedSeq: number; stateDigest: B64; sig: B64 };
 
 // ---- linking (4.4) ----
 
@@ -193,6 +194,9 @@ export type PullBatchesResponse = AccountState & {
   hasMore: boolean;
   /** the account's latest seq when this page was read */
   seq: number;
+  /** every device's head report, on the last page only (hasMore false),
+   * so each sync compares state digests (4.12) */
+  heads: HeadReportWire[];
 };
 
 export type CreateHandoffRequest = {

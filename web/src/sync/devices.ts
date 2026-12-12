@@ -1,7 +1,8 @@
 import { and, asc, eq, gt } from "drizzle-orm";
 import { bytesEqual } from "@pernce/core/bytes";
+import { STATE_DIGEST_BYTES } from "@pernce/core/syncDigest";
 import { diffDeviceLists, headReportMessage, parseTransition, SYNC_V2_LIMITS, type KeyTransition } from "@pernce/core/syncKeys";
-import { type DevicesResponse, type HeadReportWire, type KeysResponse, type RotateRequest } from "@pernce/core/syncWire";
+import { type DevicesResponse, type HeadReportWire, type HeadRequest, type KeysResponse, type RotateRequest } from "@pernce/core/syncWire";
 import { syncAccounts, syncDevices, syncKeyTransitions, type SyncDevice } from "../db/schema";
 import { runBatch } from "../db/batch";
 import type { SyncContext } from "./context";
@@ -27,8 +28,10 @@ import type { AccessClaims } from "./tokens";
  * the security: every accepted list is signed by the account key and
  * differs from the current one only as its endpoint allows. */
 
-function headOf(d: SyncDevice): HeadReportWire | null {
-  return d.headKeyVersion !== null && d.headChain && d.headSig ? { deviceId: d.id, keyVersion: d.headKeyVersion, chainHead: d.headChain, sig: d.headSig } : null;
+export function headOf(d: SyncDevice): HeadReportWire | null {
+  return d.headKeyVersion !== null && d.headChain && d.headSig && d.headAppliedSeq !== null && d.headDigest
+    ? { deviceId: d.id, keyVersion: d.headKeyVersion, chainHead: d.headChain, appliedSeq: d.headAppliedSeq, stateDigest: d.headDigest, sig: d.headSig }
+    : null;
 }
 
 async function deviceRows(ctx: SyncContext, accountId: string) {
@@ -102,18 +105,21 @@ export async function changeDevices(kind: ListChangeKind, claims: AccessClaims, 
   return { listVersion: list.listVersion };
 }
 
-/** Stores this device's signed view of the key chain (fork detection, 4.5). */
-export async function postHead(claims: AccessClaims, input: { keyVersion: number; chainHead: string; sig: string }, ctx: SyncContext): Promise<void> {
+/** Stores this device's signed view of the key chain (fork detection, 4.5)
+ * and of the state at a relay seq (the state digest, 4.12). */
+export async function postHead(claims: AccessClaims, input: HeadRequest, ctx: SyncContext): Promise<void> {
   const account = await loadAccount(ctx, claims.accountId);
   if (input.keyVersion > account.keyVersion) throw badRequest("That key version doesn't exist yet.");
+  if (input.appliedSeq > account.seq) throw badRequest("That seq doesn't exist yet.");
   const [device] = await ctx.db.select().from(syncDevices).where(eq(syncDevices.id, claims.deviceId)).limit(1);
   if (!device) throw badRequest("Unknown device.");
   const chainHead = bytes(input.chainHead, "chainHead", 32);
-  const message = headReportMessage(claims.deviceId, input.keyVersion, chainHead);
+  const stateDigest = bytes(input.stateDigest, "stateDigest", STATE_DIGEST_BYTES);
+  const message = headReportMessage({ deviceId: claims.deviceId, keyVersion: input.keyVersion, chainHead, appliedSeq: input.appliedSeq, stateDigest });
   if (!(await verifyEd25519(bytes(input.sig, "sig", 64), message, bytes(device.signPublicKey, "signPublicKey", 32)))) throw invalidSignature("head report");
   await ctx.db
     .update(syncDevices)
-    .set({ headKeyVersion: input.keyVersion, headChain: input.chainHead, headSig: input.sig })
+    .set({ headKeyVersion: input.keyVersion, headChain: input.chainHead, headAppliedSeq: input.appliedSeq, headDigest: input.stateDigest, headSig: input.sig })
     .where(eq(syncDevices.id, claims.deviceId));
 }
 
@@ -137,6 +143,8 @@ export async function rotate(claims: AccessClaims, input: RotateRequest, ctx: Sy
   if (t.fromVersion !== account.keyVersion || t.toVersion !== account.keyVersion + 1) throw badRequest("The transition must go from the current key version to the next.");
   if (!bytesEqual(t.newPub, newPub)) throw badRequest("The transition's new key isn't accountPublicKey.");
   if (Number(t.cutoffHlc.slice(0, 13)) > ctx.now() + SYNC_V2_LIMITS.cutoffAheadMs) throw badRequest("The transition's cutoff is in the future.");
+  // The digest commits to the state at this seq; devices check it (4.12).
+  if (t.seq !== input.pulledSeq) throw badRequest("The transition's seq isn't pulledSeq.");
 
   const { list, listBytes, listSig } = await checkSignedList(ctx, input, newPub);
   if (list.listVersion !== account.listVersion + 1) throw devicesChanged();

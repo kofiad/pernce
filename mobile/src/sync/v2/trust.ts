@@ -19,7 +19,9 @@ import {
 } from "@pernce/core";
 import { nowOf, type DeviceKeys, type V2Context } from "./context";
 import { checkEnvelopeData, verifyEd25519 } from "../keys";
+import { noteTransitions } from "./digest";
 import {
+  getCursor,
   getSealedBundle,
   getTrust,
   setSealedBundle,
@@ -156,6 +158,8 @@ export async function adoptKeys(ctx: V2Context, device: DeviceKeys, keys: KeysRe
       return untrusted(ctx, { kind: "keys", detail: (e as Error).message });
     }
     bundle = opened.bundle;
+    const mismatch = noteTransitions(ctx.db, steps.map((s) => s.transition), getCursor(ctx.db));
+    if (mismatch) return untrusted(ctx, { kind: "record", detail: digestMismatchDetail(mismatch) });
     const heads = { ...trust.chainHeads };
     for (const s of steps) heads[s.transition.toVersion] = toBase64(s.chainHead);
     next = { ...trust, accountPub: keys.accountPublicKey, keyVersion: keys.keyVersion, chainHeads: heads };
@@ -179,16 +183,32 @@ export async function adoptKeys(ctx: V2Context, device: DeviceKeys, keys: KeysRe
 
 /** Fork detection (D9): every head report from a device this device has
  * ever seen must be signed by it and agree with this device's chain head
- * for that version. */
-export function checkHeads(ctx: V2Context, trust: Trust, heads: HeadReportWire[]) {
+ * for that version. Returns the reports that checked out, whose state
+ * digests the caller may compare (4.12). */
+export function checkHeads(ctx: V2Context, trust: Trust, heads: HeadReportWire[]): HeadReportWire[] {
+  const good: HeadReportWire[] = [];
   for (const h of heads) {
     const signPub = trust.seenDevices[h.deviceId];
     const mine = trust.chainHeads[h.keyVersion];
     if (!signPub || !mine) continue;
-    const ok = verifyEd25519(fromBase64(h.sig), headReportMessage(h.deviceId, h.keyVersion, fromBase64(h.chainHead)), fromBase64(signPub));
+    let message: Uint8Array;
+    try {
+      message = headReportMessage({ deviceId: h.deviceId, keyVersion: h.keyVersion, chainHead: fromBase64(h.chainHead), appliedSeq: h.appliedSeq, stateDigest: fromBase64(h.stateDigest) });
+    } catch {
+      return untrusted(ctx, { kind: "fork", deviceId: h.deviceId });
+    }
+    const ok = verifyEd25519(fromBase64(h.sig), message, fromBase64(signPub));
     if (!ok || h.chainHead !== mine) untrusted(ctx, { kind: "fork", deviceId: h.deviceId });
+    good.push(h);
   }
+  return good;
 }
+
+/** keys_untrusted detail for a rotation whose oldStateDigest isn't this
+ * device's state at its seq: a batch dropped, or one injected under the
+ * old key (4.12). */
+export const digestMismatchDetail = (m: { fromVersion: number; seq: number }) =>
+  `the synced data at seq ${m.seq} doesn't match what the device that renewed key version ${m.fromVersion} saw (a change was dropped or added by the server)`;
 
 /** The cutoffs of every older key version, from the bundle's keyring. */
 export function cutoffsOf(bundle: Bundle): Map<number, string> {

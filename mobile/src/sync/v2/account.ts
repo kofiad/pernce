@@ -51,9 +51,11 @@ import {
   wrapRecoveryBundle,
 } from "../keys";
 import { answerHandoff, pullAll } from "./relay";
+import { checkpoint, getDigest, headClaim, noteOwnRotation, resetStream, stateKnown } from "./digest";
 import {
   clearV2,
   getSealedSeed,
+  getCursor,
   setCursor,
   setFirstCatchUp,
   setHandoffWanted,
@@ -158,6 +160,10 @@ async function join(
     setCursor(tx, input.cursor);
     setHandoffWanted(tx, input.wantHandoff);
     setFirstCatchUp(tx, !!input.firstCatchUp);
+    // The device knows the whole stream only if it starts at its beginning
+    // (a new account, a start over, a recovery before anything was pruned);
+    // a linked device learns it from its handoff (4.12).
+    resetStream(tx, !input.wantHandoff && !(input.firstCatchUp && input.cursor > 0));
     setV2State(tx, "on");
     queueEverything({ ...ctx, db: tx });
   });
@@ -167,15 +173,18 @@ async function join(
   notifyChange();
 }
 
-/** Posts this device's signed view of the chain, if it changed (D9). */
+/** Posts this device's signed view of the chain (D9) and its state digest
+ * at its cursor (4.12), if either changed. */
 export async function postHead(ctx: V2Context, secrets: DeviceKeys) {
   const trust = requireTrust(ctx);
   const head = trust.chainHeads[trust.keyVersion];
-  const mark = `${trust.keyVersion}:${head}`;
+  const claim = headClaim(ctx.db, getCursor(ctx.db));
+  const stateDigest = toBase64(claim.stateDigest);
+  const mark = `${trust.keyVersion}:${head}:${claim.appliedSeq}:${stateDigest}`;
   if (getMeta(ctx.db, "v2_head_posted") === mark) return;
   const chainHead = fromBase64(head);
-  const sig = await secrets.sign(headReportMessage(secrets.deviceId, trust.keyVersion, chainHead));
-  await ctx.api.postHead({ keyVersion: trust.keyVersion, chainHead: head, sig: toBase64(sig) });
+  const sig = await secrets.sign(headReportMessage({ deviceId: secrets.deviceId, keyVersion: trust.keyVersion, chainHead, ...claim }));
+  await ctx.api.postHead({ keyVersion: trust.keyVersion, chainHead: head, appliedSeq: claim.appliedSeq, stateDigest, sig: toBase64(sig) });
   setHeadPosted(ctx.db, mark);
 }
 
@@ -546,13 +555,16 @@ async function rotateWithSeed(ctx: V2Context, secrets: DeviceKeys, seed: Uint8Ar
       return { recoveryKey: null };
     }
     const pulled = await pullAll(ctx, secrets);
-    if (pulled.gap || pulled.expired || !pulled.page) throw new Error("This device isn't caught up yet. Sync, then try again.");
+    if (pulled.gap || pulled.expired || !pulled.page || getCursor(ctx.db) !== pulled.page.seq) throw new Error("This device isn't caught up yet. Sync, then try again.");
     const bundle = pulled.bundle;
+    // The transition commits to the state at the seq it rotates at (4.12).
+    const seq = pulled.page.seq;
+    const oldStateDigest = stateKnown(ctx.db) ? getDigest(ctx.db) : null;
     const cutoffHlc = rotationCutoff(ctx.db, nowOf(ctx));
     const nextAccount = newSignKey();
     const current = parseDeviceList(fromBase64(requireTrust(ctx).listBytes));
     const listVersion = requireTrust(ctx).listVersion + 1;
-    const transitionBytes = encodeTransition({ fromVersion: bundle.keyVersion, toVersion: bundle.keyVersion + 1, newPub: nextAccount.pub, listVersion, cutoffHlc });
+    const transitionBytes = encodeTransition({ fromVersion: bundle.keyVersion, toVersion: bundle.keyVersion + 1, newPub: nextAccount.pub, listVersion, cutoffHlc, seq, oldStateDigest });
     const head = chainNext(fromBase64(trust.chainHeads[trust.keyVersion]), transitionBytes);
     let recoveryKey: Uint8Array | null = null;
     let recovery: { pub: Uint8Array; auth: Uint8Array } | null = null;
@@ -570,7 +582,7 @@ async function rotateWithSeed(ctx: V2Context, secrets: DeviceKeys, seed: Uint8Ar
     try {
       await ctx.api.rotate({
         fromVersion: bundle.keyVersion,
-        pulledSeq: pulled.page.seq,
+        pulledSeq: seq,
         transitionBytes: toBase64(transitionBytes),
         transition: toBase64(signEd25519(seed, transitionBytes)),
         accountPublicKey: toBase64(nextAccount.pub),
@@ -587,6 +599,8 @@ async function rotateWithSeed(ctx: V2Context, secrets: DeviceKeys, seed: Uint8Ar
       }
       throw e;
     }
+    noteOwnRotation(ctx.db, bundle.keyVersion, seq);
+    checkpoint(ctx.db, seq);
     const own = envelopes.find(({ d }) => d.id === secrets.deviceId)!;
     await storeBundle(ctx, secrets, nextBytes);
     setSealedSeed(ctx.db, { keyVersion: nextBundle.keyVersion, sealed: toBase64(own.env.seed) });

@@ -2,7 +2,7 @@ import { asc, count, eq } from "drizzle-orm";
 import { fromBase64, toBase64 } from "@pernce/core";
 import type { DB } from "../../data/db";
 import { getMeta, setMeta } from "../../data/meta";
-import { syncOutboxBatches, syncRelayQuarantine } from "../../db/schema";
+import { syncOutboxBatches, syncRelayQuarantine, syncStreamState } from "../../db/schema";
 
 /** What the v2 client keeps on the device (docs/sync-v2-plan.md 4.1, 4.5,
  * 4.10), in the device-local `meta` table so screens can read it
@@ -68,7 +68,17 @@ const K = {
   lastError: "v2_last_error",
   rotationAskedAt: "v2_rotation_asked_at",
   firstCatchUp: "v2_first_catch_up",
+  digest: "v2_digest",
+  stateKnown: "v2_state_known",
+  checkpoints: "v2_checkpoints",
+  rotationSeqs: "v2_rotation_seqs",
+  oldVersionsEnd: "v2_old_versions_end",
+  digestChecks: "v2_digest_checks",
+  requeue: "v2_requeue",
 } as const;
+
+/** Meta keys of the stream-state digest (digest.ts). */
+export const DIGEST_KEYS = { digest: K.digest, stateKnown: K.stateKnown, checkpoints: K.checkpoints, rotationSeqs: K.rotationSeqs, oldVersionsEnd: K.oldVersionsEnd, digestChecks: K.digestChecks } as const;
 
 const json = <T>(db: DB, key: string): T | null => {
   const v = getMeta(db, key);
@@ -129,6 +139,12 @@ export const setUntrusted = (db: DB, u: Untrusted | null) => setJson(db, K.untru
 export const inFirstCatchUp = (db: DB) => getMeta(db, K.firstCatchUp) === "1";
 export const setFirstCatchUp = (db: DB, on: boolean) => setMeta(db, K.firstCatchUp, on ? "1" : null);
 
+/** Rows to push again as they are, whatever the push mark says: local rows
+ * an imported handoff's stream state didn't have (4.12). */
+export type RequeuedRow = { collection: string; id: string };
+export const getRequeued = (db: DB) => json<RequeuedRow[]>(db, K.requeue) ?? [];
+export const setRequeued = (db: DB, rows: RequeuedRow[]) => setJson(db, K.requeue, rows.length ? rows : null);
+
 export const getRotationAskedAt = (db: DB) => getMeta(db, K.rotationAskedAt);
 export const setRotationAskedAt = (db: DB, at: string | null) => setMeta(db, K.rotationAskedAt, at);
 
@@ -169,6 +185,7 @@ export function clearV2(db: DB, { keepTrust = false }: { keepTrust?: boolean } =
     }
     tx.delete(syncOutboxBatches).run();
     tx.delete(syncRelayQuarantine).run();
+    tx.delete(syncStreamState).run();
   });
 }
 

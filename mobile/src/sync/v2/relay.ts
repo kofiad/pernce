@@ -25,7 +25,7 @@ import {
 import { accounts, syncRelayQuarantine } from "../../db/schema";
 import { notifyChange } from "../../data/changes";
 import { allPages, type DB } from "../../data/db";
-import { COLLECTIONS, toPayload } from "../collections";
+import { COLLECTIONS, COLLECTION_BY_NAME, toPayload } from "../collections";
 import { applyIncoming, type IncomingRecord } from "../merge";
 import { collectOutbox, collectOversized, finishPush, type OutboxRow } from "../outbox";
 import { SyncV2Error } from "./api";
@@ -37,6 +37,7 @@ import {
   getCursor,
   getGapSince,
   getOwnChain,
+  getRequeued,
   handoffWanted,
   inFirstCatchUp,
   queueBatch,
@@ -47,9 +48,11 @@ import {
   setFirstCatchUp,
   setHandoffWanted,
   setOwnChain,
+  setRequeued,
   type ChainLinkJson,
 } from "./store";
-import { adoptKeys, cutoffsOf, loadBundle, requireTrust, untrusted } from "./trust";
+import { adoptKeys, checkHeads, cutoffsOf, digestMismatchDetail, loadBundle, requireTrust, untrusted } from "./trust";
+import { applyToStream, batchInOrder, checkpoint, divergentDevices, noteHandoffBound, replaceStream, runDigestChecks, stateKnown, streamEntries, type DigestMismatch } from "./digest";
 
 /** The relay's data path (docs/sync-v2-plan.md 4.10, 4.11): local rows
  * become records, records go out in sealed batches one at a time, pulled
@@ -99,7 +102,13 @@ export function fillOutbox(db: DB, deviceId: string): number {
   db.transaction((tx) => {
     const { rows, mark } = collectOutbox(tx);
     const inOutbox = new Set(rows.map(({ row }) => row.id));
-    const all = [...rows, ...collectOversized(tx).filter((o) => !inOutbox.has(o.row.id))];
+    const all = [...rows];
+    for (const o of [...collectOversized(tx), ...collectRequeued(tx)]) {
+      if (inOutbox.has(o.row.id)) continue;
+      inOutbox.add(o.row.id);
+      all.push(o);
+    }
+    setRequeued(tx, []);
     if (all.length === 0) return;
     const tooLarge: OutboxRow[] = [];
     const queued: OutboxRow[] = [];
@@ -132,6 +141,44 @@ export function fillOutbox(db: DB, deviceId: string): number {
     tooLargeCount = tooLarge.length;
   });
   return tooLargeCount;
+}
+
+/** The rows importHandoff asked to push again, as they are now. */
+function collectRequeued(db: DB): OutboxRow[] {
+  const out: OutboxRow[] = [];
+  for (const { collection, id } of getRequeued(db)) {
+    const def = COLLECTION_BY_NAME.get(collection as SyncCollection);
+    if (!def) continue;
+    const t = def.table as unknown as AnyTable;
+    const row = db.select().from(t).where(eq(t.id, id)).get();
+    if (row) out.push({ def, row: row as OutboxRow["row"] });
+  }
+  return out;
+}
+
+/** Local rows the stream state doesn't hold, or holds at an older HLC:
+ * after taking another device's stream state (a handoff), these are
+ * writes the relay never carried to that device, so they go out again. */
+function rowsMissingFromStream(db: DB): { collection: string; id: string }[] {
+  const stream = new Map(streamEntries(db).map((e) => [`${e.collection}\u0000${e.id}`, e.hlc]));
+  const out: { collection: string; id: string }[] = [];
+  for (const def of COLLECTIONS) {
+    const t = def.table as unknown as AnyTable;
+    const rows = allPages((afterId, limit) =>
+      db
+        .select({ id: t.id, updatedAt: t.updatedAt })
+        .from(t)
+        .where(afterId === null ? undefined : gt(t.id, afterId))
+        .orderBy(asc(t.id))
+        .limit(limit)
+        .all(),
+    );
+    for (const r of rows) {
+      const hlc = stream.get(`${def.collection}\u0000${r.id}`);
+      if (hlc === undefined || hlc < r.updatedAt) out.push({ collection: def.collection, id: r.id });
+    }
+  }
+  return out;
 }
 
 /** Seals and posts queued batches in order, each under the current key.
@@ -167,6 +214,9 @@ export type PullOutcome = {
   gap: boolean;
   /** the relay no longer keeps batches this old */
   expired: boolean;
+  /** devices whose head report disagrees with this device's state digest
+   * at the same seq (4.12), from the last page */
+  divergent: string[];
 };
 
 /** Pulls and applies until caught up, or until a gap. Adopts new keys (and
@@ -174,7 +224,10 @@ export type PullOutcome = {
 export async function pullAll(ctx: V2Context, secrets: DeviceKeys): Promise<PullOutcome & { bundle: Bundle }> {
   const { db, api } = ctx;
   let bundle = await loadBundle(ctx, secrets);
-  const out: PullOutcome = { applied: 0, rejected: 0, page: null, gap: false, expired: false };
+  const out: PullOutcome = { applied: 0, rejected: 0, page: null, gap: false, expired: false, divergent: [] };
+  const mismatch = (m: DigestMismatch | null) => {
+    if (m) untrusted(ctx, { kind: "record", detail: digestMismatchDetail(m) });
+  };
   for (;;) {
     let page: PullBatchesResponse;
     try {
@@ -203,6 +256,9 @@ export async function pullAll(ctx: V2Context, secrets: DeviceKeys): Promise<Pull
           untrusted(ctx, { kind: "record", detail: `batch ${b.seq} from an unknown device ${b.deviceId}` });
         }
       }
+      // Once a version was rotated away at seq S, the relay takes nothing
+      // more under it: an old-key batch after S was made up or moved (4.12).
+      if (!batchInOrder(db, b.keyVersion, b.seq)) untrusted(ctx, { kind: "record", detail: `batch ${b.seq} is under key version ${b.keyVersion}, after that version was renewed` });
       const key = keyFor(bundle, b.keyVersion);
       const plain = key && openBatch(key, b.keyVersion, b.deviceId, fromBase64(b.ciphertext));
       if (!plain) untrusted(ctx, { kind: "record", detail: `batch ${b.seq} (key version ${b.keyVersion}) doesn't open` });
@@ -225,8 +281,15 @@ export async function pullAll(ctx: V2Context, secrets: DeviceKeys): Promise<Pull
         return { ...out, bundle };
       }
       const link: ChainLinkJson = { deviceSeq: batch.deviceSeq, hash: toBase64(hash) };
+      // The stream state is now complete up to just before this batch:
+      // any rotation committed to a seq below it can be checked.
+      mismatch(runDigestChecks(db, b.seq - 1));
       if (verdict === "skip") {
-        setCursor(db, b.seq);
+        // Already merged (this device's own batch): still part of the stream.
+        db.transaction((tx) => {
+          applyToStream(tx, batch.records, b.keyVersion);
+          setCursor(tx, b.seq);
+        });
         continue;
       }
       // A record dated after its key version's cutoff is dropped, not
@@ -238,6 +301,8 @@ export async function pullAll(ctx: V2Context, secrets: DeviceKeys): Promise<Pull
       const dropped = batch.records.length - within.length;
       if (dropped > 0) console.warn(`Sync: dropped ${dropped} record(s) of batch ${b.seq}, dated after key version ${b.keyVersion}'s cutoff`);
       const res = applyRecords(db, within, (tx) => {
+        // Every record of the batch, cutoff or not: devices agree on the stream.
+        applyToStream(tx, batch.records, b.keyVersion);
         setChains(tx, { ...getChains(tx), [b.deviceId]: link });
         setCursor(tx, b.seq);
         setGapSince(tx, null);
@@ -247,7 +312,11 @@ export async function pullAll(ctx: V2Context, secrets: DeviceKeys): Promise<Pull
       if (batch.records.length) notifyChange();
     }
     if (page.batches.length === 0) setCursor(db, Math.max(getCursor(db), page.cursor));
+    checkpoint(db, getCursor(db));
     if (!page.hasMore) {
+      mismatch(runDigestChecks(db, getCursor(db)));
+      const heads = checkHeads(ctx, requireTrust(ctx), page.heads ?? []);
+      if (!handoffWanted(db)) out.divergent = divergentDevices(db, heads, secrets.deviceId, getCursor(db));
       setFirstCatchUp(db, false);
       if (out.applied > 0 || !retriedSinceLaunch.has(db)) {
         retriedSinceLaunch.add(db);
@@ -339,6 +408,7 @@ export async function answerHandoff(ctx: V2Context, secrets: DeviceKeys, bundle:
     seq: getCursor(ctx.db),
     chains: Object.entries(getChains(ctx.db)).map(([deviceId, c]) => ({ deviceId, deviceSeq: c.deviceSeq, hash: fromBase64(c.hash) })),
     records: snapshotRecords(ctx.db),
+    state: stateKnown(ctx.db) ? streamEntries(ctx.db) : null,
   });
   const handoffId = uuidFromRandom(randomBytes(16));
   const blobKey = randomBytes(32);
@@ -368,8 +438,8 @@ export async function answerHandoff(ctx: V2Context, secrets: DeviceKeys, bundle:
 /** Imports a handoff addressed to this device, if one has arrived: checks
  * the descriptor (current key, names this device), the blob's hash and
  * size, merges every record by last-writer-wins (so this device's own
- * unsynced edits survive), takes the snapshot's chain map and seq, and
- * deletes it. True if one was imported. */
+ * unsynced edits survive), takes the snapshot's chain map, seq and stream
+ * state (with its digest, 4.12), and deletes it. True if one was imported. */
 export async function importHandoff(ctx: V2Context, secrets: DeviceKeys, bundle: Bundle): Promise<boolean> {
   if (!handoffWanted(ctx.db)) return false;
   const { handoffs } = await ctx.api.listHandoffs();
@@ -409,6 +479,9 @@ export async function importHandoff(ctx: V2Context, secrets: DeviceKeys, bundle:
       if (own) chains[secrets.deviceId] = own;
       setChains(tx, chains);
       setCursor(tx, snapshot.seq);
+      replaceStream(tx, snapshot.state, snapshot.seq);
+      noteHandoffBound(tx, h.keyVersion, snapshot.seq);
+      if (snapshot.state) setRequeued(tx, rowsMissingFromStream(tx));
       setGapSince(tx, null);
       setHandoffWanted(tx, false);
     });
