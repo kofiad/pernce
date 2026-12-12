@@ -27,7 +27,7 @@ is tracked in the GitHub epic "Free, end-to-end encrypted sync and backups".
    goes public, so public sync starts on the final money format.
 2. **Free sync with a relay, and backups.** Linked devices, the relay
    server, encrypted backups in iCloud or Google Drive (and from the browser),
-   and copy that says "free" where it said "paid add-on".
+   and copy across the app, site and docs that calls sync free.
 3. **The public API Worker** (api.pernce.com, Cloudflare free plan), when
    sync goes public. These come first: password hashing within the free
    plan's CPU limit, rate limiting that works across isolates (a Cloudflare
