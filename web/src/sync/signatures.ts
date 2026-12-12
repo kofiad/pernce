@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { fromBase64 } from "@pernce/core/bytes";
 import { isAcceptableEd25519PublicKey, isCanonicalEd25519Signature } from "@pernce/core/ed25519Checks";
 import { badRequest } from "./errors";

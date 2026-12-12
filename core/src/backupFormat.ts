@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { bytesEqual, concatBytes, utf8Encode } from "./bytes";
 import { enc, EncReader } from "./enc";
 import { sha256 } from "./sha256";

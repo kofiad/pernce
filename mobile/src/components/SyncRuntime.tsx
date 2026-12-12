@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect } from "react";
 import { setBackgroundSync } from "../lib/backgroundSync";
 import { useData } from "../lib/hooks";

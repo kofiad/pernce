@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 // Past amounts use the market rate from then (M05i, M10c). The feed here has

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { CATEGORY_ICONS, isColorValue } from "@pernce/core";
 
 /** The look of an account, category, budget or the profile avatar: a

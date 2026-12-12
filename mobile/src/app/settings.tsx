@@ -1,7 +1,8 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import Constants from "expo-constants";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import { Platform, View } from "react-native";
+import { Linking, Platform, Pressable, View } from "react-native";
 import { Icon } from "../components/Icon";
 import { ChoiceSheet, CurrencySheet } from "../components/inputs";
 import { ACCOUNT_COLOURS, ColorRow, IconRow, PROFILE_ICONS, ProfileAvatar, profileLetters } from "../components/look";
@@ -36,6 +37,7 @@ import { translateError } from "../i18n";
 import { showAlert } from "../lib/alert";
 
 // Personal build only (lib/syncFeature.ts).
+const SOURCE_URL = "https://github.com/kofiad/pernce";
 const sync = syncEnabled ? syncApp() : null;
 const useSyncAccountEmail = sync ? sync.useSyncAccountEmail : () => null;
 
@@ -191,6 +193,22 @@ export default function Settings() {
       <T variant="caption" color={c.stone} align="center" style={{ marginTop: 24 }}>
         Pernce · {Constants.expoConfig?.version ?? ""}
       </T>
+      {/* The AGPL asks that people using the app over a network be offered
+          its source (docs/design about-caption, M23/W12): keep on every build. */}
+      <Pressable
+        accessibilityRole="link"
+        onPress={() => void Linking.openURL(SOURCE_URL)}
+        style={{ alignSelf: "center", marginTop: 4, paddingVertical: 4 }}
+      >
+        <T variant="caption" align="center">
+          <T variant="caption" color={c.link} weight="600">
+            {t.settings.sourceCode}
+          </T>
+          <T variant="caption" color={c.stone}>
+            {" · AGPL-3.0"}
+          </T>
+        </T>
+      </Pressable>
 
       <ChoiceSheet visible={sheet === "profile"} title={t.look.profile} onClose={() => setSheet(null)}>
         <View style={{ alignItems: "center", marginTop: 4, marginBottom: 20 }}>

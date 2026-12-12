@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import type { ReactNode } from "react";
 import { Modal, View, type StyleProp, type ViewStyle } from "react-native";
 import { useT } from "../../lib/i18n";

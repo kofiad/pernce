@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { colors } from "@pernce/core";
 import { useSyncExternalStore } from "react";
 import { Appearance, Platform, useColorScheme } from "react-native";

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { and, asc, count, eq, gt, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { fromBase64 } from "@pernce/core/bytes";
 import { parseDeviceList } from "@pernce/core/syncKeys";

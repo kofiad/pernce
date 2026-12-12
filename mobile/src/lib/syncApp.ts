@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Everything the app uses from sync, loaded only through syncApp()
 // (lib/syncFeature.ts) in the personal build. Importing this registers the
 // background task, which must happen before the first render.

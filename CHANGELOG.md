@@ -12,6 +12,12 @@ release pages are not public.
 
 ### Changed
 
+- **License: AGPL-3.0-only.** Pernce moves from Apache-2.0 to the GNU
+  Affero General Public License v3.0 only, for every package. Source files
+  carry an SPDX header, the app links to its source code under Settings,
+  and contributions are signed off under the Developer Certificate of
+  Origin (`CONTRIBUTING.md`). Releases up to 2026.11.x stay available
+  under Apache-2.0.
 - **Sync v2: linked devices and a relay server.** No password: a device
   joins by scanning a code from one that already syncs (either direction),
   confirms which account it joins, and gets the history from a handoff.

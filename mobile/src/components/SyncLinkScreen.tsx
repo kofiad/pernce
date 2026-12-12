@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { router, useLocalSearchParams } from "expo-router";
 import { ApproveScan, JoinLink, OfferLink } from "./SyncLink";
 import { Screen } from "./ui";

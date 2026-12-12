@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 export function toCSV(rows: Record<string, string | number | null>[], columns: string[]) {
   const escape = (v: unknown) => {
     let s = v === null || v === undefined ? "" : String(v);

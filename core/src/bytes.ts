@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Byte helpers shared by the sync client and server: UTF-8, base64,
  * hex, UUIDs and comparisons. Pure TypeScript, because Hermes doesn't
  * promise TextEncoder/TextDecoder, and core has no runtime dependencies. */

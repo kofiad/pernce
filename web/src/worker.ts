@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { createApp } from "./create-app";
 import { FX_RATES_CRON, SYNC_PRUNE_CRON, pruneSync, refreshRates } from "./cron";
 import { d1FromEnv } from "./db/d1";

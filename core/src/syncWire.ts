@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** The sync v2 HTTP API (docs/sync-v2-plan.md 4.2 to 4.11, section 5),
  * shared by the server (web/src/sync) and the client (mobile/src/sync).
  *

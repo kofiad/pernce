@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import * as LocalAuthentication from "expo-local-authentication";
 import type { DB } from "../data/db";
 import type { Messages } from "../i18n";

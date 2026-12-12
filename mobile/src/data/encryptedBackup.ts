@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import {
   BACKUP_CHUNK_BYTES,
   BACKUP_FILE_VERSION,

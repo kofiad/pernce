@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { eq } from "drizzle-orm";
 import { CURRENCIES } from "@pernce/core";
 import { profile, type Profile } from "../db/schema";

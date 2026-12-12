@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { and, asc, desc, eq, gt, gte, lt, or, sql } from "drizzle-orm";
 import {
   Flows,

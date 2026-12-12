@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Leaves the sync native modules out of the default (store) build. They're
 // installed for the personal build (APP_VARIANT=personal, see
 // app.config.ts), and autolinking would otherwise link them into every

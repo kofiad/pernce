@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import assert from "node:assert/strict";
 import { after, afterEach, before, describe, mock, test } from "node:test";
 import { CURRENCIES } from "@pernce/core/currency";

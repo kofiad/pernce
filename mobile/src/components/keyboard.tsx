@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
 import {
   Keyboard,

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Regenerates the two product shots on the landing page (web/site/img/):
 // the STORE web build served at /app, loaded with the synthetic demo backup
 // (docs/demo/pernce-demo-backup.json) through the app's own Your data →

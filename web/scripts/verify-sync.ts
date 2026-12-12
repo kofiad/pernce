@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * Checks the sync server against an in-memory libSQL database with the real
  * migrations applied (the checks are in scripts/sync-checks.ts; the same

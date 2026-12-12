@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { inArray } from "drizzle-orm";
 import { currencies, exchangeRates } from "../db/schema";
 import { exchangeRateStatement } from "../db/mutations";

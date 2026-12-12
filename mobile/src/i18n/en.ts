@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** English UI strings: the source catalogue. fr.ts must match its shape
  * (`Messages`), so a missing translation is a type error. Strings that
  * take values are functions. */
@@ -462,6 +463,7 @@ export const en = {
     appLock: "App lock",
     noPasscodeBody: "Set a device passcode (or Face ID / fingerprint) in your phone's settings first.",
     deleteLocal: "Delete local data",
+    sourceCode: "Source code",
     wipeTitle: "Delete all local data?",
     wipeBody: "Accounts, transactions and budgets on this phone are erased. Export your data first if you want to keep them.",
     wipeConfirm: "Delete everything",

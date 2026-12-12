@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import type { ErrorBoundaryProps } from "expo-router";
 import { useState, type ReactNode } from "react";
 import { Platform, ScrollView, StyleSheet, View } from "react-native";

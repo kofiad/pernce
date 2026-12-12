@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Reading the database the web app used to keep in OPFS, without opening
  * it through SQLite. The web build used to store it with expo-sqlite's
  * AccessHandlePoolVFS (wa-sqlite), which Safari can deadlock on (README.md,

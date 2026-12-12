@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { Alert, Platform } from "react-native";
 
 /** A message the user has to dismiss. React Native Web's Alert does

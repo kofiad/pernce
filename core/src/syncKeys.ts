@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { bytesEqual, compareBytes, concatBytes, fromBase64Url, isUuid, toBase64Url, utf8Encode, uuidToBytes } from "./bytes";
 import { enc, EncReader, uuid } from "./enc";
 import { ed25519PublicKeyProblem } from "./ed25519Checks";

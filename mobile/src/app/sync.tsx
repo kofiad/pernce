@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { Redirect } from "expo-router";
 import { syncApp, syncEnabled } from "../lib/syncFeature";
 

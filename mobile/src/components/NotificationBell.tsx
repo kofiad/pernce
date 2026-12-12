@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { Pressable, StyleSheet, View } from "react-native";
 import { useT } from "../lib/i18n";
 import { toggleNotificationPanel, useNotifications } from "../lib/notifications";

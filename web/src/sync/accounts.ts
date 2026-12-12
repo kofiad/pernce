@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { timingSafeEqual } from "node:crypto";
 import { and, count, eq, gt, lt, sql } from "drizzle-orm";
 import { authMessage, deleteAccountMessage, diffDeviceLists, SYNC_V2_LIMITS, type DeviceEntry } from "@pernce/core/syncKeys";

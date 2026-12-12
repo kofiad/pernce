@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { and, eq, gt, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import { deviceListFreshness, deviceListSigMessage, parseDeviceList, type DeviceList } from "@pernce/core/syncKeys";
 import { ed25519PublicKeyProblem } from "@pernce/core/ed25519Checks";

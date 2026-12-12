@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Builds pernce.com into public-store/, the Worker's assets
 // (wrangler.app.jsonc): the landing page (web/site/) at the root and the STORE
 // web build of the app (offline-only: no APP_VARIANT, so no sync wiring, no

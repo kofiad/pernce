@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Writes a database as the app saved it after migrations 0000 to 0004 (before
 // the 3-decimal currencies got their third decimal), for iso-decimals.spec.ts:
 //   node old-database.mjs <file> '{"accounts": [...], "expenses": [...]}'

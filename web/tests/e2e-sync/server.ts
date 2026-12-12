@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { serve } from "@hono/node-server";
 import { createClient } from "@libsql/client";
 import type { MiddlewareHandler } from "hono";

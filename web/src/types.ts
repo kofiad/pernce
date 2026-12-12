@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import type { D1Env } from "./db/d1";
 import type { LibsqlEnv } from "./db/libsql";
 import type { SyncContext, SyncEnv } from "./sync/context";

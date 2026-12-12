@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** SHA-256 (FIPS 180-4), HMAC-SHA256 (RFC 2104) and HKDF-SHA256 (RFC 5869)
  * in plain TypeScript, so the sync formats in core can hash, MAC and derive
  * keys the same way on Node, Workers and Hermes with no dependency. The

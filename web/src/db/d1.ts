@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { drizzle, type AnyD1Database } from "drizzle-orm/d1";
 import * as schema from "./schema";
 import type { DbClient } from "./batch";

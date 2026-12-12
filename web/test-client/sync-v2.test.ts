@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * The real sync v2 client (mobile/src/sync/v2) against the real server (this
  * package's Hono app on in-memory libSQL), each device with its own
