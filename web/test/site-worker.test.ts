@@ -73,3 +73,11 @@ test("only GET and HEAD", async () => {
   assert.equal(res.headers.get("Allow"), "GET, HEAD");
   assert.equal((await get("/", "HEAD")).status, 200);
 });
+
+test("a /.well-known/ miss is a 404, never a redirect into the app (#37)", async () => {
+  for (const path of ["/.well-known/assetlinks.json", "/.well-known/webauthn", "/.well-known/apple-app-site-association"]) {
+    const res = await get(path);
+    assert.equal(res.status, 404, path);
+    assert.equal(res.headers.get("Location"), null, path);
+  }
+});

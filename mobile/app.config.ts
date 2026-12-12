@@ -48,6 +48,15 @@ const EAS_PROJECT_ID = checked("EAS_PROJECT_ID", /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a
  * as in a fork that hasn't set up Google; iOS uses iCloud either way. */
 const GOOGLE_WEB_CLIENT_ID = checked("GOOGLE_WEB_CLIENT_ID", /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/, "123456789012-abc123.apps.googleusercontent.com");
 
+/** PASSKEY_RP_ID: the domain passkey-protected backups (#37) belong to,
+ * pernce.com by default. The apps prove it through that domain's
+ * /.well-known/apple-app-site-association (webcredentials) and
+ * /.well-known/assetlinks.json, which must list this build's App ID and
+ * signing certificate (web/scripts/well-known.mjs; mobile/README.md,
+ * "Backups"). A fork sets its own domain, or passkeys there fail and the
+ * recovery key is the only way to open its backups. */
+const PASSKEY_RP_ID = checked("PASSKEY_RP_ID", /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/, "money.example.com") ?? "pernce.com";
+
 /** Two builds from one codebase (static settings are in app.json):
  *
  * - default: the store app, offline-only. The sync native modules are
@@ -83,7 +92,12 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...(config as ExpoConfig),
   ...(EAS_OWNER ? { owner: EAS_OWNER } : {}),
   ...(WEB_BASE_URL ? { experiments: { ...config.experiments, baseUrl: WEB_BASE_URL } } : {}),
-  ios: { ...config.ios, ...(APP_ID ? { bundleIdentifier: APP_ID } : {}) },
+  ios: {
+    ...config.ios,
+    ...(APP_ID ? { bundleIdentifier: APP_ID } : {}),
+    // Passkeys for backups (#37): the app may use pernce.com's passkeys.
+    associatedDomains: [...(config.ios?.associatedDomains ?? []), `webcredentials:${PASSKEY_RP_ID}`],
+  },
   android: { ...config.android, ...(APP_ID ? { package: APP_ID } : {}) },
   plugins: [
     ...(config.plugins ?? []),
@@ -121,5 +135,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Left out rather than null: Expo's config serializer turns null into {}.
     ...(PERSONAL && SYNC_URL ? { syncUrl: SYNC_URL } : {}),
     ...(GOOGLE_WEB_CLIENT_ID ? { googleWebClientId: GOOGLE_WEB_CLIENT_ID } : {}),
+    passkeyRpId: PASSKEY_RP_ID,
   },
 });

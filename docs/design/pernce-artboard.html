@@ -1393,7 +1393,7 @@ ms('Backups', 'M39', 'Backups — settings (on)', 'mobile/src/app/backups.tsx',
   () => phone(`
   ${navh('Backups')}
   <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="background:var(--chip-on);color:var(--chip-on-t)">${I('check')}</span><div><div class="bb">Backed up</div><div class="cap mute">Today, 9:12 · iCloud Drive</div></div></div>${btn('Back up now', 'p', 'upl')}</div>
-  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'After changes, at most once a day.', true)}${setRow('cloud', 'Where', 'iCloud Drive')}${setRow('key', 'Protected by', 'Recovery key')}</div>
+  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'After changes, at most once a day.', true)}${setRow('cloud', 'Where', 'iCloud Drive')}</div>${lbl('Protected by')}<div class="group">${setRow('key', 'Recovery key', '<span class="stone">Always on</span>', ' ')}</div>
   <div class="note" style="margin-top:16px">${I('shield', 's')}<span>Pernce’s server never holds your history — it keeps synced changes just 30 days. This backup is your only full copy if you lose every device.</span></div>`));
 
 ms('Backups', 'M39a', 'Backups — turn on (first time)', 'mobile/src/app/backups.tsx',
@@ -1420,7 +1420,7 @@ ms('Backups', 'M39b', 'Backups — couldn\'t back up', 'mobile/src/app/backups.t
   () => phone(`
   ${navh('Backups')}
   <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="color:var(--warning)">${I('alert')}</span><div><div class="bb">Couldn’t back up</div><div class="cap mute">Your iCloud storage is full. Free up space, then try again.</div></div></div>${btn('Try again', 'p', 'refresh')}</div>
-  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'After changes, at most once a day.', true)}${setRow('cloud', 'Where', 'iCloud Drive')}${setRow('key', 'Protected by', 'Recovery key')}</div>
+  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'After changes, at most once a day.', true)}${setRow('cloud', 'Where', 'iCloud Drive')}</div>${lbl('Protected by')}<div class="group">${setRow('key', 'Recovery key', '<span class="stone">Always on</span>', ' ')}</div>
   <div class="cap mute" style="margin:12px 4px 0">Last good backup 3 Dec. The other named failure is “You’re signed out of iCloud” — sign in to back up.</div>`));
 
 ms('Backups', 'M40', 'Backups — restore on a fresh install', 'mobile/src/app/backups.tsx',
@@ -1437,7 +1437,7 @@ ms('Backups', 'M39c', 'Backups — Google Drive (Android, web)', 'mobile/src/app
   () => phone(`
   ${navh('Backups')}
   <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="background:var(--chip-on);color:var(--chip-on-t)">${I('check')}</span><div><div class="bb">Backed up</div><div class="cap mute">Today, 9:12 · Google Drive</div></div></div>${btn('Back up now', 'p', 'upl')}</div>
-  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'Daily, after changes', true)}${setRow('cloud', 'Where', 'Google Drive', ' ')}${setRow('user', 'Google account', 'ama@gmail.com', ' ')}${setRow('key', 'Protected by', 'Recovery key', ' ')}${setRow('swap', 'Use another account')}</div>
+  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'Daily, after changes', true)}${setRow('cloud', 'Where', 'Google Drive', ' ')}${setRow('user', 'Google account', 'ama@gmail.com', ' ')}${setRow('swap', 'Use another account')}</div>${lbl('Protected by')}<div class="group">${setRow('key', 'Recovery key', '<span class="stone">Always on</span>', ' ')}</div>
   <div class="note" style="margin-top:16px">${I('shield', 's')}<span>Pernce’s server never holds your history — it keeps synced changes just 30 days. This backup is your only full copy if you lose every device.</span></div>
   <div class="note" style="margin-top:8px">${I('info', 's')}<span>Pernce’s data is always left out of this phone’s own Google backup, so no unencrypted copy is kept there.</span></div>`));
 
@@ -1446,7 +1446,7 @@ ms('Backups', 'M39d', 'Backups — signed out of Google (web)', 'mobile/src/app/
   () => phone(`
   ${navh('Backups')}
   <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="color:var(--warning)">${I('alert')}</span><div><div class="bb">Couldn’t back up</div><div class="cap mute">Sign in to Google to back up. In a browser, a sign-in lasts an hour, so Pernce asks again after that.</div></div></div>${btn('Sign in to Google', 'p', 'user')}<div class="cap stone" style="margin-top:12px">Last good backup Today, 9:12</div></div>
-  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'Daily, after changes', true)}${setRow('cloud', 'Where', 'Google Drive', ' ')}${setRow('user', 'Google account', 'ama@gmail.com', ' ')}${setRow('key', 'Protected by', 'Recovery key', ' ')}</div>
+  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'Daily, after changes', true)}${setRow('cloud', 'Where', 'Google Drive', ' ')}${setRow('user', 'Google account', 'ama@gmail.com', ' ')}</div>${lbl('Protected by')}<div class="group">${setRow('key', 'Recovery key', '<span class="stone">Always on</span>', ' ')}</div>
   <div class="note" style="margin-top:16px">${I('info', 's')}<span>In a browser, Pernce backs up while it’s open.</span></div>`));
 
 ms('Backups', 'M40a', 'Backups — restore from Google Drive (welcome)', 'mobile/src/app/onboarding.tsx',
@@ -1459,6 +1459,39 @@ ms('Backups', 'M40a', 'Backups — restore from Google Drive (welcome)', 'mobile
   ${select('Base currency', 'USD — US dollar', `<span class="badge" style="padding:2px 8px">$</span>`)}
   <div class="help" style="margin:-12px 0 24px">Totals, budgets and analytics convert into this.</div>
   <div class="col" style="gap:12px;margin-top:auto">${btn('Get started')}${btn('Restore from Google Drive', 'txt', 'cloud')}</div>`));
+
+ms('Backups', 'M39e', 'Backups — protected by a passkey', 'mobile/src/app/backups.tsx',
+  'M39 with a passkey (#37). "Protected by" is its own group, as on every backups frame (audit M11): "Recovery key" with "Always on" in `--stone` (it\'s never a control), then the "Passkey" toggle. Turning it on asks the system to save a passkey for pernce.com (Face ID, fingerprint or the screen lock), and may ask a second time to unlock it; from then on every backup, automatic or a shared file, opens with either. The passkey is in iCloud Keychain or Google Password Manager, so a new device signed in to the same account restores with it alone (M40). The device keeps only a public key, so automatic backups never ask for Face ID. Turning it off: later backups open with the recovery key only; the passkey stays in the password manager until the person deletes it there. The note says the recovery key stays the way back. Shown only where passkeys can protect backups (iOS 18, Android 14, or a browser with the PRF extension): M39g.',
+  () => phone(`
+  ${navh('Backups')}
+  <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="background:var(--chip-on);color:var(--chip-on-t)">${I('check')}</span><div><div class="bb">Backed up</div><div class="cap mute">Today, 9:12 · iCloud Drive</div></div></div>${btn('Back up now', 'p', 'upl')}</div>
+  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'After changes, at most once a day.', true)}${setRow('cloud', 'Where', 'iCloud Drive')}</div>${lbl('Protected by')}<div class="group">${setRow('key', 'Recovery key', '<span class="stone">Always on</span>', ' ')}${togRow('Passkey', 'Open backups with Face ID on a new device.', true)}</div>
+  <div class="note" style="margin-top:16px">${I('shield', 's')}<span>Your recovery key still opens every backup. Keep it: it’s the way back if you lose your passkey.</span></div>`));
+
+ms('Backups', 'M39f', 'Backups — couldn\'t add a passkey', 'mobile/src/app/backups.tsx',
+  'Turning the passkey on failed: the passkey provider (a third-party password manager, a security key) can\'t derive a key (no PRF), or the system refused. The toggle goes back off, the error card sits under the group, and backups carry on with the recovery key. Closing the system sheet is not an error: the toggle just goes back off, with no card. #37.',
+  () => phone(`
+  ${navh('Backups')}
+  <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="background:var(--chip-on);color:var(--chip-on-t)">${I('check')}</span><div><div class="bb">Backed up</div><div class="cap mute">Today, 9:12 · iCloud Drive</div></div></div>${btn('Back up now', 'p', 'upl')}</div>
+  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'After changes, at most once a day.', true)}${setRow('cloud', 'Where', 'iCloud Drive')}</div>${lbl('Protected by')}<div class="group">${setRow('key', 'Recovery key', '<span class="stone">Always on</span>', ' ')}${togRow('Passkey', 'Open backups with Face ID on a new device.', false)}</div>
+  <div class="card inset" style="border:1px solid var(--neg);margin-top:16px"><div class="rs smb neg" style="gap:8px">${I('alert', 's')}Couldn’t add the passkey</div><p class="cap mute" style="margin-top:6px">Your passkey provider can’t protect backups. Your backups are still protected by your recovery key.</p></div>`));
+
+ms('Backups', 'M39g', 'Backups — passkeys not available', 'mobile/src/app/backups.tsx',
+  'Where passkeys can\'t protect backups (iOS 17 or earlier, Android 13 or earlier, a browser without the PRF extension), the screen is M39 exactly: "Protected by" holds only "Recovery key — Always on", with no Passkey row, no message and no error. The same goes for M39a (no "Also protect with a passkey") and M40 (no "Use a passkey instead"). A backup made elsewhere with a passkey still opens here with the recovery key. #37.',
+  () => phone(`
+  ${navh('Backups')}
+  <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="background:var(--chip-on);color:var(--chip-on-t)">${I('check')}</span><div><div class="bb">Backed up</div><div class="cap mute">Today, 9:12 · Google Drive</div></div></div>${btn('Back up now', 'p', 'upl')}</div>
+  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'Daily, after changes', true)}${setRow('cloud', 'Where', 'Google Drive', ' ')}</div>${lbl('Protected by')}<div class="group">${setRow('key', 'Recovery key', '<span class="stone">Always on</span>', ' ')}</div>
+  <div class="note" style="margin-top:16px">${I('shield', 's')}<span>Pernce’s server never holds your history — it keeps synced changes just 30 days. This backup is your only full copy if you lose every device.</span></div>`));
+
+ms('Backups', 'M40b', 'Backups — restore, passkey didn\'t open it', 'mobile/src/app/onboarding.tsx',
+  'M40 after "Use a passkey instead" failed: the person picked a passkey that isn\'t the backup\'s (another pernce.com passkey), or the provider gave no key. The error card says so and points to the recovery key, which stays on screen. Closing the system sheet shows nothing. "Use a passkey instead" appears only when the backup has a passkey and this device can use one; the same button is on the file restore (M25e). After a passkey restore, this device keeps the passkey\'s public key, so its own backups open with the same passkey. #37.',
+  () => phone(`
+  <div class="ib" style="width:64px;height:64px;margin:8px 0 20px">${I('cloud', 'l')}</div>
+  <h1 class="h-lg" style="margin-bottom:8px">Restore your backup</h1><p class="sm mute" style="margin-bottom:24px">We found an encrypted backup in your iCloud Drive, made Today, 9:12. Enter your recovery key to open it.</p>
+  ${field('Recovery key', 'XXXX-XXXX-XXXX-…', {mono: true, ph: true, lead: I('key', 's')})}
+  <div class="card inset" style="border:1px solid var(--neg)"><div class="rs smb neg" style="gap:8px">${I('alert', 's')}That passkey doesn’t open this backup</div><p class="cap mute" style="margin-top:6px">Choose the passkey you saved when you turned it on, or enter your recovery key.</p></div>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Restore')}${btn('Use a passkey instead', 'o', 'face')}${btn('Start fresh', 'txt')}</div>`, {sheet: 'Set up Pernce'}));
 
 /* =========================================================================
    Web shell + screens: the personal build in a browser, 768px and wider.

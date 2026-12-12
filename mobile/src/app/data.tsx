@@ -20,6 +20,7 @@ import { cloudBackupsSupported } from "../lib/cloudBackups";
 import { useData } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 import { pickTextFile, shareTextFile, stampedName } from "../lib/files";
+import { restoreErrorOf, usePasskeyOpens, withPasskey } from "../components/CloudRestore";
 import { canBackUp, lastEncryptedBackup, newBackupRecoveryKey, type NewBackupKey, pickEncryptedBackup, restoreBackup, shareEncryptedBackup } from "../lib/encryptedBackups";
 import { useTheme } from "../lib/theme";
 import { showAlert } from "../lib/alert";
@@ -88,7 +89,8 @@ export default function DataScreen() {
   const [newKey, setNewKey] = useState<NewBackupKey | null>(null);
   const [restoring, setRestoring] = useState<{ name: string; bytes: Uint8Array } | null>(null);
   const [restoreKey, setRestoreKey] = useState("");
-  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<{ title: string; body: string } | null>(null);
+  const passkeyOpens = usePasskeyOpens(restoring?.bytes ?? null);
 
   async function run(key: string, fn: () => Promise<void>) {
     setBusy(key);
@@ -171,8 +173,8 @@ export default function DataScreen() {
         <Field label={t.data.recoveryKeyLabel} value={restoreKey} onChangeText={setRestoreKey} lead="key" autoCapitalize="characters" autoCorrect={false} />
         <InsetNote icon="info">{t.data.restoreNote}</InsetNote>
         {restoreError ? (
-          <ErrorCard title={t.common.somethingWentWrong} style={{ marginTop: 16 }}>
-            {restoreError}
+          <ErrorCard title={restoreError.title} style={{ marginTop: 16 }}>
+            {restoreError.body}
           </ErrorCard>
         ) : null}
         <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
@@ -184,10 +186,31 @@ export default function DataScreen() {
                 setReport(restoreBackup(restoring.bytes, restoreKey));
                 setRestoring(null);
               } catch (e) {
-                setRestoreError(e instanceof Error ? e.message : String(e));
+                setRestoreError(restoreErrorOf(e, t));
               }
             }}
           />
+          {passkeyOpens ? (
+            <Button
+              label={t.backups.usePasskey}
+              variant="outline"
+              icon="face"
+              loading={busy === "passkey"}
+              onPress={() => {
+                const file = restoring;
+                setRestoreError(null);
+                setBusy("passkey");
+                void withPasskey(file.bytes, (opener) => restoreBackup(file.bytes, opener))
+                  .then((report) => {
+                    if (!report) return;
+                    setReport(report);
+                    setRestoring(null);
+                  })
+                  .catch((e: unknown) => setRestoreError(restoreErrorOf(e, t)))
+                  .finally(() => setBusy(null));
+              }}
+            />
+          ) : null}
           <Button label={t.data.cancel} variant="text" onPress={() => setRestoring(null)} />
         </Actions>
       </Screen>

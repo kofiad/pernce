@@ -13,6 +13,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { wellKnownFiles } from "./well-known.mjs";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 const mobile = join(web, "..", "mobile");
@@ -77,6 +78,10 @@ cpSync(join(root, "docs", "screenshots", "social-preview.png"), join(out, "og.pn
 cpSync(join(root, "docs", "design", "icons", "pernce-favicon.svg"), join(out, "favicon.svg"));
 cpSync(join(root, "mobile", "assets", "favicon.png"), join(out, "favicon.png"));
 cpSync(join(root, "mobile", "public", "apple-touch-icon.png"), join(out, "apple-touch-icon.png"));
+// Passkeys for backups (#37): the apps' associated-domain files and the
+// related-origins list (scripts/well-known.mjs; content types in _headers).
+mkdirSync(join(out, ".well-known"), { recursive: true });
+for (const [name, body] of Object.entries(wellKnownFiles())) writeFileSync(join(out, ".well-known", name), body);
 
 if (!existsSync(join(appOut, "index.html"))) throw new Error("The export has no app/index.html.");
 console.log(`pernce.com (landing page at /, store web app at ${APP_BASE}) built into ${out}`);
