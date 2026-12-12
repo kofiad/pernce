@@ -138,3 +138,26 @@ export async function notify(ctx: SyncContext, to: string, message: EmailMessage
     console.error("Couldn't send a sync notice:", err);
   }
 }
+
+/** Silently wakes the account's other devices after `exceptDeviceId`
+ * stores a batch (#32), so they sync without fast polling. Reads the other
+ * devices' push tokens, pushes to them, and clears any Expo reports as
+ * stale. Best-effort: it never throws, so a push problem can't fail the
+ * batch, and it does nothing (no HTTP call) when no other device has a
+ * token. */
+export async function wakeDevices(ctx: SyncContext, accountId: string, exceptDeviceId: string): Promise<void> {
+  try {
+    const rows = await ctx.db
+      .select({ token: syncDevices.pushToken })
+      .from(syncDevices)
+      .where(and(eq(syncDevices.accountId, accountId), isNotNull(syncDevices.pushToken), sql`${syncDevices.id} <> ${exceptDeviceId}`));
+    const tokens = rows.map((r) => r.token).filter((t): t is string => t !== null);
+    if (tokens.length === 0) return;
+    const { invalidTokens } = await ctx.push(tokens);
+    if (invalidTokens.length > 0) {
+      await ctx.db.update(syncDevices).set({ pushToken: null }).where(and(eq(syncDevices.accountId, accountId), inArray(syncDevices.pushToken, invalidTokens)));
+    }
+  } catch (err) {
+    console.error("Couldn't wake devices:", err);
+  }
+}

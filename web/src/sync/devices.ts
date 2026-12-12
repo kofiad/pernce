@@ -102,6 +102,12 @@ export async function changeDevices(kind: ListChangeKind, claims: AccessClaims, 
   return { listVersion: list.listVersion };
 }
 
+/** Stores (or clears, with null) this device's Expo push token, so other
+ * devices can silently wake it after they store a batch (#32). */
+export async function setPushToken(claims: AccessClaims, token: string | null, ctx: SyncContext): Promise<void> {
+  await ctx.db.update(syncDevices).set({ pushToken: token }).where(eq(syncDevices.id, claims.deviceId));
+}
+
 /** Stores this device's signed view of the key chain (fork detection, 4.5). */
 export async function postHead(claims: AccessClaims, input: { keyVersion: number; chainHead: string; sig: string }, ctx: SyncContext): Promise<void> {
   const account = await loadAccount(ctx, claims.accountId);

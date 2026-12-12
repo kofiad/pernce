@@ -56,10 +56,15 @@ export async function runSyncChecks(db: DbClient): Promise<number> {
   const { createApp } = await import("../src/create-app");
   const outbox: { to: string; message: EmailMessage }[] = [];
   let now = T0;
+  const pushes: { tokens: string[] }[] = [];
   const ctx: SyncContext = {
     db,
     mail: async (to, message) => {
       outbox.push({ to, message });
+    },
+    push: async (tokens) => {
+      pushes.push({ tokens });
+      return { invalidTokens: [] };
     },
     now: () => now,
     config: { maxUsers: 5, quotaBytes: 4_000_000, sessionSecret: SESSION_SECRET, publicOrigin: AUDIENCE },

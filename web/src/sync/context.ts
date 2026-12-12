@@ -1,5 +1,6 @@
 import type { DbClient } from "../db/batch";
 import { smtpMailer, type MailEnv, type Mailer } from "./email";
+import { expoPusher, type PushEnv, type Pusher } from "./push";
 
 export type SyncConfig = {
   /** Sign-ups stop once this many accounts exist. */
@@ -21,18 +22,21 @@ export type SyncConfig = {
 export type SyncContext = {
   db: DbClient;
   mail: Mailer;
+  /** Silently wakes devices after a batch is stored (#32, src/sync/push.ts). */
+  push: Pusher;
   now: () => number;
   config: SyncConfig;
 };
 
 /** The settings the sync context reads; Node's process.env fits, and so
  * do a Worker's bindings. */
-export type SyncEnv = MailEnv & {
-  SESSION_SECRET?: string;
-  SYNC_MAX_USERS?: string;
-  SYNC_QUOTA_BYTES?: string;
-  SYNC_PUBLIC_ORIGIN?: string;
-};
+export type SyncEnv = MailEnv &
+  PushEnv & {
+    SESSION_SECRET?: string;
+    SYNC_MAX_USERS?: string;
+    SYNC_QUOTA_BYTES?: string;
+    SYNC_PUBLIC_ORIGIN?: string;
+  };
 
 function envInt(env: SyncEnv, name: "SYNC_MAX_USERS" | "SYNC_QUOTA_BYTES", fallback: number): number {
   const raw = env[name];
@@ -46,6 +50,7 @@ export function createSyncContext(env: SyncEnv, db: DbClient): SyncContext {
   return {
     db,
     mail: smtpMailer(env),
+    push: expoPusher(env),
     now: Date.now,
     config: {
       maxUsers: envInt(env, "SYNC_MAX_USERS", 100),

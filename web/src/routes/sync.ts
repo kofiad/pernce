@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { audienceFor, deleteAccount, recover, recoverConfirm, recoverFinish, signup, startOver, startOverFinish, token, verify } from "../sync/accounts";
-import { changeDevices, getDevices, getKeys, postHead, rotate } from "../sync/devices";
+import { changeDevices, getDevices, getKeys, postHead, rotate, setPushToken } from "../sync/devices";
 import { readBody, readQuery, requireDevice, syncRoute, type ClientIp } from "../sync/http";
 import { approveLink, createLinkRequest, createOffer, joinOffer, linkStatus, pollLink } from "../sync/links";
 import { completeHandoff, createHandoff, deleteHandoff, getHandoffChunk, listHandoffs, postBatch, pullBatches, putHandoffChunk, requestHandoff } from "../sync/relay";
@@ -19,6 +19,7 @@ import {
   pollLinkSchema,
   postBatchSchema,
   pullQuerySchema,
+  pushTokenSchema,
   recoverConfirmSchema,
   recoverFinishSchema,
   recoverSchema,
@@ -115,6 +116,12 @@ export function syncRoutes(clientIp: ClientIp) {
     }),
   });
   methods(sync, "/rotate", { POST: syncRoute(async (c) => rotate(await requireDevice(c), await readBody(c, rotateSchema), ctx(c))) });
+  /** Registers (or clears) this device's Expo push token (#32). */
+  methods(sync, "/push-token", {
+    POST: syncRoute(async (c) => {
+      await setPushToken(await requireDevice(c), (await readBody(c, pushTokenSchema)).token, ctx(c));
+    }),
+  });
 
   // ---- linking ----
 

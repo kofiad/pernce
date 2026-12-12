@@ -68,6 +68,9 @@ const K = {
   lastError: "v2_last_error",
   rotationAskedAt: "v2_rotation_asked_at",
   firstCatchUp: "v2_first_catch_up",
+  /** The Expo push token last sent to the server (#32), so it isn't
+   * re-sent unchanged; cleared by clearV2 so a re-link re-registers. */
+  pushTokenSent: "v2_push_token_sent",
 } as const;
 
 const json = <T>(db: DB, key: string): T | null => {
@@ -131,6 +134,8 @@ export const setFirstCatchUp = (db: DB, on: boolean) => setMeta(db, K.firstCatch
 
 export const getRotationAskedAt = (db: DB) => getMeta(db, K.rotationAskedAt);
 export const setRotationAskedAt = (db: DB, at: string | null) => setMeta(db, K.rotationAskedAt, at);
+export const getPushTokenSent = (db: DB) => getMeta(db, K.pushTokenSent);
+export const setPushTokenSent = (db: DB, token: string | null) => setMeta(db, K.pushTokenSent, token);
 
 export function recordV2Result(db: DB, error: string | null, at = new Date().toISOString()) {
   if (error === null) setMeta(db, K.lastSyncAt, at);
