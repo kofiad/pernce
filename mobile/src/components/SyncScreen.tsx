@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Platform, Share, View } from "react-native";
 import { fromBase64, parseDeviceList } from "@pernce/core";
 import { db } from "../db/client";
+import { lastEncryptedBackup, shareEncryptedBackup } from "../lib/encryptedBackups";
 import { useData } from "../lib/hooks";
 import { requestSync, rotationDue, syncV2, timeAgo } from "../lib/syncV2";
 import { useTheme } from "../lib/theme";
@@ -36,6 +37,7 @@ export function SyncScreen() {
     const t = getTrust(d);
     return t ? parseDeviceList(fromBase64(t.listBytes)).devices.length : 0;
   });
+  const backedUpAt = useData(() => lastEncryptedBackup());
 
   async function run(label: string, fn: () => Promise<void>) {
     setBusy(label);
@@ -214,6 +216,25 @@ export function SyncScreen() {
           </View>
         </Inline>
         <Button label="Sync now" icon="refresh" loading={busy === "sync"} onPress={() => run("sync", async () => void (await requestSync()))} />
+      </Card>
+      <Card style={[{ marginTop: 8, marginBottom: 8 }, backedUpAt ? null : { borderColor: c.primary }]}>
+        <Inline style={{ marginBottom: 12, alignItems: "flex-start" }}>
+          <IconButton icon="lock" label="Backup" />
+          <View style={{ flex: 1 }}>
+            <T variant="bodySm" weight="600">
+              {backedUpAt ? "Encrypted backup" : "Keep a backup"}
+            </T>
+            <T variant="caption" color={c.mute}>
+              {backedUpAt
+                ? "Your only full copy: the server deletes synced changes after 30 days. Only your recovery key opens it."
+                : "Pernce’s server never holds your history — it deletes synced changes after 30 days. Make an encrypted backup so losing your devices doesn’t lose your data."}
+            </T>
+          </View>
+        </Inline>
+        <Button label="Back up now" icon="upload" variant={backedUpAt ? "outline" : undefined} loading={busy === "backup"} onPress={() => run("backup", async () => void (await shareEncryptedBackup()))} />
+        <T variant="caption" color={c.stone} style={{ marginTop: 12 }}>
+          {backedUpAt ? `Last backup ${timeAgo(backedUpAt)}` : "No backup yet"}
+        </T>
       </Card>
       <Group>
         <Row title="Last synced" value={timeAgo(status.lastSyncAt)} chevron={false} />

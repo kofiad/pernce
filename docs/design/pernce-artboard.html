@@ -1258,14 +1258,24 @@ ms('Sync', 'M30', 'Sync — save recovery key', 'mobile/src/components/SyncAuthF
   <div class="col" style="gap:12px;margin-top:auto">${btn('Save or copy…', 'p', 'copy')}${btn('Continue', 'o')}</div>`, {sheet: 'Sync account'}));
 
 ms('Sync', 'M31', 'Sync — status', 'mobile/src/app/sync.tsx',
-  'Linked. Last sync, changes waiting, the linked devices (M34), the recovery key, and leaving. "Log out this device" keeps local data; on the last device its confirm warns that getting back in needs the recovery key (M34b).',
+  'Linked, and a backup already made. Last sync, changes waiting, the linked devices (M34), the recovery key, and leaving. The backup card sits under the status: the server keeps changes only 30 days, so an encrypted backup is the only full copy. Before the first backup it reads as M31a. "Log out this device" keeps local data; on the last device its confirm warns that getting back in needs the recovery key (M34b).',
   () => phone(`
   ${navh('Sync')}
   <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="background:var(--chip-on);color:var(--chip-on-t)">${I('check')}</span><div><div class="bb">Up to date</div><div class="cap mute">End-to-end encrypted</div></div></div>${btn('Sync now', 'p', 'refresh')}</div>
+  <div class="card" style="margin-bottom:8px"><div class="rs" style="margin-bottom:12px">${I('lock')}<div><div class="bb">Encrypted backup</div><div class="cap mute">Your only full copy: the server deletes synced changes after 30 days. Only your recovery key opens it.</div></div></div>${btn('Back up now', 'o', 'upl')}<div class="cap stone" style="margin-top:12px">Last backup Today, 9:12</div></div>
   <div class="group">${setRow('', 'Last synced', 'Today, 9:39', ' ')}${setRow('', 'Changes waiting to upload', '0', ' ')}</div>
   ${lbl('Devices')}<div class="group">${setRow('qr', 'Linked devices', '3')}${setRow('plus', 'Link a device')}</div>
   ${lbl('Account')}<div class="group">${setRow('mail', 'ama@example.com', '', ' ')}${setRow('key', 'Make a new recovery key')}</div>
   <div class="col" style="gap:12px;margin-top:28px">${btn('Log out this device', 'o', 'out')}${btn('Delete cloud account', 'danger', 'trash')}</div>`));
+
+ms('Sync', 'M31a', 'Sync — keep a backup (no backup yet)', 'mobile/src/app/sync.tsx',
+  'Right after sync is turned on, and until the first encrypted backup is made. The backup card is promoted above the status and worded as a prompt with a primary button: turning sync on is where we ask the user to keep a backup. It says plainly that Pernce\'s server never holds your history, so losing every device loses the data unless there is a backup. The same encrypted file as Your data (M25d), sealed to the sync recovery key. Once a backup is made, the screen settles to M31.',
+  () => phone(`
+  ${navh('Sync')}
+  <div class="card" style="margin:8px 0 8px;border-color:var(--primary)"><div class="rs" style="margin-bottom:12px">${I('lock')}<div><div class="bb">Keep a backup</div><div class="cap mute">Pernce’s server never holds your history — it deletes synced changes after 30 days. Make an encrypted backup so losing your devices doesn’t lose your data. Only your recovery key opens it.</div></div></div>${btn('Back up now', 'p', 'upl')}<div class="cap stone" style="margin-top:12px">No backup yet</div></div>
+  <div class="card" style="margin-bottom:8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="background:var(--chip-on);color:var(--chip-on-t)">${I('check')}</span><div><div class="bb">Up to date</div><div class="cap mute">End-to-end encrypted</div></div></div>${btn('Sync now', 'o', 'refresh')}</div>
+  <div class="group">${setRow('', 'Last synced', 'Just now', ' ')}${setRow('', 'Changes waiting to upload', '0', ' ')}</div>
+  ${lbl('Devices')}<div class="group">${setRow('qr', 'Linked devices', '2')}${setRow('plus', 'Link a device')}</div>`));
 
 ms('Sync', 'M32', 'Sync — logged out', 'mobile/src/app/sync.tsx',
   'Another device logged this one out (or, with the other title, "The cloud copy was reset" after a start over). Local data is untouched. Link again goes to M29; the old entry is replaced, not duplicated.',
