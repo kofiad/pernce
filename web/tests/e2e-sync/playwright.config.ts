@@ -26,6 +26,7 @@ export default defineConfig({
     url: `http://localhost:${PORT}/__e2e__/last-code?email=ping`,
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
-    env: { PORT: String(PORT) },
+    // start-over.spec.ts needs the public relay's start-over delay (D6).
+    env: { PORT: String(PORT), SYNC_START_OVER_DELAY_MS: String(72 * 3_600_000) },
   },
 });

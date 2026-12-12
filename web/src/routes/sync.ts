@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { audienceFor, deleteAccount, recover, recoverConfirm, recoverFinish, signup, startOver, startOverFinish, token, verify } from "../sync/accounts";
+import { audienceFor, cancelStartOver, deleteAccount, recover, recoverConfirm, recoverFinish, signup, startOver, startOverFinalize, startOverFinish, token, verify } from "../sync/accounts";
 import { changeDevices, getDevices, getKeys, postHead, rotate, setPushToken } from "../sync/devices";
 import { readBody, readQuery, requireDevice, syncRoute, type ClientIp } from "../sync/http";
 import { approveLink, createLinkRequest, createOffer, joinOffer, linkStatus, pollLink } from "../sync/links";
@@ -26,6 +26,7 @@ import {
   rotateSchema,
   signedListSchema,
   signupSchema,
+  startOverFinalizeSchema,
   startOverFinishSchema,
   startOverSchema,
   tokenSchema,
@@ -88,6 +89,14 @@ export function syncRoutes(clientIp: ClientIp) {
     }),
   });
   methods(sync, "/start-over/finish", { POST: syncRoute(async (c) => startOverFinish(await readBody(c, startOverFinishSchema), ctx(c))) });
+  /** The recovering device returns once the delay has elapsed (D6). */
+  methods(sync, "/start-over/finalize", { POST: syncRoute(async (c) => startOverFinalize(await readBody(c, startOverFinalizeSchema), ctx(c))) });
+  /** A linked device cancels a scheduled start over (D6). */
+  methods(sync, "/start-over/cancel", {
+    POST: syncRoute(async (c) => {
+      await cancelStartOver(await requireDevice(c), ctx(c));
+    }),
+  });
 
   /** Deletes the account and everything stored for it; needs a fresh
    * device signature in the body. */

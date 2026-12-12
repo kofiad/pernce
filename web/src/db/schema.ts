@@ -228,8 +228,34 @@ export const emailCodes = sqliteTable(
   (t) => [primaryKey({ columns: [t.email, t.purpose] })],
 );
 
+/** A start over waiting out its cancellable delay (D6, 4.7). At most one
+ * per account (the account id is the key): a fresh request replaces it and
+ * resets the timer. It holds the whole new-account material the finalize
+ * will install, so the daily cron can run it even if the requesting device
+ * never returns. Any linked device can cancel it (deleting the row) until
+ * `startOverAt`. Built only where `SYNC_START_OVER_DELAY_MS` is set; with
+ * no delay a start over never lands here and runs at once. */
+export const syncPendingStartOver = sqliteTable("sync_pending_start_over", {
+  accountId: text("account_id")
+    .primaryKey()
+    .references(() => syncAccounts.id),
+  /** the new account's Ed25519 public key; finalize is signed by its seed */
+  accountPublicKey: text("account_public_key").notNull(),
+  keyVersion: integer("key_version").notNull(),
+  deviceList: text("device_list").notNull(),
+  deviceListSig: text("device_list_sig").notNull(),
+  wrappedRecovery: text("wrapped_recovery").notNull(),
+  deviceId: text("device_id").notNull(),
+  envelopeData: text("envelope_data").notNull(),
+  envelopeSeed: text("envelope_seed").notNull(),
+  /** ms, when the delay elapses and the start over may run */
+  startOverAt: integer("start_over_at", { mode: "timestamp_ms" }).notNull(),
+  createdAt: createdAt(),
+});
+
 export type SyncAccount = typeof syncAccounts.$inferSelect;
 export type SyncDevice = typeof syncDevices.$inferSelect;
+export type SyncPendingStartOver = typeof syncPendingStartOver.$inferSelect;
 
 export type ExchangeRate = typeof exchangeRates.$inferSelect;
 export type Currency = typeof currencies.$inferSelect;

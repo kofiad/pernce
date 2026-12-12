@@ -110,6 +110,7 @@ export const startOverFinishSchema = z.object({
   wrappedRecovery,
   envelope,
 });
+export const startOverFinalizeSchema = z.object({ accountPublicKey: key32, ts: ms, sig: b64(64) });
 
 export const postBatchSchema = z.object({ keyVersion: version, ciphertext: b64(RELAY_LIMITS.batchBytes) });
 

@@ -453,8 +453,6 @@ Frozen; only if sync goes public:
      `link/:id/join` and `token` (the in-memory limiters are per isolate);
    - **email from workerd**: test sending (codes and the new-device,
      removal, recovery and idle notices);
-   - **start-over delay** (D6): a cancellable delay (e.g. 72 hours) before
-     a start over runs, since the email code alone can wipe the relay;
    - **device testing**: the camera scanner, the OS unlock prompts, an
      Android biometrics change on a real phone, and the silent wake push
      (#32) actually reaching another phone after a batch (it needs the EAS
@@ -479,8 +477,10 @@ Frozen; only if sync goes public:
     security; #32). Variables
     in `wrangler.jsonc` `vars`: `ALLOWED_ORIGINS=https://pernce.com`,
     `SYNC_MAX_USERS`, `SYNC_PUBLIC_ORIGIN=https://api.pernce.com` (the
-    audience devices sign for; already set); also optional
-    `SYNC_QUOTA_BYTES`. On Vercel, set `SYNC_PUBLIC_ORIGIN` to
+    audience devices sign for; already set),
+    `SYNC_START_OVER_DELAY_MS=259200000` (the 72-hour start-over delay, D6;
+    already set; leave it unset on the personal Vercel instance); also
+    optional `SYNC_QUOTA_BYTES`. On Vercel, set `SYNC_PUBLIC_ORIGIN` to
     `https://pernce.vercel.app` too.
 11. **Deploy the API**: `pnpm --filter @pernce/web deploy:worker`
     (`wrangler deploy`, the default config), then attach

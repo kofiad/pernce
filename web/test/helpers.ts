@@ -61,7 +61,7 @@ export async function testApp(
       return { invalidTokens: tokens.filter((t) => staleTokens.has(t)) };
     },
     now: () => clock.now,
-    config: { maxUsers: 50, quotaBytes: 1_000_000, sessionSecret: SESSION_SECRET, publicOrigin: SYNC_AUDIENCE },
+    config: { maxUsers: 50, quotaBytes: 1_000_000, sessionSecret: SESSION_SECRET, publicOrigin: SYNC_AUDIENCE, startOverDelayMs: 0 },
   };
   const app = createApp({ createContext: () => ctx, ...options });
   const baseEnv = { SESSION_SECRET, CRON_SECRET: "cron-secret", ...options.env };

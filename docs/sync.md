@@ -83,9 +83,11 @@ Batches are deleted after 30 days. A device away longer gets
   later, in backups.
 - **Start over** (devices and recovery key lost): email code only; erases
   the relay copy and logs out every device, which then show "The cloud copy
-  was reset". It runs at once for now; a cancellable delay is on the
-  owner's checklist before sync goes public
-  ([web-deployment.md](web-deployment.md)).
+  was reset". Where the server sets `SYNC_START_OVER_DELAY_MS` (72 hours
+  on the public relay) it is only scheduled: every linked device shows it
+  and can cancel it, and the requesting device finishes it once the delay
+  has passed (or the daily cron does). The personal instance runs it at
+  once. Details: plan, 4.7 and D6.
 
 ## What the server sees, and what it can't do
 

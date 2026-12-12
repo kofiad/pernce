@@ -3,7 +3,7 @@ import { db } from "../db/client";
 import { serverUrl, syncV2, DEFAULT_SYNC_SERVER } from "../lib/syncV2";
 import { useTheme } from "../lib/theme";
 import { setServer } from "../sync/state";
-import { finishCreateAccount, finishRecovery, finishStartOver, requestStartOver, startCreateAccount, startRecovery } from "../sync/v2/account";
+import { continueStartOver, finishCreateAccount, finishRecovery, finishStartOver, pendingStartOver, requestStartOver, startCreateAccount, startRecovery } from "../sync/v2/account";
 import { CodeBoxes, Intro, RecoveryKeyView, syncMessage, WarnCard } from "./SyncParts";
 import { Actions, Button, ErrorCard, Field, Group, InsetNote, Link, Row, T, Toggle } from "./ui";
 
@@ -13,11 +13,21 @@ import { Actions, Button, ErrorCard, Field, Group, InsetNote, Link, Row, T, Togg
 
 export type AccountMode = "create" | "recover" | "start-over";
 
-type Step = { kind: "email" } | { kind: "code"; email: string } | { kind: "recovery-key"; email: string; code: string } | { kind: "confirm-start-over"; email: string; code: string } | { kind: "show-key"; key: string };
+type Step =
+  | { kind: "email" }
+  | { kind: "code"; email: string }
+  | { kind: "recovery-key"; email: string; code: string }
+  | { kind: "confirm-start-over"; email: string; code: string }
+  | { kind: "scheduled"; at: number }
+  | { kind: "show-key"; key: string };
 
 export function SyncAccountFlow({ mode, onDone, onSwitch }: { mode: AccountMode; onDone: () => void; onSwitch?: (mode: AccountMode | "link") => void }) {
   const { c } = useTheme();
-  const [step, setStep] = useState<Step>({ kind: "email" });
+  // A start over left waiting out its delay on this device resumes here (D6).
+  const [step, setStep] = useState<Step>(() => {
+    const pending = mode === "start-over" ? pendingStartOver(syncV2) : null;
+    return pending ? { kind: "scheduled", at: pending.startOverAt } : { kind: "email" };
+  });
   const [email, setEmail] = useState("");
   const [server, setServerField] = useState(serverUrl() ?? "");
   const [code, setCode] = useState("");
@@ -41,6 +51,33 @@ export function SyncAccountFlow({ mode, onDone, onSwitch }: { mode: AccountMode;
   const askServer = !DEFAULT_SYNC_SERVER;
 
   if (step.kind === "show-key") return <RecoveryKeyView recoveryKey={step.key} onDone={onDone} />;
+
+  if (step.kind === "scheduled") {
+    const when = new Date(step.at);
+    return (
+      <>
+        <Intro title="Start over scheduled">
+          To protect your account, the start over runs on {when.toLocaleString()}. Until then, any device still linked can cancel it. Reopen Pernce after that time to finish and get your new recovery key.
+        </Intro>
+        <InsetNote icon="info">Nothing is erased yet. If you still have a linked device, you can cancel this from its Sync screen.</InsetNote>
+        {error ? <ErrorCard title="That didn’t work" style={{ marginTop: 16 }}>{error}</ErrorCard> : null}
+        <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
+          <Button
+            label="Finish starting over"
+            loading={busy}
+            onPress={() =>
+              run(async () => {
+                const res = await continueStartOver(syncV2);
+                if ("scheduled" in res) setStep({ kind: "scheduled", at: res.startOverAt });
+                else setStep({ kind: "show-key", key: res.recoveryKey });
+              })
+            }
+          />
+          <Button label="Done" variant="text" onPress={onDone} />
+        </Actions>
+      </>
+    );
+  }
 
   if (step.kind === "email") {
     const title = mode === "create" ? "Create a sync account" : mode === "recover" ? "Recover your sync" : "Start over";
@@ -166,8 +203,9 @@ export function SyncAccountFlow({ mode, onDone, onSwitch }: { mode: AccountMode;
           loading={busy}
           onPress={() =>
             run(async () => {
-              const { recoveryKey: key } = await finishStartOver(syncV2, step.email, step.code);
-              setStep({ kind: "show-key", key });
+              const res = await finishStartOver(syncV2, step.email, step.code);
+              if ("scheduled" in res) setStep({ kind: "scheduled", at: res.startOverAt });
+              else setStep({ kind: "show-key", key: res.recoveryKey });
             })
           }
         />
