@@ -26,5 +26,6 @@ export const devicesChanged = () => new SyncHttpError(409, "devices_changed", "T
 export const seqChanged = () => new SyncHttpError(409, "seq_changed", "New changes arrived. Pull them and try again.");
 export const linkExpired = () => new SyncHttpError(410, "link_expired", "This link code expired. Start again.");
 export const linkTaken = () => new SyncHttpError(409, "link_taken", "Another device already used this link code.");
+export const startOverCancelled = () => new SyncHttpError(409, "start_over_cancelled", "That start over was cancelled from one of your other devices.");
 export const notFound = (what: string) => new SyncHttpError(404, "not_found", `No such ${what}.`);
 export const quotaExceeded = () => new SyncHttpError(413, "quota_exceeded", "Your sync storage is full. Wait for older changes to expire.");

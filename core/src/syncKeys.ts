@@ -501,6 +501,12 @@ export const authMessage = (audience: string, deviceId: string, ts: number) => e
 
 export const deleteAccountMessage = (audience: string, deviceId: string, ts: number) => enc("pernce-delete-account-v1", audience, uuid(deviceId), ts);
 
+/** What the recovering device signs for POST /start-over/finalize, to
+ * prove it holds the new account key behind a scheduled start over (D6,
+ * 4.7). It carries no audience: the device isn't in any account yet, and
+ * the signature is verified against the pending account's own key. */
+export const startOverFinalizeMessage = (accountPub: Uint8Array, ts: number) => enc("pernce-start-over-finalize-v1", accountPub, ts);
+
 /** A head report (4.5, 4.12): the device's chain head for its key version,
  * and its state digest at the relay seq it had applied. `appliedSeq` 0
  * with the empty digest claims nothing about the state (a device that

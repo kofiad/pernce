@@ -1,4 +1,5 @@
-import { test, expect, type BrowserContext, type Page } from "@playwright/test";
+import { test, expect } from "@playwright/test";
+import { createSyncAccount, e2ePage, freshEmail, onboard, persistWrites, readOfferQr, webDeviceName } from "./helpers";
 
 // Linking two devices by QR, driven in two real browser contexts against the
 // relay server (tests/e2e-sync/server.ts). The web build can't open a camera,
@@ -6,100 +7,6 @@ import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 // shows a code publishes it on window.__PERNCE_E2E_CODE__, and the joining
 // page's scan handler is exposed as window.__PERNCE_E2E_SCAN__. Both are gated
 // by window.__PERNCE_E2E__, which only this test sets (an addInitScript).
-
-declare global {
-  interface Window {
-    __PERNCE_E2E__?: boolean;
-    __PERNCE_E2E_CODE__?: string;
-    __PERNCE_E2E_SCAN__?: (code: string) => void;
-  }
-}
-
-let emailSeq = 0;
-const freshEmail = () => `ama-${Date.now()}-${emailSeq++}@example.com`;
-
-// On the web the data layer is expo-sqlite over IndexedDB, which persists a
-// write a short moment after it's made. Every page.goto() is a full reload, so
-// before one that follows a local write (the profile, the sync identity, an
-// account) we let the write reach IndexedDB first — otherwise the reload races
-// it and the app comes up empty (e.g. bounced back to onboarding). ~800ms is
-// the observed threshold; wait comfortably past it, after the sync push went
-// out (networkidle).
-async function persistWrites(page: Page) {
-  await page.waitForLoadState("networkidle").catch(() => {});
-  await page.waitForTimeout(2000);
-}
-
-async function e2ePage(browser: import("@playwright/test").Browser): Promise<{ ctx: BrowserContext; page: Page }> {
-  const ctx = await browser.newContext();
-  await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await ctx.addInitScript(() => {
-    window.__PERNCE_E2E__ = true;
-  });
-  return { ctx, page: await ctx.newPage() };
-}
-
-/** First run: a name, then "Get started" (the web has no app-lock step). */
-async function onboard(page: Page, name: string) {
-  await page.goto("/");
-  await page.getByRole("textbox", { name: "Your name (optional)" }).fill(name);
-  await page.getByRole("button", { name: "Get started" }).click();
-  // The main app shell has a header "Add" button; onboarding doesn't.
-  // (Exact, so it doesn't also match "Add account" on the Accounts screen.)
-  await expect(page.getByRole("button", { name: "Add", exact: true })).toBeVisible();
-  await persistWrites(page);
-}
-
-/** The latest code the relay "emailed" (the harness records it). */
-async function lastEmailCode(page: Page, email: string): Promise<string> {
-  let code: string | null = null;
-  await expect
-    .poll(
-      async () => {
-        const res = await page.request.get(`/__e2e__/last-code?email=${encodeURIComponent(email)}`);
-        code = ((await res.json()) as { code: string | null }).code;
-        return code;
-      },
-      { timeout: 10_000 },
-    )
-    .not.toBeNull();
-  return code!;
-}
-
-/** Create and verify a sync account, leaving the page on the recovery-key
- * screen (the account already syncs by then). */
-async function createSyncAccount(page: Page, email: string) {
-  await page.goto("/sync-auth?mode=create");
-  await page.getByRole("textbox", { name: "Email" }).fill(email);
-  await page.getByRole("button", { name: "Send code" }).click();
-  await expect(page.getByText("Check your email")).toBeVisible();
-  await page.getByRole("textbox").last().fill(await lastEmailCode(page, email));
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByText("Save your recovery key")).toBeVisible();
-  // Let the new sync identity (device keys, account) reach IndexedDB.
-  await persistWrites(page);
-}
-
-/** The device name the web app derives from the browser — "Chrome on Mac"
- * locally, "Chrome on Linux" on the CI runner. Mirrors deviceName() in
- * mobile/src/lib/syncV2.ts so the device-list assertion holds on any host. */
-async function webDeviceName(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    const ua = navigator.userAgent;
-    const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
-    const os = /iPhone|iPad/.test(ua) ? "iPhone" : /Mac OS X/.test(ua) ? "Mac" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "the web";
-    return `${browser} on ${os}`;
-  });
-}
-
-/** The offer screen publishes the QR on the bridge; read it back. */
-async function readOfferQr(page: Page): Promise<string> {
-  let qr = "";
-  await expect
-    .poll(async () => (qr = (await page.evaluate(() => window.__PERNCE_E2E_CODE__)) ?? ""), { timeout: 10_000 })
-    .toContain("pernce-link:");
-  return qr;
-}
 
 test("links a second browser through the QR fallback and syncs data to it", async ({ browser }) => {
   const email = freshEmail();

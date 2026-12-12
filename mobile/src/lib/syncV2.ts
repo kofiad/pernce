@@ -16,7 +16,7 @@ import type { AdminKey, DeviceKeys, V2Context, V2SecretStore } from "../sync/v2/
 import { rawSecretStore } from "../sync/v2/rawDeviceKeys";
 import { webCryptoKeysSupported, webCryptoSecretStore } from "./webDeviceKeys";
 import { runSyncV2, type V2SyncResult } from "../sync/v2/engine";
-import { getCursor, getV2Account, getV2State, getV2Status, setV2State } from "../sync/v2/store";
+import { getCursor, getV2Account, getV2State, getV2Status, setScheduledStartOverAt, setV2State } from "../sync/v2/store";
 import { loadBundle } from "../sync/v2/trust";
 import { SYNC_URL } from "./syncFeature";
 
@@ -186,6 +186,11 @@ export const syncV2: V2Context = {
     onEnded: (reason) => {
       setV2State(db, reason === "device_removed" ? "removed" : "account_reset");
       notifyChange();
+    },
+    onState: (state) => {
+      // A start over scheduled on the account (D6): surface it so a linked
+      // device can cancel it before its delay elapses.
+      setScheduledStartOverAt(db, state.startOverAt ?? null);
     },
     lock: signLock(),
   }),

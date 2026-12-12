@@ -71,6 +71,13 @@
       "when": 1797104561843,
       "tag": "0009_sync_push_token",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797106645629,
+      "tag": "0010_sync_start_over_delay",
+      "breakpoints": true
     }
   ]
 }

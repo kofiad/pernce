@@ -3,7 +3,7 @@ import { deviceListFreshness, deviceListSigMessage, parseDeviceList, type Device
 import { ed25519PublicKeyProblem } from "@pernce/core/ed25519Checks";
 import { toBase64 } from "@pernce/core/bytes";
 import { type AccountState, type SignedListWire } from "@pernce/core/syncWire";
-import { syncAccounts, syncDevices, syncHandoffs, type SyncAccount } from "../db/schema";
+import { syncAccounts, syncDevices, syncHandoffs, syncPendingStartOver, type SyncAccount } from "../db/schema";
 import type { EmailMessage } from "./email";
 import type { SyncContext } from "./context";
 import { badRequest, invalidList, invalidSignature, unauthorized } from "./errors";
@@ -34,12 +34,18 @@ export async function openHandoffRequests(ctx: SyncContext, accountId: string): 
 }
 
 export async function accountState(ctx: SyncContext, account: SyncAccount): Promise<AccountState> {
+  const [pending] = await ctx.db
+    .select({ at: syncPendingStartOver.startOverAt })
+    .from(syncPendingStartOver)
+    .where(eq(syncPendingStartOver.accountId, account.id))
+    .limit(1);
   return {
     keyVersion: account.keyVersion,
     listVersion: account.listVersion,
     needsRotation: account.needsRotation,
     keyCreatedAt: account.keyCreatedAt.getTime(),
     handoffRequests: await openHandoffRequests(ctx, account.id),
+    startOverAt: pending ? pending.at.getTime() : null,
   };
 }
 

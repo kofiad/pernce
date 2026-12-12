@@ -21,7 +21,9 @@ import {
   type RecoverFinishRequest,
   type RotateRequest,
   type SignedListWire,
+  type StartOverFinalizeRequest,
   type StartOverFinishRequest,
+  type StartOverFinishResponse,
   type SyncV2ErrorCode,
   type TokenResponse,
   type VerifyRequest,
@@ -228,7 +230,16 @@ export class SyncV2Api {
     return this.call<{ ok: true }>("POST", "start-over", { email });
   }
   startOverFinish(body: StartOverFinishRequest) {
-    return this.call<JoinedResponse>("POST", "start-over/finish", body);
+    return this.call<StartOverFinishResponse>("POST", "start-over/finish", body);
+  }
+  /** Finishes a scheduled start over once its delay has elapsed (D6). The
+   * caller signs with the new account key (it is in no account yet). */
+  startOverFinalize(body: StartOverFinalizeRequest) {
+    return this.call<StartOverFinishResponse>("POST", "start-over/finalize", body);
+  }
+  /** Cancels a scheduled start over from a linked device (D6). */
+  cancelStartOver() {
+    return this.authed<{ ok: true }>("POST", "start-over/cancel");
   }
 
   // ---- linked-device endpoints ----
