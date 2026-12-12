@@ -585,8 +585,10 @@ key is sealed to the recovery key's *public* values with the same MAC as
 sync recovery (`recoveryPub`, `recoveryAuth`), rather than wrapped by a key
 derived from the recovery key, so no device needs the recovery key itself
 to make a backup; a device without sync keeps its own values. Content is
-not compressed yet. The file can be exported and restored by hand (Your
-data, M25d/M25e); the iCloud and Drive uploads (#35, #36) build on it.
+compressed with raw DEFLATE (`fflate`) before encryption, kept only when it
+helps. The file can be exported and restored by hand (Your data,
+M25d/M25e); the iCloud and Drive uploads (#35, #36) build on it. The exact
+format and test vectors: `docs/backup-format.md`.
 
 - **Content**: the existing `exportBackup()` JSON (`mobile/src/data/backup.ts`,
   `BACKUP_VERSION` 2), compressed, plus a header. When sync is on, the

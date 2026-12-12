@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 import { test } from "node:test";
-import { BACKUP_CHUNK_BYTES, encodeBackupContent, splitBackupFile } from "@pernce/core";
+import { BACKUP_CHUNK_BYTES, encodeBackupContent, parseBackupContent, splitBackupFile, toHex, utf8Decode, utf8Encode } from "@pernce/core";
+import { deflateSync, inflateSync } from "fflate";
 import { setRandomSource } from "../sync/keys";
 import { formatRecoveryKey } from "../sync/recoveryKey";
 import { createAccount, listAccounts } from "./accounts";
@@ -33,8 +34,8 @@ test("an encrypted backup restores into a fresh device with the recovery key", a
 test("the wrong key, a damaged or cut file, swapped chunks and other files are all refused", async () => {
   const key = keyBytes();
   const values = recoveryValuesOf(key);
-  // Three chunks of content.
-  const content = encodeBackupContent({ json: "x".repeat(BACKUP_CHUNK_BYTES * 2 + 100), syncMeta: null });
+  // Three chunks of content (built directly so the size is controlled).
+  const content = encodeBackupContent({ compression: "none", json: utf8Encode("x".repeat(BACKUP_CHUNK_BYTES * 2 + 100)), syncMeta: null });
   const file = encryptBackupContent(content, values, Date.now());
   assert.equal(splitBackupFile(file).chunks.length, 3);
   assert.equal(openEncryptedBackup(file, formatRecoveryKey(key)).json.length, BACKUP_CHUNK_BYTES * 2 + 100);
@@ -62,3 +63,74 @@ test("the wrong key, a damaged or cut file, swapped chunks and other files are a
   assert.throws(() => openEncryptedBackup(tampered, formatRecoveryKey(key)), /damaged/);
 
 });
+
+test("compressible content is deflated and restores identically", async () => {
+  const a = await createTestDb();
+  setupProfile(a, { name: "Kwame", baseCurrency: "GHS" });
+  const acc = createAccount(a, { name: "Cash", type: "cash", currency: "GHS", color: "primary", openingBalance: 0 });
+  // Many similar rows: the export JSON is highly compressible.
+  for (let i = 0; i < 200; i++) {
+    createTransaction(a, { type: "expense", accountId: acc, amount: 10_00, note: "Lunch at the usual spot", occurredAt: "2026-10-01" });
+  }
+  const key = keyBytes();
+  const file = makeEncryptedBackup(a, recoveryValuesOf(key), {});
+
+  // The content inside the file is a raw-deflate stream, far smaller than
+  // the plaintext JSON would be.
+  const plainLen = JSON.stringify((await import("./backup")).exportBackup(a)).length;
+  assert.ok(file.length < plainLen / 2, `compressed file (${file.length}) should be well under the JSON (${plainLen})`);
+
+  const b = await createTestDb();
+  restoreEncryptedBackup(b, file, formatRecoveryKey(key));
+  assert.equal(listTransactions(b).length, 200);
+});
+
+test("raw DEFLATE round-trips through the content format", () => {
+  const json = utf8Encode(JSON.stringify({ note: "the quick brown fox ".repeat(100) }));
+  const deflated = deflateSync(json);
+  assert.ok(deflated.length < json.length);
+  const content = encodeBackupContent({ compression: "deflate-raw", json: deflated, syncMeta: utf8Encode('{"cursor":1}') });
+  const parsed = parseBackupContent(content);
+  assert.equal(parsed.compression, "deflate-raw");
+  assert.deepEqual(inflateSync(parsed.json), json);
+  assert.equal(utf8Decode(parsed.syncMeta!), '{"cursor":1}');
+});
+
+test("a bad compression tag is rejected", () => {
+  // Hand-built content with an unknown compression value.
+  const content = encodeBackupContent({ compression: "none", json: utf8Encode("{}"), syncMeta: null });
+  const bad = new TextDecoder("latin1").decode(content).replace("none", "gzip!");
+  assert.throws(() => parseBackupContent(new TextEncoder().encode(bad)), /compression/);
+});
+
+// Test vectors: a fixed recovery key, a counter random source and fixed
+// content produce exactly these bytes. Mirrors docs/backup-format.md, and
+// pins the file format, the AEAD and the recovery wrap against drift.
+test("backup file test vector (docs/backup-format.md)", () => {
+  let n = 0;
+  setRandomSource((len) => Uint8Array.from({ length: len }, () => n++ & 0xff));
+  try {
+    const recoveryKey = new Uint8Array(32).fill(0x42);
+    const content = encodeBackupContent({ compression: "none", json: utf8Encode('{"v":2}'), syncMeta: utf8Encode('{"cursor":7}') });
+    const file = encryptBackupContent(content, recoveryValuesOf(recoveryKey), 1_765_000_000_000);
+    assert.equal(toHex(file), VECTOR_FILE_HEX);
+
+    const opened = openEncryptedBackup(file, formatRecoveryKey(recoveryKey));
+    assert.equal(opened.json, '{"v":2}');
+    assert.equal(opened.syncMeta, '{"cursor":7}');
+    assert.equal(opened.createdAt, 1_765_000_000_000);
+  } finally {
+    setRandomSource((len) => webcrypto.getRandomValues(new Uint8Array(len)));
+  }
+});
+
+// Raw DEFLATE of the ASCII string "pernce".repeat(8), pinned to guard
+// against an fflate output change (docs/backup-format.md).
+test("raw DEFLATE test vector (docs/backup-format.md)", () => {
+  const input = utf8Encode("pernce".repeat(8));
+  assert.equal(toHex(deflateSync(input)), VECTOR_DEFLATE_HEX);
+  assert.deepEqual(inflateSync(deflateSync(input)), input);
+});
+
+const VECTOR_FILE_HEX = "5045524e4345424b00000168000000107065726e63652d6261636b75702d763100000008000000000000000100000010000102030405060708090a0b0c0d0e0f000000080000019af232b20000000008000000000001000000000008000000000000000100000008000000000000003f00000010505152535455565758595a5b5c5d5e5f00000048606162636465666768696a6b6c6d6e6f7071727374757677cbcbea0e2ec8e9b68ccc4c679e93ce26cd79022d90c77126a0833d16f56a271e922710bb0f19a58fc50c97aeaf6919b7000000080000000000000001000000087265636f76657279000000887ea13ddfcbacd8a13542dece890886486fb8024d0d3cc7f95ed8bb4efad66b7398999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaff9d68fc623bdb47dc809fe93cb00d5d2ffbb9625be50575d2ea96c71ada4c038cadd397e3259d486d7331571b9474c92a01935874342095872f3f08615025ec4317b864aa7734b274dbba04f479f924ea1b2d36b4941b2ab03374cdc231b8495ba91dd3b226ab5b3277bde38fa2f6b2ce5377ea64c73e33b21976c821c128b4c648c18238721f6a840b2a449de23ded6d827bcd1c9d045afa8689474a66f9a";
+const VECTOR_DEFLATE_HEX = "2b482dca4b4e259e0400";

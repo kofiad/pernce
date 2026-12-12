@@ -8,7 +8,7 @@ import { getMeta, setMeta } from "./meta";
  * is only on this device, there is enough of it to miss, and it has changed
  * since it was last exported. Kept in the device-local `meta` table. */
 
-const K = { exportedAt: "backup_exported_at", exportedHlc: "backup_exported_hlc", snoozedAt: "backup_snoozed_at" } as const;
+const K = { exportedAt: "backup_exported_at", exportedHlc: "backup_exported_hlc", snoozedAt: "backup_snoozed_at", encryptedAt: "encrypted_backup_last" } as const;
 
 const DAY_MS = 86_400_000;
 export const BACKUP_REMINDER_DAYS = 30;
@@ -33,6 +33,24 @@ export function recordExportStarted(db: DB, version: string | null, now: Date = 
 /** ISO time, or null if none was ever started here. */
 export function lastExportStarted(db: DB): string | null {
   return getMeta(db, K.exportedAt);
+}
+
+/** An encrypted backup file was made (lib/encryptedBackups.ts). It counts
+ * as an export, so it clears the reminder the same way, and records its own
+ * timestamp for the Your data and Sync screens. `version` marks the data in
+ * the file, taken before it was built. */
+export function recordEncryptedBackup(db: DB, version: string | null, now: Date = new Date()) {
+  db.transaction((tx) => {
+    setMeta(tx, K.exportedAt, now.toISOString());
+    setMeta(tx, K.exportedHlc, version);
+    setMeta(tx, K.snoozedAt, null);
+    setMeta(tx, K.encryptedAt, now.toISOString());
+  });
+}
+
+/** ISO time of the last encrypted backup made here, or null. */
+export function lastEncryptedBackup(db: DB): string | null {
+  return getMeta(db, K.encryptedAt);
 }
 
 export function snoozeBackupReminder(db: DB, now: Date = new Date()) {

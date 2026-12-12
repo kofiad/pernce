@@ -13,10 +13,12 @@ import {
   sha256,
   splitBackupFile,
   unwrapRecovery,
+  utf8Decode,
+  utf8Encode,
   wrapRecovery,
-  type BackupContent,
 } from "@pernce/core";
 import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
+import { deflateSync, inflateSync } from "fflate";
 import { openFrom, openWithKey, randomBytes, recoveryKeys, sealTo, sealWithKey } from "../sync/keys";
 import { parseRecoveryKey } from "../sync/recoveryKey";
 import { exportBackup, importBackup, type ImportReport } from "./backup";
@@ -33,7 +35,16 @@ export type RecoveryValues = { recoveryPub: Uint8Array; recoveryAuth: Uint8Array
 /** Builds the file. `syncMeta`: where this device's sync stands, so a
  * restore knows which changes to pull after it (null without sync). */
 export function makeEncryptedBackup(db: DB, values: RecoveryValues, opts: { syncMeta?: string | null; now?: number } = {}): Uint8Array {
-  const content = encodeBackupContent({ json: JSON.stringify(exportBackup(db)), syncMeta: opts.syncMeta ?? null });
+  const raw = utf8Encode(JSON.stringify(exportBackup(db)));
+  // Raw DEFLATE (deterministic, no header). Keep it only when it helps, so
+  // tiny or incompressible content isn't made larger.
+  const deflated = deflateSync(raw);
+  const compressed = deflated.length < raw.length;
+  const content = encodeBackupContent({
+    compression: compressed ? "deflate-raw" : "none",
+    json: compressed ? deflated : raw,
+    syncMeta: opts.syncMeta == null ? null : utf8Encode(opts.syncMeta),
+  });
   return encryptBackupContent(content, values, opts.now ?? Date.now());
 }
 
@@ -64,9 +75,13 @@ export function encryptBackupContent(content: Uint8Array, values: RecoveryValues
   return concatBytes(...parts);
 }
 
+/** The decoded content of a backup: the export JSON as text, the sync
+ * position if any, and when the file was made. */
+export type OpenedBackup = { json: string; syncMeta: string | null; createdAt: number };
+
 /** Opens a backup with the recovery key (its text form). Throws a message
  * fit to show: not a backup, damaged, or the wrong key. */
-export function openEncryptedBackup(file: Uint8Array, recoveryKeyText: string): BackupContent & { createdAt: number } {
+export function openEncryptedBackup(file: Uint8Array, recoveryKeyText: string): OpenedBackup {
   const key = parseRecoveryKey(recoveryKeyText);
   if (!key) throw new Error("That doesn't look like a recovery key. Check it and try again.");
   const { header, headerHash, chunks } = splitBackupFile(file);
@@ -86,7 +101,18 @@ export function openEncryptedBackup(file: Uint8Array, recoveryKeyText: string): 
       throw new Error("This backup is damaged or incomplete.");
     }
   });
-  return { ...parseBackupContent(concatBytes(...plain)), createdAt: header.createdAt };
+  const content = parseBackupContent(concatBytes(...plain));
+  let jsonBytes: Uint8Array;
+  try {
+    jsonBytes = content.compression === "deflate-raw" ? inflateSync(content.json) : content.json;
+  } catch {
+    throw new Error("This backup is damaged or incomplete.");
+  }
+  return {
+    json: utf8Decode(jsonBytes),
+    syncMeta: content.syncMeta === null ? null : utf8Decode(content.syncMeta),
+    createdAt: header.createdAt,
+  };
 }
 
 /** Restores a backup into this device's data (the JSON import's rules:

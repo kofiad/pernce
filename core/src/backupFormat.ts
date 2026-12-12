@@ -1,4 +1,4 @@
-import { bytesEqual, concatBytes, utf8Decode, utf8Encode } from "./bytes";
+import { bytesEqual, concatBytes, utf8Encode } from "./bytes";
 import { enc, EncReader } from "./enc";
 import { sha256 } from "./sha256";
 
@@ -130,14 +130,28 @@ export function splitBackupFile(file: Uint8Array): { header: BackupHeader; heade
   return { header, headerHash: sha256(headerBytes), chunks };
 }
 
-export type BackupContent = { json: string; syncMeta: string | null };
+/** How the content's `json` bytes are compressed before encryption.
+ * "none" or raw DEFLATE (no zlib/gzip header). The device compresses and
+ * decompresses (mobile/src/data/encryptedBackup.ts); core only records
+ * which was used, so core keeps no dependency on a compressor. The file
+ * version stays 1: no released app has written a backup yet. */
+export type BackupCompression = "none" | "deflate-raw";
 
-export const encodeBackupContent = (c: BackupContent) => enc("pernce-backup-content-v1", utf8Encode(c.json), c.syncMeta === null ? null : utf8Encode(c.syncMeta));
+const COMPRESSIONS: readonly BackupCompression[] = ["none", "deflate-raw"];
+
+/** The content as it sits inside the file: `json` is the app's export
+ * (`exportBackup()`), serialized and then compressed as `compression` says;
+ * `syncMeta` is the sync position (uncompressed) or null. */
+export type BackupContent = { compression: BackupCompression; json: Uint8Array; syncMeta: Uint8Array | null };
+
+export const encodeBackupContent = (c: BackupContent) => enc("pernce-backup-content-v1", c.compression, c.json, c.syncMeta);
 
 export function parseBackupContent(bytes: Uint8Array): BackupContent {
   const r = new EncReader(bytes, "pernce-backup-content-v1");
-  const json = utf8Decode(r.bytesField());
+  const compression = r.string();
+  if (!COMPRESSIONS.includes(compression as BackupCompression)) throw new Error("This backup uses a compression this version of Pernce doesn't know.");
+  const json = r.bytesField();
   const meta = r.bytesField();
   r.end();
-  return { json, syncMeta: meta.length ? utf8Decode(meta) : null };
+  return { compression: compression as BackupCompression, json, syncMeta: meta.length ? meta : null };
 }
