@@ -15,16 +15,13 @@ import { isSignInCancelled } from "../lib/googleAuthShared";
 import { useT } from "../lib/i18n";
 import { useLayout } from "../lib/layout";
 import { LOCK_AFTER, authenticate, canUseLock, lockAfterLabel, setLockAfter, setLockEnabled } from "../lib/lock";
-import { syncApp, syncEnabled } from "../lib/syncFeature";
+import { SyncOnboarding } from "../components/SyncOnboarding";
 import { FONT, useTheme } from "../lib/theme";
 import { showAlert } from "../lib/alert";
 
 /** M01 / M02 First run: name and base currency, then the optional app
  * lock step. Everything stays on this phone; no network or account.
- *
- * The artboard's sync choices are left out until sync ships
- * (docs/mobile-scope.md §9), except "Link with another device" in the personal build
- * (lib/syncFeature.ts), for setting up a new phone from the cloud copy. */
+ * "Link with another device" sets up a new phone from a linked one. */
 export default function Onboarding() {
   const { c } = useTheme();
   const t = useT();
@@ -105,8 +102,7 @@ export default function Onboarding() {
     }
   }
 
-  if (step === "sync" && syncEnabled) {
-    const { SyncOnboarding } = syncApp();
+  if (step === "sync") {
     // After a restore, the profile comes from the backup and Back returns to the offer.
     return restoredProfile ? (
       <SyncOnboarding name={restoredProfile.name} baseCurrency={restoredProfile.baseCurrency} onBack={() => setStep("relink")} />
@@ -126,7 +122,7 @@ export default function Onboarding() {
         found={found}
         onSkip={() => setSkippedRestore(true)}
         onRestored={({ profile, synced }) => {
-          if (synced && syncEnabled) {
+          if (synced) {
             setRestoredProfile(profile);
             setStep("relink");
           } else {
@@ -197,7 +193,7 @@ export default function Onboarding() {
       <Actions inline={nav === "side"}>
         {/* No app lock on web (no Face ID or passcode in a browser). */}
         <Button label={t.onboarding.getStarted} onPress={() => (Platform.OS === "web" ? finishLock(false) : setStep("lock"))} />
-        {syncEnabled ? <Button label="Link with another device" variant="text" onPress={() => setStep("sync")} /> : null}
+        <Button label="Link with another device" variant="text" onPress={() => setStep("sync")} />
         {cloudProvider === "gdrive" ? (
           <Button label={t.backups.restoreFromDrive} variant="text" icon="cloud" loading={lookingInDrive} onPress={() => void restoreFromDrive()} />
         ) : null}

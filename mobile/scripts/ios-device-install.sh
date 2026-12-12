@@ -7,7 +7,7 @@
 # same team and the same suffixed bundle ID. app.json is left untouched.
 #
 # Usage: TEAM_ID=JMM68997D7 pnpm run ios:device [<device udid>]
-#        TEAM_ID=JMM68997D7 pnpm run ios:device:personal   (with sync; see app.config.ts)
+#        TEAM_ID=JMM68997D7 pnpm run ios:device:personal   (syncs with pernce.vercel.app, or SYNC_URL)
 # Prereq: the Apple ID is added in Xcode > Settings > Accounts.
 set -euo pipefail
 
@@ -27,10 +27,9 @@ if [ -z "$DEVICE" ]; then
 fi
 [ -n "$DEVICE" ] || { echo "No paired iPhone found; connect and unlock it, or pass its UDID." >&2; exit 1; }
 
-echo "Bundle ID: $BUNDLE_ID  Team: $TEAM_ID  Device: $DEVICE  Variant: ${APP_VARIANT:-store}"
+echo "Bundle ID: $BUNDLE_ID  Team: $TEAM_ID  Device: $DEVICE  Sync: ${SYNC_URL:-https://api.pernce.com}"
 
-# Clean, because the two variants link different native modules
-# (app.config.ts) and a leftover Podfile would keep the other's.
+# Clean, so the native project always matches app.config.ts.
 pnpm expo prebuild --platform ios --clean
 
 xcodebuild \

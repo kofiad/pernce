@@ -68,6 +68,11 @@ release pages are not public.
   10 guesses per email a day, however many codes are sent. A device whose
   clock runs ahead no longer makes the next key rotation fail, or stop
   later devices in "Sync is paused".
+- pernce.com describes sync as live and free (#39): the landing page's
+  privacy band says how linking, the 30-day relay and backups work, and
+  the privacy notice names the sync relay (Cloudflare, what it keeps and
+  for how long), the email sender (Gmail) and automatic backups to the
+  user's own iCloud Drive or Google Drive.
 
 ### Removed
 

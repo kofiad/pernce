@@ -35,6 +35,7 @@ import { badRequest } from "../sync/errors";
 import type { HonoEnv } from "../types";
 import { methods } from "./methods";
 import type { z } from "zod";
+import { rateLimitKey } from "../middleware/rateLimit";
 
 /** The sync v2 API, mounted at /api/sync (docs/sync-v2-plan.md, section
  * 5). Devices authenticate with access tokens from POST /token, which they
@@ -44,7 +45,8 @@ import type { z } from "zod";
 export function syncRoutes(clientIp: ClientIp) {
   const sync = new Hono<HonoEnv>();
   const ctx = (c: Context<HonoEnv>) => c.var.getCtx();
-  const ip = (c: Context<HonoEnv>) => clientIp(c.req.raw.headers);
+  // Only the rate limiters use it: an IPv6 caller counts by its /64.
+  const ip = (c: Context<HonoEnv>) => rateLimitKey(clientIp(c.req.raw.headers));
   const param = <S extends z.ZodType>(c: Context<HonoEnv>, name: string, schema: S): z.output<S> => {
     const parsed = schema.safeParse(c.req.param(name));
     if (!parsed.success) throw badRequest(`Bad ${name} in the path.`);

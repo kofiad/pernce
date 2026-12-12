@@ -18,14 +18,14 @@ import { setRandomSource } from "../sync/keys";
 import { formatRecoveryKey, parseRecoveryKey } from "../sync/recoveryKey";
 import { pickBinaryFile, shareBinaryFile, stampedName } from "./files";
 import { addPasskey, passkeysAvailable, unlockPasskey } from "./passkeys";
-import { syncApp, syncEnabled } from "./syncFeature";
+import { syncBackupSource } from "./syncV2";
 
 /** Encrypted backup files (issue #34, docs/design M25d/M25e), in every
  * build. The file is sealed to the recovery key's public values: a linked
  * sync account's (so one key opens both), or else this device's own, made
  * the first time and shown once. */
 
-// Random bytes from the platform; the store build never loads the sync wiring.
+// Random bytes from the platform.
 setRandomSource((n) => ExpoCrypto.getRandomBytes(n));
 
 const OWN_VALUES = "backup_recovery_values";
@@ -36,10 +36,8 @@ type Source = { values: RecoveryValues; syncMeta: string | null; passkey: Passke
 
 /** What a backup is sealed to, or null until a recovery key is made. */
 export async function backupSource(): Promise<Source | null> {
-  if (syncEnabled) {
-    const fromSync = await syncApp().syncBackupSource();
-    if (fromSync) return { ...fromSync, passkey: backupPasskey() };
-  }
+  const fromSync = await syncBackupSource();
+  if (fromSync) return { ...fromSync, passkey: backupPasskey() };
   const own = getMeta(db, OWN_VALUES);
   if (!own) return null;
   const v = JSON.parse(own) as { pub: string; auth: string };

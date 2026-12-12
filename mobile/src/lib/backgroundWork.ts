@@ -2,7 +2,6 @@ import * as BackgroundTask from "expo-background-task";
 import * as TaskManager from "expo-task-manager";
 import { Platform } from "react-native";
 import { cloudBackupsSupported } from "./cloudProvider";
-import { syncEnabled } from "./syncFeature";
 
 /** Registering the one background task (lib/backgroundTask.ts defines it)
  * while anything wants it: sync being on, or automatic cloud backups. Kept
@@ -17,7 +16,7 @@ export const TASK = "perance-sync";
 /** null: not reported yet this launch. Nothing is unregistered until every
  * kind this build has reported, so a launch doesn't drop and re-add it. */
 const wanted: { sync: boolean | null; backup: boolean | null } = {
-  sync: syncEnabled ? null : false,
+  sync: null,
   backup: cloudBackupsSupported ? null : false,
 };
 let queue: Promise<void> = Promise.resolve();

@@ -61,7 +61,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "ios:device": "scripts/ios-device-install.sh",
-    "ios:device:personal": "APP_VARIANT=personal scripts/ios-device-install.sh",
+    "ios:device:personal": "SYNC_URL=${SYNC_URL:-https://pernce.vercel.app} scripts/ios-device-install.sh",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "lint": "expo lint",

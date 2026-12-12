@@ -7,7 +7,6 @@ import { cloudProvider, findBackupInCloud, restoreFromCloud } from "../lib/cloud
 import { canOpenWithPasskey, passkeyOpener } from "../lib/encryptedBackups";
 import { useT } from "../lib/i18n";
 import { isPasskeyCancelled } from "../lib/passkeysShared";
-import { syncEnabled } from "../lib/syncFeature";
 import { useTheme } from "../lib/theme";
 import { Actions, Button, ErrorCard, Field, IconButton, InsetNote, Screen, T } from "./ui";
 
@@ -142,7 +141,7 @@ export function CloudRestore({
         {t.backups.restoreFound(dateTimeLabel(new Date(found.createdAt).toISOString(), t), cloudProvider === "gdrive" ? t.backups.googleDrive : t.backups.iCloudDrive)}
       </T>
       <Field label={t.data.recoveryKeyLabel} value={key} onChangeText={setKey} lead="key" autoCapitalize="characters" autoCorrect={false} />
-      {syncEnabled ? <InsetNote icon="info">{t.backups.restoreSyncNote}</InsetNote> : null}
+      <InsetNote icon="info">{t.backups.restoreSyncNote}</InsetNote>
       {error ? (
         <ErrorCard title={error.title} style={{ marginTop: 16 }}>
           {error.body}
@@ -164,7 +163,7 @@ export function CloudRestore({
   );
 }
 
-/** After a restore whose backup records a sync account (personal build):
+/** After a restore whose backup records a sync account:
  * link this device again, or go on without and see what that costs. */
 export function RelinkOffer({ onLink, onSkip }: { onLink: () => void; onSkip: () => void }) {
   const { c } = useTheme();
