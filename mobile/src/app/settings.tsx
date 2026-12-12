@@ -32,21 +32,16 @@ import { cloudBackupsSupported } from "../lib/cloudBackups";
 import { useData, useProfile } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 import { LOCK_AFTER, authenticate, canUseLock, getLockAfter, isLockEnabled, lockAfterLabel, lockMethod, setLockAfter, setLockEnabled, type LockMethod } from "../lib/lock";
-import { syncApp, syncEnabled } from "../lib/syncFeature";
+import { signOutBeforeWipe, SyncSettingsGroup, useSyncAccountEmail } from "../components/SyncSettings";
 import { useTheme } from "../lib/theme";
 import { translateError } from "../i18n";
 import { showAlert } from "../lib/alert";
-
-// Personal build only (lib/syncFeature.ts).
-const sync = syncEnabled ? syncApp() : null;
-const useSyncAccountEmail = sync ? sync.useSyncAccountEmail : () => null;
 
 type Sheet = "profile" | "currency" | "lockAfter" | "appearance";
 
 /** M23 Settings: grouped lists; the destructive action sits last (M04
  * confirms it). Appearance opens M23a; the language is the phone's. The
- * artboard's Sync group is only in the personal build (lib/syncFeature.ts)
- * until sync ships (docs/mobile-scope.md §9). */
+ * artboard's Sync group is SyncSettingsGroup. */
 export default function Settings() {
   const { c } = useTheme();
   const t = useT();
@@ -87,7 +82,7 @@ export default function Settings() {
   async function wipe() {
     setConfirmWipe(false);
     if (isLockEnabled(db) && !(await authenticate(t, t.lock.confirmWipe))) return;
-    await sync?.signOutBeforeWipe();
+    await signOutBeforeWipe();
     // With no profile, the root layout's guard shows onboarding.
     deleteAllLocalData(db);
     // Web: damaged copies kept by "Start fresh", and the copy under the
@@ -147,7 +142,7 @@ export default function Settings() {
         <Row icon="mode" title={t.settings.appearance} value={t.settings.appearances[appearance]} onPress={() => setSheet("appearance")} />
       </Group>
 
-      {sync ? <sync.SyncSettingsGroup /> : null}
+      <SyncSettingsGroup />
 
       <GroupLabel>{t.settings.yourData}</GroupLabel>
       <Group>

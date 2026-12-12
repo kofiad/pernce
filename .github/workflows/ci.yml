@@ -101,18 +101,18 @@ jobs:
       # is built and checked by the site job).
       - name: Web export (personal)
         run: |
-          APP_VARIANT=personal pnpm exec expo export --platform web --output-dir ../web/public
+          SYNC_URL=same-origin pnpm exec expo export --platform web --output-dir ../web/public
           node scripts/pwa.mjs ../web/public
-          if ! grep -rlq '\\"variant\\":\\"personal\\"' ../web/public/_expo; then
-            echo "personal export lacks the personal variant marker"; exit 1
+          if ! grep -rlq '\\"syncUrl\\":\\"same-origin\\"' ../web/public/_expo; then
+            echo "personal export doesn't sync with its own origin"; exit 1
           fi
           if [ ! -f ../web/public/index.html ] || [ -d ../web/public/app ]; then
             echo "the personal export must be the app at its root"; exit 1
           fi
 
-  # pernce.com: the landing page at / and the store (offline-only) app at /app,
-  # built into web/public-store/ and tested in a browser against the Cloudflare
-  # Worker that serves it (wrangler dev, no login, nothing deployed).
+  # pernce.com: the landing page at / and the store app at /app (which syncs
+  # with api.pernce.com), built into web/public-store/ and tested in a browser
+  # against the Cloudflare Worker that serves it (wrangler dev, no login, nothing deployed).
   site:
     runs-on: ubuntu-24.04
     # The official Playwright image: its Chromium and fonts are what the
@@ -147,11 +147,8 @@ jobs:
           [ -f app/index.html ] || { echo "app/index.html missing"; exit 1; }
           grep -q 'src="/app/_expo' app/index.html || { echo "the app does not load from /app"; exit 1; }
           [ ! -e _expo ] || { echo "app files at the root"; exit 1; }
-          if ! grep -rlq '\\"variant\\":\\"store\\"' app/_expo; then
-            echo "store export lacks the store variant marker"; exit 1
-          fi
-          if grep -rlq '\\"variant\\":\\"personal\\"' app/_expo; then
-            echo "personal variant in store export"; exit 1
+          if ! grep -rlq '\\"syncUrl\\":\\"https://api.pernce.com\\"' app/_expo; then
+            echo "store export doesn't sync with api.pernce.com"; exit 1
           fi
           [ -f _headers ] || { echo "store export has no _headers"; exit 1; }
           grep -q '^/app/\*' _headers || { echo "_headers is not scoped to /app/*"; exit 1; }
@@ -174,7 +171,7 @@ jobs:
             web/test-results
           retention-days: 7
 
-  # Links two browser contexts of the personal web build through the real
+  # Links two browser contexts of the web build through the real
   # relay server (an in-memory libSQL, tests/e2e-sync/server.ts): the QR
   # fallback flow end to end. The web build can't open a camera, so a
   # test-only bridge in SyncLink.tsx stands in for the scan (gated by
@@ -202,10 +199,10 @@ jobs:
       - name: Install the app's dependencies
         working-directory: mobile
         run: pnpm install --frozen-lockfile
-      # The personal build with sync, baking SYNC_URL=http://localhost:3010
+      # The web build, baking SYNC_URL=http://localhost:3010
       # so it talks to the harness, and a test GOOGLE_WEB_CLIENT_ID, into
       # web/public-e2e/.
-      - name: Build the personal web app for the e2e harness
+      - name: Build the web app for the e2e harness
         run: pnpm --filter @pernce/web run build:app:e2e
       - run: pnpm run test:e2e-sync
       - run: pnpm run test:e2e-backup

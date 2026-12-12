@@ -108,7 +108,6 @@ test("a returning visitor lands on the landing page, caches retired, data kept a
 
   if (!existsSync(join(oldBuild, "index.html"))) {
     const env = { ...process.env };
-    delete env.APP_VARIANT;
     delete env.SYNC_URL;
     delete env.WEB_BASE_URL;
     execFileSync("pnpm", ["exec", "expo", "export", "--platform", "web", "--output-dir", oldBuild], { cwd: mobileDir, env, stdio: "ignore" });

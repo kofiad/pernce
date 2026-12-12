@@ -408,6 +408,7 @@ body.hide-dark .fw[data-mode="dark"], body.hide-light .fw[data-mode="light"]{dis
 .lp-legal{padding-top:64px}
 .lp-legal>*{max-width:720px}
 .lp-legal h1{margin-bottom:48px}
+.lp-legal .links{display:flex;flex-wrap:wrap;column-gap:24px}
 .lp.ph .lp-legal{padding-top:24px}
 .lp.ph .lp-legal h1{margin-bottom:32px}
 .repo .li{font-size:14px}
@@ -1763,9 +1764,9 @@ const LP = {
   ],
   priv: [
     ['offline', 'Works offline', 'No connection needed. Install it from your browser and it opens like an app.'],
-    ['user', 'No account needed', 'Open it and start. There\'s nothing to sign up for, and no server holding your money.'],
+    ['user', 'No account needed', 'Open it and start. There\'s nothing to sign up for, and sync asks only for an email address.'],
     ['face', 'App lock', 'Face ID, fingerprint or your passcode before Pernce opens on your phone.'],
-    ['shield', 'Sync is coming, free', 'Link your phone and laptop by scanning a code. Changes will travel end-to-end encrypted, and the server will delete them after 30 days. Backups will go to your own iCloud or Google Drive.']
+    ['shield', 'Sync, when you want it', 'Link your phone and laptop by scanning a code. Changes travel end-to-end encrypted, and the server deletes them after 30 days. Backups go to your own iCloud or Google Drive.']
   ],
   repo: [['core', 'Money logic, no dependencies'], ['mobile', 'The iOS, Android and web app'], ['web', 'Exchange rates and the sync server']]
 };
@@ -1809,13 +1810,15 @@ const repoCard = () => `<div class="card repo p32"><div class="rs" style="margin
   <div>${LP.repo.map(([d, t]) => `<div class="li"><span class="mono smb" style="width:72px">${d}/</span><span class="mute">${t}</span></div>`).join('')}</div>
   <div class="rs" style="gap:8px;margin-top:20px;flex-wrap:wrap"><span class="badge">TypeScript</span><span class="badge">Apache-2.0</span><span class="badge mono">v2026.11.2</span></div></div>`;
 const LPN = [
-  ['The Pernce app', 'Your accounts, transactions and budgets stay on your device unless you export or share them. The app gets exchange rates from jsDelivr or, as a backup, currency-api.pages.dev. If you use more than one currency, it also downloads past rates from them. Each list covers many currencies, and the set of dates is the same for everyone, never chosen from your transactions. Those services can see your IP address and which dates’ rates the app downloads, but aren’t sent your financial data.'],
-  ['Encrypted backups', 'Encrypted backups are files you make and keep yourself, in Files, iCloud Drive, Google Drive or wherever you save them. They’re encrypted on your device, and only your recovery key opens them. We never receive them.'],
+  ['The Pernce app', 'Your accounts, transactions and budgets stay on your devices unless you turn on sync or backups, or export or share them. The app gets exchange rates from jsDelivr or, as a backup, currency-api.pages.dev. If you use more than one currency, it also downloads past rates from them. Each list covers many currencies, and the set of dates is the same for everyone, never chosen from your transactions. Those services can see your IP address and which dates’ rates the app downloads, but aren’t sent your financial data.'],
+  ['Sync', 'Sync is optional. When you turn it on, the app uses our relay server at api.pernce.com, which Cloudflare runs. Your changes are encrypted on your device before they leave it, and only your linked devices can open them. The server deletes them after 30 days. It also keeps your email address, the names and platforms of your linked devices, their public keys, when they were last active, and a copy of your keys that only your recovery key opens. Cloudflare handles your IP address to deliver requests and to limit abuse.'],
+  ['Email', 'When you use sync, we email you sign-in codes and notices about your devices: a new one linked, one removed, a recovery, or one unused for 90 days. They’re sent through Gmail, so Google handles your email address and these messages.'],
+  ['Encrypted backups', 'Encrypted backups are files you make and keep yourself, in Files, iCloud Drive, Google Drive or wherever you save them. If you turn on automatic backups, the app saves them to your own iCloud Drive (iPhone and iPad) or Google Drive (Android and the web), under your Apple or Google account and their terms. They’re encrypted on your device, and only your recovery key, or your passkey if you add one, opens them. We never receive them.'],
   ['Analytics', 'pernce.com doesn’t use analytics, and neither does the app. Cloudflare Web Analytics was on for pernce.com until 29 November 2026. We may be able to see any stats it collected for up to six months.'],
   ['Hosting', 'Cloudflare hosts pernce.com, including the app. It handles your IP address and other request details to deliver and protect the site.'],
 ];
 const lpPrivacy = ph => `<div class="lp${ph ? ' ph' : ''}">${lpNav(ph).replace(/<span style="width:16px"><\/span>(<span class="ln">[^<]*<\/span>)+/, '')}
-  <div class="lp-in lp-legal"><h1 class="${ph ? 'h-lg' : 'd-lg'}">Privacy notice</h1><div class="col" style="gap:${ph ? 32 : 40}px">${LPN.map(([t, d]) => `<div><h2 class="h-sm" style="margin-bottom:8px">${t}</h2><p class="b mute">${d}</p></div>`).join('')}<p class="b"><span class="link">Cloudflare’s privacy policy</span></p></div></div>
+  <div class="lp-in lp-legal"><h1 class="${ph ? 'h-lg' : 'd-lg'}">Privacy notice</h1><div class="col" style="gap:${ph ? 32 : 40}px">${LPN.map(([t, d]) => `<div><h2 class="h-sm" style="margin-bottom:8px">${t}</h2><p class="b mute">${d}</p></div>`).join('')}<p class="b links"><span class="link">Cloudflare’s privacy policy</span> <span class="link">Google’s privacy policy</span> <span class="link">Apple’s privacy policy</span></p></div></div>
   ${lpFoot(ph)}</div>`;
 const lpFoot = ph => `<div class="lp-in lp-foot">${lpLogo(24).replace('class="logo"', 'class="logo" style="font-size:16px"')}<span class="cap stone">© 2026 Pernce</span>${ph ? '' : '<span style="margin-left:auto"></span>'}<div class="rs" style="gap:24px;flex-wrap:wrap">${['Open the app', 'Privacy notice', 'GitHub', 'Changelog'].map(t => `<span class="sm mute">${t}</span>`).join('')}</div></div>`;
 
@@ -1835,7 +1838,7 @@ ss('Landing page', 'S01', 'Landing — desktop', 'web/public-store/ (pernce.com/
   </div>
   ${featSec('Accounts', 0)}
   <div class="lp-in lp-sec"><div class="band2">
-    <div><span class="ib" style="width:56px;height:56px;background:var(--card);margin-bottom:24px">${I('lock')}</span><h2 class="d-lg" style="margin-bottom:16px">Your money stays on your device.</h2><p class="b-lg mute">Pernce stores everything locally, in this browser or on your phone. Nobody else holds a copy, including us.</p><div style="margin-top:32px"><h3 class="h-sm" style="margin-bottom:8px">Why is it free?</h3><p class="b mute">Pernce runs on your device, so there are no servers full of your data to pay for, and nothing to sell. The code is open, so nobody can quietly change that.</p></div></div>
+    <div><span class="ib" style="width:56px;height:56px;background:var(--card);margin-bottom:24px">${I('lock')}</span><h2 class="d-lg" style="margin-bottom:16px">Your money stays on your devices.</h2><p class="b-lg mute">Pernce stores everything locally, in this browser or on your phone. Sync is end-to-end encrypted, so only your own devices can read it, not us.</p><div style="margin-top:32px"><h3 class="h-sm" style="margin-bottom:8px">Why is it free?</h3><p class="b mute">Pernce runs on your devices. Sync only passes encrypted changes along and deletes them after 30 days, so there are no servers full of your data to pay for, and nothing to sell. The code is open, so nobody can quietly change that.</p></div></div>
     <div class="g2" style="gap:40px 32px">${LP.priv.map(p => pt(p)).join('')}</div>
   </div></div>
   <div class="lp-in lp-sec"><div class="g2" style="gap:64px;align-items:center">
@@ -1863,7 +1866,7 @@ ss('Landing page', 'S02', 'Landing — phone', 'web/public-store/ (pernce.com/) 
   </div>
   ${featSec('Accounts', 0, true)}
   <div class="lp-in lp-sec"><div class="band2">
-    <span class="ib" style="width:52px;height:52px;background:var(--card);margin-bottom:20px">${I('lock')}</span><h2 class="h-lg" style="margin-bottom:12px">Your money stays on your device.</h2><p class="b mute">Pernce stores everything locally, in this browser or on your phone. Nobody else holds a copy, including us.</p><div style="margin:24px 0 32px"><h3 class="h-sm" style="margin-bottom:8px">Why is it free?</h3><p class="sm mute">Pernce runs on your device, so there are no servers full of your data to pay for, and nothing to sell. The code is open, so nobody can quietly change that.</p></div>
+    <span class="ib" style="width:52px;height:52px;background:var(--card);margin-bottom:20px">${I('lock')}</span><h2 class="h-lg" style="margin-bottom:12px">Your money stays on your devices.</h2><p class="b mute">Pernce stores everything locally, in this browser or on your phone. Sync is end-to-end encrypted, so only your own devices can read it, not us.</p><div style="margin:24px 0 32px"><h3 class="h-sm" style="margin-bottom:8px">Why is it free?</h3><p class="sm mute">Pernce runs on your devices. Sync only passes encrypted changes along and deletes them after 30 days, so there are no servers full of your data to pay for, and nothing to sell. The code is open, so nobody can quietly change that.</p></div>
     <div class="col" style="gap:24px">${LP.priv.map(p => pt(p, true)).join('')}</div>
   </div></div>
   <div class="lp-in lp-sec"><h2 class="h-lg" style="margin-bottom:12px">Open source, top to bottom.</h2><p class="b mute" style="margin-bottom:24px">The apps, the server and the money logic are all on GitHub under Apache 2.0.</p>${repoCard().replace('card repo p32', 'card repo')}<div style="margin-top:16px">${btn('View on GitHub', 'o', 'code')}</div></div>

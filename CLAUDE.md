@@ -10,7 +10,7 @@ released together:
 - `web/` — `@pernce/web`, the server: one framework-neutral Hono app (API
   only: sync, `/api/fx`, crons), SQLite via Drizzle, on two hosts: Vercel
   (personal instance, Node, Turso/libSQL, `src/node-app.ts`, bundled into `web/server.mjs`) and Cloudflare
-  Workers (public API, D1, `src/worker.ts`; built and tested, not deployed).
+  Workers (public API, D1, `src/worker.ts`; built and tested, ready to deploy).
   On Vercel it also hosts the personal web app: the build exports it into
   `web/public/` (generated, git-ignored), served at every non-API path.
   Read `web/AGENTS.md` before touching it (layout, how the db and env reach
@@ -105,20 +105,18 @@ typecheck, web `build`, web tests, `db:verify`, `db:verify:d1`, `build:worker`,
   per-sender hash chains, last-writer-wins merge on HLC (`sync/merge.ts`),
   handoffs for new devices. Formats in `core/src/syncKeys.ts`,
   `syncBatch.ts`, `syncWire.ts`. Design: `docs/sync.md` (summary),
-  `docs/sync-v2-plan.md` (details). **The store app ships offline-only for
-  now**; encrypted backups are built (file export everywhere, automatic
-  backups to iCloud Drive on iOS and to Google Drive on Android and the
-  web: `mobile/README.md`, "Backups"). Today sync is wired in only in the
-  personal build (`APP_VARIANT=personal`, `mobile/app.config.ts`). The store
-  build doesn't link sync's native modules, so app code reaches the wiring
-  only through `syncApp()` in `mobile/src/lib/syncFeature.ts` (ESLint
-  enforces it). See `mobile/README.md`, "Sync".
+  `docs/sync-v2-plan.md` (details). Sync is free and in every build: one
+  build, whose `SYNC_URL` (`mobile/app.config.ts`) defaults to
+  https://api.pernce.com (`same-origin` for the personal Vercel web app).
+  Encrypted backups too (file export everywhere, automatic backups to
+  iCloud Drive on iOS and to Google Drive on Android and the web:
+  `mobile/README.md`, "Backups"). See `mobile/README.md`, "Sync".
 - **Web app**: `mobile/` also runs in the browser (Expo web). Two builds:
-  the personal one (with sync, https://pernce.vercel.app), exported into
-  `web/public/` by `pnpm --filter @pernce/web build:app` and served by the
-  Vercel server from the same origin, so it syncs with its own origin
-  (`SYNC_URL` only overrides that, e.g. for `expo start --web`), app at its
-  root, no landing page; and the store one (offline-only, no sync), built
+  the personal one (https://pernce.vercel.app), exported with
+  `SYNC_URL=same-origin` into `web/public/` by `pnpm --filter @pernce/web
+  build:app` and served by the Vercel server from the same origin, so it
+  syncs with its own origin, app at its root, no landing page; and the
+  store one (syncing with https://api.pernce.com), built
   with `WEB_BASE_URL=/app` into `web/public-store/app/` by `build:store-app`
   and served at https://pernce.com/app by a Cloudflare Workers
   static-assets Worker (`pernce-app`) with a script in front
@@ -135,8 +133,9 @@ typecheck, web `build`, web tests, `db:verify`, `db:verify:d1`, `build:worker`,
   Cloudflare, public: the store web app, live at https://pernce.com
   (`web/wrangler.app.jsonc`, deployed with `deploy:store-app`), and the API
   Worker for https://api.pernce.com (`web/wrangler.jsonc`: D1, Cron
-  Triggers, CORS for pernce.com), built, tested and measured against the
-  Workers free plan but NOT deployed until sync goes public. Status, measurements and the owner's checklist:
+  Triggers, Rate Limiting bindings, CORS for pernce.com), built, tested and
+  measured against the Workers free plan; the store app syncs with it, and
+  the owner deploys it from the checklist. Status, measurements and the owner's checklist:
   `docs/web-deployment.md`.
 - Keep `mobile/src/data/` and `mobile/src/sync/` free of React Native/Expo
   imports — their tests run in plain Node.

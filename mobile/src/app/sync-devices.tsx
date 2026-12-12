@@ -1,9 +1,6 @@
-import { Redirect } from "expo-router";
-import { syncApp, syncEnabled } from "../lib/syncFeature";
+import { LinkedDevices } from "../components/LinkedDevices";
 
-/** Settings → Sync → Linked devices (M34, W34). Personal build only. */
+/** Settings → Sync → Linked devices (M34, W34). */
 export default function SyncDevices() {
-  if (!syncEnabled) return <Redirect href="/settings" />;
-  const { LinkedDevices } = syncApp();
   return <LinkedDevices />;
 }

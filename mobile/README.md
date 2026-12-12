@@ -80,48 +80,42 @@ copy in place and keeps its data. The team ID is the suffix shown by
 `xcrun devicectl device info apps --device <udid>`. A free signature
 lasts 7 days; rerun the script to refresh it.
 
-## Sync (personal build only)
+## Sync
 
-The store app ships offline-only for now; sync goes into every build, free,
-when the public relay is deployed (`../docs/roadmap.md`, #38). The design is
-in `../docs/sync.md` (summary) and `../docs/sync-v2-plan.md` (the details).
-Until then it's in the **personal build**, which syncs through a server you
-run (`web/`). There's no password: a device joins an account by scanning a
-code from one that already syncs (or by recovery with the email and the
-recovery key). `SYNC_URL` is the server this build talks to; without it,
-the web build uses the page's own origin and phones ask for the address on
-the create-account screen. Set it in the shell, or once in
-`mobile/.env.local` (copy `.env.example`), which Expo reads for every
-command, native builds and `expo export` included (so a local web export
-talks to that server unless you override `SYNC_URL`). The build stops if it
-isn't an `http(s)` address:
+Sync is free and in every build (#38). The design is in `../docs/sync.md`
+(summary) and `../docs/sync-v2-plan.md` (the details). There's no password:
+a device joins an account by scanning a code from one that already syncs
+(or by recovery with the email and the recovery key). The server is a relay
+(`web/`) that only ever sees ciphertext.
+
+`SYNC_URL` is the server new sign-ins start with (`app.config.ts` bakes it
+into `extra.syncUrl`):
+
+- unset: <https://api.pernce.com>, the public API Worker
+  (`web/wrangler.jsonc`; `../docs/web-deployment.md`). The store builds,
+  phone and web (`build:store-app`), use it.
+- `same-origin`: the page's own origin, for a web build served by its own
+  sync server: the personal instance's `build:app` on Vercel. On phones it
+  means no default, so the create-account screen asks for the address.
+- any other `http(s)` address: that server, e.g. your own deployment of
+  `web/`. The build stops on anything else.
+
+Set it in the shell, or once in `mobile/.env.local` (copy `.env.example`),
+which Expo reads for every command, native builds and `expo export`
+included (so a local web export talks to that server unless you override
+`SYNC_URL`). `ios:device:personal` builds for the personal instance:
 
 ```bash
-SYNC_URL=https://sync.example.com TEAM_ID=JMM68997D7 pnpm run ios:device:personal   # APP_VARIANT=personal
+TEAM_ID=JMM68997D7 pnpm run ios:device:personal   # SYNC_URL=https://pernce.vercel.app unless set
 ```
 
-It keeps the store build's bundle ID, so it installs over it and keeps the
-data on the phone; linking uploads it. `app.config.ts` decides what each
-variant gets:
-
-- **personal**: the sync native modules (`expo-secure-store`,
-  `expo-camera` for scanning link codes) and their config plugins, and
-  `extra.syncUrl` when `SYNC_URL` is set.
-- **store** (the default): the same modules are installed, but
-  `plugins/withoutSyncModules.js` excludes them from autolinking in the
-  generated Podfile and settings.gradle, so they aren't in the binary.
-- **both**: `expo-background-task` and `expo-task-manager` (one background
-  task syncs in the personal build and makes automatic iCloud backups in
-  both, `src/lib/backgroundTask.ts`), and `react-native-cloud-storage` with
-  its iCloud entitlement (see "Backups").
-
-Switching variants needs `pnpm expo prebuild --clean` (the device script
-does it). Pass `APP_VARIANT=personal` to EAS builds the same way.
-
-In code, `src/lib/syncFeature.ts` says whether sync is on (`syncEnabled`)
-and loads the wiring with `syncApp()`. Nothing else may import the wiring
-or its native modules (ESLint enforces it), because the store build
-can't load them. The wiring:
+A device that already syncs keeps the server it signed in with (stored on
+the device), whatever the build's default. Every build has the sync native
+modules (`expo-secure-store`, `expo-camera` for scanning link codes, with
+their config plugins), `expo-background-task` and `expo-task-manager` (one
+background task syncs and makes automatic backups,
+`src/lib/backgroundTask.ts`), and `react-native-cloud-storage` with its
+iCloud entitlement (see "Backups"). The wiring:
 
 - `src/lib/syncV2.ts`: where the device keys live (SecureStore on phones,
   with the admin key behind the phone's unlock; non-extractable WebCrypto
@@ -130,9 +124,10 @@ can't load them. The wiring:
   the API client and when to sync (the background task in
   `src/lib/backgroundTask.ts`, in every build, calls it and never rotates
   keys); the one-time cleanup of sync v1's state and keychain items
-- `src/lib/syncApp.ts`: what screens use, loaded only via `syncApp()`
+- `src/lib/syncFeature.ts`: `SYNC_URL`, the build's default server
 - `src/components/Sync*.tsx`, `LinkedDevices.tsx`, `useSyncRefresh.tsx`:
-  the sync screens (English only for now), linking and the camera scanner,
+  the sync screens (English only for now: a launch blocker,
+  `../docs/web-deployment.md`), linking and the camera scanner,
   linked devices, the Settings group, onboarding and pull-to-refresh
 
 The sync logic is in `src/sync/` and, like `src/data/`, has no React
@@ -216,7 +211,7 @@ there.
   has "Restore from Google Drive" (M40a): it signs in, then offers the
   backup (M40), or says there is none and signs out, so a second try shows
   the account chooser. The recovery key opens it. Its profile sets up the
-  app; in the personal build, if the backup recorded a sync account, the
+  app; if the backup recorded a sync account, the
   app then offers to link this device (M29), and says what skipping costs.
   A restored device keeps the key's public values and turns automatic
   backups on.
@@ -355,20 +350,21 @@ the web client above.
 
 ## Web
 
-The personal build also runs in a browser, as the web app: same screens,
+The app also runs in a browser, as the web app: same screens,
 same data (it signs in to sync and decrypts locally). Below 768px wide it
 is the phone layout; from 768 the tab dock becomes a rail, and from 1024 a
 sidebar, with wide pages and sheets as dialogs (`docs/design/`, Responsive
 Behavior; `src/lib/layout.ts`). Phones always get the phone layout: the
-wide layouts depend only on the browser's width, never on the variant.
+wide layouts depend only on the browser's width, never on the build.
 
 ```bash
-APP_VARIANT=personal SYNC_URL=http://localhost:3000 pnpm expo start --web   # dev server
-APP_VARIANT=personal pnpm expo export -p web      # static build in dist/
+SYNC_URL=http://localhost:3000 pnpm expo start --web   # dev server
+pnpm expo export -p web      # static build in dist/ (syncs with api.pernce.com)
 ```
 
-The sync server hosts the personal build: its Vercel build runs the export
-into `web/public/` (`pnpm --filter @pernce/web build:app`) and serves it
+The personal sync server hosts its own web app: its Vercel build runs the
+export with `SYNC_URL=same-origin` into `web/public/` (`pnpm --filter
+@pernce/web build:app`) and serves it
 at <https://pernce.vercel.app>, next to the API, with an SPA fallback and
 the headers below (`web/vercel.json`; the local Node server,
 `web/src/web-app-files.ts`, does the same). So the hosted app syncs with
@@ -378,17 +374,17 @@ with `SYNC_URL`, and the server allows its origin with `ALLOWED_ORIGINS`
 (`web/.env.example`). `docs/development.md`, "Local setup (server)", has
 both, and the production-like check.
 
-The **store** build's web export is the public web app at
+The **store** web export is the public web app at
 <https://pernce.com/app> (see `docs/web-deployment.md`; the landing page is
-at `/`): `pnpm --filter @pernce/web build:store-app` (no `APP_VARIANT`, so
-`extra.variant` is `"store"`, `syncEnabled` is false, `syncApp()` is never
-called, and the sync routes just redirect to Settings) writes it into
+at `/`): `pnpm --filter @pernce/web build:store-app` (`SYNC_URL` forced to
+`https://api.pernce.com`, which allows `https://pernce.com` by CORS,
+`web/wrangler.jsonc`) writes it into
 `web/public-store/app/` with the same PWA files, plus `_headers` with the
 headers below. A Cloudflare Workers static-assets Worker serves it
 (`web/wrangler.app.jsonc`; `web/cloudflare/site-worker.ts` does the SPA
 fallback for `/app/*`).
 
-**`WEB_BASE_URL`** (build time, like `APP_VARIANT`; read in `app.config.ts`)
+**`WEB_BASE_URL`** (build time, like `SYNC_URL`; read in `app.config.ts`)
 is the path the web export is served under. Unset, the app is at `/` (the
 personal build). `build:store-app` sets it to `/app`, which becomes
 `experiments.baseUrl`: Expo prefixes the bundle, font, wasm and worker URLs
@@ -399,11 +395,7 @@ precache list and navigation key (`/app/index.html`), and the cache name
 (`pernce-app-<hash>`, so the retire worker at the site root can tell it from
 the old root-scoped `pernce-<hash>` caches). The worker is registered at
 `/app/sw.js` with scope `/app/`. IndexedDB belongs to the origin, so data
-saved before the move to `/app` is still there. The sync wiring is still in the
-JavaScript bundle (Metro can't drop a `require` behind a runtime flag) but
-never runs. It is offline-only: when sync goes public, build it with
-`APP_VARIANT=personal SYNC_URL=https://api.pernce.com` instead (the API
-Worker allows `https://pernce.com` by CORS; `web/wrangler.jsonc`).
+saved before the move to `/app` is still there.
 
 What differs on web:
 
@@ -523,8 +515,8 @@ src/i18n/        UI strings: en.ts is the source, fr.ts must match its
                  shape; error translation and locale-aware dates
 src/data/        the data layer: plain synchronous functions over Drizzle,
                  with no React Native imports
-src/sync/        the sync client (wired in only in the personal build; see
-                 Sync above), also React Native-free
+src/sync/        the sync client (see Sync above), also React
+                 Native-free
 src/db/          schema.ts, generated migrations.ts, and client.ts (opens
                  expo-sqlite)
 drizzle/         SQL migrations generated by drizzle-kit
