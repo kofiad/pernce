@@ -106,8 +106,9 @@ typecheck, web `build`, web tests, `db:verify`, `db:verify:d1`, `build:worker`,
   handoffs for new devices. Formats in `core/src/syncKeys.ts`,
   `syncBatch.ts`, `syncWire.ts`. Design: `docs/sync.md` (summary),
   `docs/sync-v2-plan.md` (details). **The store app ships offline-only for
-  now**; encrypted backups to iCloud or Google Drive are planned
-  (`docs/whatsapp-research.md`). Today sync is wired in only in the
+  now**; encrypted backups are built (file export everywhere, automatic
+  iCloud Drive backups on iOS: `mobile/README.md`, "Backups"); Google
+  Drive is planned (`docs/whatsapp-research.md`). Today sync is wired in only in the
   personal build (`APP_VARIANT=personal`, `mobile/app.config.ts`). The store
   build doesn't link sync's native modules, so app code reaches the wiring
   only through `syncApp()` in `mobile/src/lib/syncFeature.ts` (ESLint

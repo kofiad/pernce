@@ -21,12 +21,14 @@ import {
   Toggle,
 } from "../components/ui";
 import { deleteAllLocalData } from "../data/backup";
+import { cloudBackupsOn } from "../data/cloudBackup";
 import { listCategories } from "../data/categories";
 import { APPEARANCES, getAppearance, setAppearance } from "../data/preferences";
 import { updateProfile } from "../data/profile";
 import { listRates } from "../data/rates";
 import { db } from "../db/client";
 import { deleteOlderCopies } from "../db/recovery";
+import { cloudBackupsSupported } from "../lib/cloudBackups";
 import { useData, useProfile } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 import { LOCK_AFTER, authenticate, canUseLock, getLockAfter, isLockEnabled, lockAfterLabel, lockMethod, setLockAfter, setLockEnabled, type LockMethod } from "../lib/lock";
@@ -68,6 +70,7 @@ export default function Settings() {
   const categoryCount = useData((d) => listCategories(d).length);
   const manualRates = useData((d) => listRates(d).some((r) => r.override));
   const syncEmail = useSyncAccountEmail();
+  const backupsOn = useData(cloudBackupsOn);
 
   async function toggleLock() {
     const next = !lock;
@@ -148,6 +151,9 @@ export default function Settings() {
 
       <GroupLabel>{t.settings.yourData}</GroupLabel>
       <Group>
+        {cloudBackupsSupported ? (
+          <Row icon="cloud" title={t.backups.settingsRow} value={backupsOn ? t.backups.on : t.backups.off} onPress={() => router.push("/backups")} />
+        ) : null}
         <Row icon="upload" title={t.settings.exportData} onPress={() => router.push("/data")} />
         <Row icon="download" title={t.settings.importData} onPress={() => router.push("/data")} />
       </Group>

@@ -6,7 +6,9 @@
 // settings.gradle, and fails the prebuild if their shape has changed.
 const { withPodfile, withSettingsGradle } = require("expo/config-plugins");
 
-const SYNC_MODULES = ["expo-secure-store", "expo-background-task", "expo-task-manager", "expo-camera"];
+// expo-background-task and expo-task-manager aren't here: every build has the
+// background task, which also makes automatic iCloud backups (#35).
+const SYNC_MODULES = ["expo-secure-store", "expo-camera"];
 
 function replaceOnce(source, from, to, file) {
   if (!source.includes(from)) {

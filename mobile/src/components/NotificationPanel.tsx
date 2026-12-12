@@ -1,9 +1,12 @@
-import { usePathname } from "expo-router";
+import { router, usePathname } from "expo-router";
 import { useEffect, useRef, type ComponentRef } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { snoozeBackupReminder } from "../data/backupReminder";
 import { notifyChange } from "../data/changes";
+import { cloudBackupsOn } from "../data/cloudBackup";
 import { db } from "../db/client";
+import { cloudBackupsSupported } from "../lib/cloudBackups";
+import { useData } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 import { RAIL_WIDTH, SIDE_WIDTH, useLayout } from "../lib/layout";
 import { setNotificationPanel, useNotificationPanel, useNotifications, useNotSaving, type AppNotification } from "../lib/notifications";
@@ -58,6 +61,10 @@ function Notification({ kind }: AppNotification) {
   const { c } = useTheme();
   const t = useT();
   const { exporting, asking, start, answer } = useBackupExport();
+  // Once automatic iCloud backups exist here, the reminder offers them
+  // rather than a file (pernce_design.md, notification-panel).
+  const backupsOn = useData(cloudBackupsOn);
+  const offerCloud = reminder && cloudBackupsSupported && !backupsOn;
   return (
     <Card inset style={s.item}>
       <View style={s.itemRow}>
@@ -67,7 +74,7 @@ function Notification({ kind }: AppNotification) {
         <View style={{ flex: 1, gap: 4 }}>
           <T variant="label">{reminder ? t.notifications.backupDue : t.notifications.notSaving}</T>
           <T variant="caption" color={c.mute}>
-            {reminder ? t.notifications.backupDueBody : t.notifications.notSavingBody}
+            {reminder ? (offerCloud ? t.notifications.backupDueCloudBody : t.notifications.backupDueBody) : t.notifications.notSavingBody}
           </T>
         </View>
       </View>
@@ -75,7 +82,19 @@ function Notification({ kind }: AppNotification) {
         <BackupSavedPrompt onAnswer={answer} />
       ) : (
         <View style={s.actions}>
-          <Button label={t.data.exportBackup} icon="upload" small loading={exporting} onPress={start} />
+          {offerCloud ? (
+            <Button
+              label={t.backups.turnOn}
+              icon="cloud"
+              small
+              onPress={() => {
+                close();
+                router.push("/backups");
+              }}
+            />
+          ) : (
+            <Button label={t.data.exportBackup} icon="upload" small loading={exporting} onPress={start} />
+          )}
           {reminder ? (
             <Button
               label={t.onboarding.notNow}

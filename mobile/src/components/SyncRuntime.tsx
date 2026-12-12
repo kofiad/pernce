@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { setBackgroundSync } from "../lib/backgroundSync";
+import { setBackgroundWork } from "../lib/backgroundWork";
 import { useData } from "../lib/hooks";
 import { upgradeFromV1, useSyncTriggers } from "../lib/syncV2";
 import { getV2Status } from "../sync/v2/store";
@@ -15,7 +15,7 @@ export function SyncRuntime() {
   useSyncTriggers(state);
   useEffect(() => {
     // Best effort; not every device allows background tasks.
-    setBackgroundSync(state === "on").catch(() => {});
+    setBackgroundWork("sync", state === "on").catch(() => {});
   }, [state]);
   return null;
 }

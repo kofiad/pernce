@@ -45,6 +45,20 @@ export function setupProfile(
   return result;
 }
 
+/** Sets up a fresh install from a restored backup's profile (M40): name
+ * and currency as setupProfile, then the backup's color and icon, which
+ * setupProfile doesn't take. */
+export function setupRestoredProfile(
+  db: DB,
+  restored: { name?: string; baseCurrency: string; color?: string; icon?: string | null },
+  categoryNames: Record<string, string> = {},
+): Profile {
+  setupProfile(db, restored, categoryNames);
+  const { color, icon } = restored;
+  if (color !== undefined || icon !== undefined) updateProfile(db, { color, icon });
+  return getProfile(db)!;
+}
+
 export function updateProfile(
   db: DB,
   patch: { name?: string; baseCurrency?: string; color?: string; icon?: string | null },
