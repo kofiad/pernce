@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 import { describe, test } from "node:test";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { createTestDb } from "../../mobile/src/data/test-utils";
 import { setupProfile } from "../../mobile/src/data/profile";
 import { createAccount, listAccounts, updateAccount } from "../../mobile/src/data/accounts";
@@ -24,7 +24,7 @@ import { webCryptoSecretStore } from "../../mobile/src/lib/webDeviceKeys";
 import * as acct from "../../mobile/src/sync/v2/account";
 import { runSyncV2 } from "../../mobile/src/sync/v2/engine";
 import { getTrust, getV2State, getV2Status } from "../../mobile/src/sync/v2/store";
-import { syncAccounts, syncBatches, syncDevices } from "../src/db/schema";
+import { syncAccounts, syncBatches, syncDevices, syncHandoffChunks, syncHandoffs } from "../src/db/schema";
 import { testApp, type TestApp } from "../test/helpers";
 
 setRandomSource((n) => webcrypto.getRandomValues(new Uint8Array(n)));
@@ -293,6 +293,74 @@ describe("sync v2 client against the real server", async () => {
       assert.equal(answered.handoffs, 1);
       await sync(G); // imports it, then pulls on
       assert.ok(names(G).includes("While away"));
+    } finally {
+      await t.db.update(syncAccounts).set({ prunedSeq: 0 });
+    }
+  });
+
+  test("a handoff that races a local edit merges by last-writer-wins to the same result on both sides", async () => {
+    const racer = await device(t, "Racer", "android");
+    const raceId = createAccount(A.db, { name: "Race", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(A);
+    const { qr, pending } = await acct.startLink(racer.ctx);
+    await acct.approveLink(A.ctx, await acct.readScannedRequest(A.ctx, qr));
+    await acct.confirmJoin(racer.ctx, (await acct.pollLink(racer.ctx, pending))!);
+    await sync(racer);
+    assert.ok(names(racer).includes("Race"));
+    await sync(A); // pulls racer's own batch back: A is caught up, ready to hand off at this seq
+
+    const nameOf = (d: Device) => listAccounts(d.db, { includeArchived: true }).find((a) => a.id === raceId)!.name;
+    const [account] = await t.db.select().from(syncAccounts);
+    await t.db.update(syncAccounts).set({ prunedSeq: account.seq });
+    try {
+      const away = await runSyncV2(racer.ctx, { foreground: true });
+      assert.equal(away.ok, false, "the tablet's cursor expired");
+      assert.equal((await sync(A)).handoffs, 1, "the phone answers with a snapshot taken before the race");
+      // Only now, with the snapshot already carrying the old name, does the
+      // tablet make its own later edit: the handoff import must not clobber it.
+      updateAccount(racer.db, raceId, { name: "Race (tablet)", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+      await sync(racer); // imports the snapshot (older), keeps its newer edit, pushes it
+      await sync(A); // pulls the tablet's winning edit
+    } finally {
+      await t.db.update(syncAccounts).set({ prunedSeq: 0 });
+    }
+    assert.equal(nameOf(racer), "Race (tablet)");
+    assert.equal(nameOf(A), "Race (tablet)", "the later edit won on both sides");
+    assert.deepEqual(names(A), names(racer));
+  });
+
+  test("a handoff blob the server tampers with is rejected by its hash, and a fresh one still catches the device up", async () => {
+    const away = await device(t, "Lost tablet", "android");
+    const { qr, pending } = await acct.startLink(away.ctx);
+    await acct.approveLink(A.ctx, await acct.readScannedRequest(A.ctx, qr));
+    await acct.confirmJoin(away.ctx, (await acct.pollLink(away.ctx, pending))!);
+    await sync(away);
+    createAccount(A.db, { name: "Made while away", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(A);
+    await sync(A); // caught up
+
+    const [account] = await t.db.select().from(syncAccounts);
+    await t.db.update(syncAccounts).set({ prunedSeq: account.seq });
+    try {
+      assert.equal((await runSyncV2(away.ctx, { foreground: true })).ok, false, "the cursor expired");
+      assert.equal((await sync(A)).handoffs, 1, "the phone posts the handoff blob");
+      // The server flips a byte of the blob it holds for this device.
+      const awayId = getV2Status(away.db).account!.deviceId;
+      const [h] = await t.db.select().from(syncHandoffs).where(eq(syncHandoffs.targetDeviceId, awayId));
+      const [chunk] = await t.db.select().from(syncHandoffChunks).where(eq(syncHandoffChunks.handoffId, h.id));
+      const bytes = Buffer.from(chunk.data, "base64");
+      bytes[0] ^= 1;
+      await t.db
+        .update(syncHandoffChunks)
+        .set({ data: bytes.toString("base64") })
+        .where(and(eq(syncHandoffChunks.handoffId, chunk.handoffId), eq(syncHandoffChunks.n, chunk.n)));
+      assert.equal((await runSyncV2(away.ctx, { foreground: true })).ok, false, "the tampered blob doesn't open: still away");
+      assert.ok(!names(away).includes("Made while away"), "nothing from the forged blob was applied");
+      // The device asked again; a fresh, untampered handoff catches it up.
+      assert.equal((await sync(A)).handoffs, 1, "the phone answers once more");
+      await sync(away);
+      assert.ok(names(away).includes("Made while away"), "the good blob was imported and verified");
+      assert.equal((await t.db.select().from(syncHandoffs).where(eq(syncHandoffs.targetDeviceId, awayId))).length, 0, "the imported blob was deleted on acknowledgement");
     } finally {
       await t.db.update(syncAccounts).set({ prunedSeq: 0 });
     }
