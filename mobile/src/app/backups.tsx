@@ -27,7 +27,7 @@ export default function BackupsScreen() {
   const setUp = useData(cloudBackupsSetUp);
   const [newKey, setNewKey] = useState<NewBackupKey | null>(null);
   const [busy, setBusy] = useState(false);
-  // M39c: a backup this device didn't write, found on turning on; restoring
+  // M39h: a backup this device didn't write, found on turning on; restoring
   // is M40's form.
   const [existing, setExisting] = useState<{ found: FoundBackup; restoring: boolean } | null>(null);
 
@@ -63,7 +63,7 @@ export default function BackupsScreen() {
   }
 
   /** M39a's Turn on. A device that has never backed up checks the cloud
-   * first: a backup already there would be replaced (M39c). */
+   * first: a backup already there would be replaced (M39h). */
   async function turnOn() {
     setBusy(true);
     let found: FoundBackup | null;
@@ -117,7 +117,7 @@ export default function BackupsScreen() {
   }
 
   if (existing) {
-    // M39c.
+    // M39h.
     return (
       <Screen narrow>
         {header}

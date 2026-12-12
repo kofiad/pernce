@@ -1406,7 +1406,7 @@ ms('Backups', 'M39a', 'Backups — turn on (first time)', 'mobile/src/app/backup
   <div class="group">${togRow('Also protect with a passkey', 'Face ID or your screen lock, as well as the recovery key.', false)}</div>
   <div class="col" style="gap:12px;margin-top:auto">${btn('Turn on backups')}${btn('Not now', 'txt')}</div>`, {sheet: 'Backups'}));
 
-ms('Backups', 'M39c', 'Backups — a backup is already there', 'mobile/src/app/backups.tsx',
+ms('Backups', 'M39h', 'Backups — a backup is already there', 'mobile/src/app/backups.tsx',
   'Turning on (M39a) on a device that has never backed up, when the cloud already holds a backup: from another device on the same account, or from before a reinstall. The next backups would replace it, so it is named with its date first. Restore opens it with the recovery key (M40\'s form) and keeps backing up; Replace goes on with M39a; Cancel leaves backups off. #35.',
   () => phone(`
   ${navh('Backups')}

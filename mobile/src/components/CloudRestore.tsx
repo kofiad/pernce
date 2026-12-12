@@ -64,7 +64,7 @@ export function CloudRestore({
   found: FoundBackup;
   onSkip: () => void;
   onRestored: (restored: { profile: BackupProfile | null; synced: boolean }) => void;
-  /** The Backups screen's header (M39c); none on a fresh install. */
+  /** The Backups screen's header (M39h); none on a fresh install. */
   header?: ReactNode;
   /** "Start fresh" on a fresh install. */
   skipLabel?: string;
