@@ -78,7 +78,7 @@ function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   if (wide) return null;
   return (
     <View style={[s.dock, { bottom }]}>
-      <View style={[s.bar, { backgroundColor: c.card, borderColor: c.hairline }]}>
+      <View role="tablist" style={[s.bar, { backgroundColor: c.card, borderColor: c.hairline }]}>
         {tabs.map((tab) => {
           const active = tab.name === "insights" ? INSIGHTS.includes(current) : current === tab.name;
           const target = tab.name === "insights" ? lastInsight.current : tab.name;
