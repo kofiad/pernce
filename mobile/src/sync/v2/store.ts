@@ -75,6 +75,9 @@ const K = {
   oldVersionsEnd: "v2_old_versions_end",
   digestChecks: "v2_digest_checks",
   requeue: "v2_requeue",
+  /** The Expo push token last sent to the server (#32), so it isn't
+   * re-sent unchanged; cleared by clearV2 so a re-link re-registers. */
+  pushTokenSent: "v2_push_token_sent",
 } as const;
 
 /** Meta keys of the stream-state digest (digest.ts). */
@@ -147,6 +150,8 @@ export const setRequeued = (db: DB, rows: RequeuedRow[]) => setJson(db, K.requeu
 
 export const getRotationAskedAt = (db: DB) => getMeta(db, K.rotationAskedAt);
 export const setRotationAskedAt = (db: DB, at: string | null) => setMeta(db, K.rotationAskedAt, at);
+export const getPushTokenSent = (db: DB) => getMeta(db, K.pushTokenSent);
+export const setPushTokenSent = (db: DB, token: string | null) => setMeta(db, K.pushTokenSent, token);
 
 export function recordV2Result(db: DB, error: string | null, at = new Date().toISOString()) {
   if (error === null) setMeta(db, K.lastSyncAt, at);

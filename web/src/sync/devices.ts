@@ -1,4 +1,4 @@
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { bytesEqual } from "@pernce/core/bytes";
 import { STATE_DIGEST_BYTES } from "@pernce/core/syncDigest";
 import { diffDeviceLists, headReportMessage, parseTransition, SYNC_V2_LIMITS, type KeyTransition } from "@pernce/core/syncKeys";
@@ -103,6 +103,20 @@ export async function changeDevices(kind: ListChangeKind, claims: AccessClaims, 
   }
   await notify(ctx, account.email, deviceRemovedMessage(change.removed.map((d) => d.name)));
   return { listVersion: list.listVersion };
+}
+
+/** Stores (or clears, with null) this device's Expo push token, so other
+ * devices can silently wake it after they store a batch (#32). A token
+ * belongs to one install: any other device row holding it (the app
+ * reinstalled and linked again, maybe to another account) lets it go. */
+export async function setPushToken(claims: AccessClaims, token: string | null, ctx: SyncContext): Promise<void> {
+  if (token !== null) {
+    await ctx.db
+      .update(syncDevices)
+      .set({ pushToken: null })
+      .where(and(eq(syncDevices.pushToken, token), sql`${syncDevices.id} <> ${claims.deviceId}`));
+  }
+  await ctx.db.update(syncDevices).set({ pushToken: token }).where(eq(syncDevices.id, claims.deviceId));
 }
 
 /** Stores this device's signed view of the key chain (fork detection, 4.5)

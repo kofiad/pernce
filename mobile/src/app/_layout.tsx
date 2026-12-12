@@ -17,6 +17,8 @@ import { DamagedDatabaseError, UncheckedDatabaseError } from "../db/snapshotChec
 // Defines the background task before the first render, in every build:
 // a background launch has to find it (lib/backgroundTask.ts).
 import "../lib/backgroundTask";
+// And the silent wake push's (#32; none on the web).
+import "../lib/push";
 import { useCloudBackups } from "../lib/cloudBackups";
 import { useData, useProfile } from "../lib/hooks";
 import { useFocusRing, useLayout } from "../lib/layout";

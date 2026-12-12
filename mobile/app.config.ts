@@ -94,6 +94,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ...(APP_ID ? { bundleIdentifier: APP_ID } : {}),
     // Passkeys for backups (#37): the app may use pernce.com's passkeys.
     associatedDomains: [...(config.ios?.associatedDomains ?? []), `webcredentials:${PASSKEY_RP_ID}`],
+    // Silent sync wake-ups arrive as content-available pushes (#32), which
+    // iOS delivers only to an app that declares this background mode.
+    infoPlist: { ...config.ios?.infoPlist, UIBackgroundModes: [...((config.ios?.infoPlist?.UIBackgroundModes as string[] | undefined) ?? []), "remote-notification"] },
   },
   android: { ...config.android, ...(APP_ID ? { package: APP_ID } : {}) },
   plugins: [
@@ -120,6 +123,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       "expo-camera",
       { cameraPermission: "Pernce uses the camera to scan the code that links a device to your sync.", microphonePermission: false, recordAudioAndroid: false },
     ],
+    // Silent push to wake other devices after a sync batch (#32). No
+    // visible notifications, so no icon/sound/permission copy here.
+    "expo-notifications",
   ],
   extra: {
     ...config.extra,

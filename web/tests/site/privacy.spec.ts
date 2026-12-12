@@ -20,6 +20,8 @@ test("covers the app, sync, email, encrypted backups, analytics, exchange rates 
     "our relay server at api.pernce.com, which Cloudflare runs",
     "The server deletes them after 30 days",
     "They’re sent through Gmail",
+    "your linked devices wake each other through Expo’s push service",
+    "a wake-up that holds nothing of yours",
     "your own iCloud Drive (iPhone and iPad) or Google Drive (Android and the web)",
   ]) {
     await expect(main).toContainText(text);
@@ -28,6 +30,7 @@ test("covers the app, sync, email, encrypted backups, analytics, exchange rates 
     "https://www.cloudflare.com/privacypolicy/",
     "https://policies.google.com/privacy",
     "https://www.apple.com/legal/privacy/",
+    "https://expo.dev/privacy",
   ]);
 });
 
