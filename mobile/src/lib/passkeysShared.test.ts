@@ -51,6 +51,9 @@ test("closing the system sheet is cancelled; anything else failed", async () => 
   const other = passkeyFailure(new Error("The RP ID is invalid"));
   assert.equal(other.kind, "failed");
   assert.equal(other.message, "The RP ID is invalid");
+  // iOS's canceled code counts; the same digits inside a message don't.
+  assert.equal(passkeyFailure({ code: 1001 }).kind, "cancelled");
+  assert.equal(passkeyFailure(new Error("Request 10012 failed")).kind, "failed");
 });
 
 test("the relying party is pernce.com unless configured, and the page's host on localhost", () => {

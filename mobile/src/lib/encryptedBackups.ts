@@ -48,8 +48,13 @@ export async function backupSource(): Promise<Source | null> {
 export function backupPasskey(): PasskeyValues | null {
   const raw = getMeta(db, PASSKEY_VALUES);
   if (!raw) return null;
-  const v = JSON.parse(raw) as { id: string; salt: string; pub: string; auth: string };
-  return { credentialId: fromBase64(v.id), prfSalt: fromBase64(v.salt), pub: fromBase64(v.pub), auth: fromBase64(v.auth) };
+  try {
+    const v = JSON.parse(raw) as { id: string; salt: string; pub: string; auth: string };
+    return { credentialId: fromBase64(v.id), prfSalt: fromBase64(v.salt), pub: fromBase64(v.pub), auth: fromBase64(v.auth) };
+  } catch {
+    // Unreadable values: backups go on, protected by the recovery key alone.
+    return null;
+  }
 }
 
 function keepPasskey(v: PasskeyValues | null) {

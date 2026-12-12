@@ -3,6 +3,7 @@ import {
   applyStateEntry,
   batchBeforeRotation,
   bytesEqual,
+  compareStateKeys,
   digestOf,
   emptyDigest,
   fromBase64,
@@ -106,7 +107,7 @@ export function streamEntries(db: DB): StateEntry[] {
     .from(syncStreamState)
     .all()
     .map(entryOf)
-    .sort((a, b) => (a.collection !== b.collection ? (a.collection < b.collection ? -1 : 1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    .sort(compareStateKeys);
 }
 
 /** Adds one accepted batch's records (call inside the transaction that

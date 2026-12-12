@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 import { test } from "node:test";
-import { BACKUP_CHUNK_BYTES, encodeBackupContent, parseBackupContent, splitBackupFile, toHex, utf8Decode, utf8Encode } from "@pernce/core";
+import { BACKUP_CHUNK_BYTES, enc, encodeBackupContent, parseBackupContent, splitBackupFile, toHex, utf8Decode, utf8Encode } from "@pernce/core";
 import { deflateSync, inflateSync } from "fflate";
 import { setRandomSource } from "../sync/keys";
 import { formatRecoveryKey } from "../sync/recoveryKey";
@@ -154,6 +154,14 @@ test("raw DEFLATE round-trips through the content format", () => {
   assert.deepEqual(inflateSync(parsed.json), json);
   assert.equal(utf8Decode(parsed.syncMeta!), '{"cursor":1}');
   assert.deepEqual(parsed.recovery, { pub: new Uint8Array(32).fill(1), auth: new Uint8Array(32).fill(2) });
+});
+
+test("content written before the recovery field still parses", () => {
+  const old = enc("pernce-backup-content-v1", "none", utf8Encode("{}"), null);
+  const parsed = parseBackupContent(old);
+  assert.equal(utf8Decode(parsed.json), "{}");
+  assert.equal(parsed.syncMeta, null);
+  assert.equal(parsed.recovery, null);
 });
 
 test("a bad compression tag is rejected", () => {

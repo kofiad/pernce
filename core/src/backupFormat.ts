@@ -166,7 +166,9 @@ export function parseBackupContent(bytes: Uint8Array): BackupContent {
   if (!COMPRESSIONS.includes(compression as BackupCompression)) throw new Error("This backup uses a compression this version of Pernce doesn't know.");
   const json = r.bytesField();
   const meta = r.bytesField();
-  const rec = r.bytesField();
+  // Files written before the recovery field (`.pernce` exports from
+  // before #37, same file version) end after syncMeta.
+  const rec = r.atEnd() ? new Uint8Array(0) : r.bytesField();
   r.end();
   let recovery: BackupRecoveryValues | null = null;
   if (rec.length) {

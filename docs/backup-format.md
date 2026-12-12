@@ -102,6 +102,8 @@ syncMeta, recovery)`:
   the recovery key's public values the file is sealed to, or absent. A
   device restored with a passkey never sees the recovery key; it takes
   these instead, so its own backups still open with the same recovery key.
+  Content written before this field existed ends after `syncMeta`; it
+  parses as `recovery` absent.
 
 The **file version stays 1**: no released build has written a backup yet
 (see `CHANGELOG.md`), so compression, the `recovery` field and the

@@ -89,6 +89,7 @@ export function passkeyFailure(e: unknown): PasskeyFailure {
   if (e instanceof PasskeyFailure) return e;
   const err = e as { name?: unknown; code?: unknown; message?: unknown } | null;
   const text = [err?.name, err?.code, err?.message].filter((x) => typeof x === "string").join(" ");
-  if (/cancel|NotAllowedError|AbortError|1001/i.test(text)) return new PasskeyFailure("cancelled", "Cancelled");
+  // 1001 is ASAuthorizationError.canceled on iOS, matched only as the code.
+  if (/cancel|NotAllowedError|AbortError/i.test(text) || String(err?.code) === "1001") return new PasskeyFailure("cancelled", "Cancelled");
   return new PasskeyFailure("failed", typeof err?.message === "string" && err.message ? err.message : "The passkey didn’t work.");
 }

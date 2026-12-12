@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import type { FoundBackup } from "../data/cloudBackup";
 import { PASSKEY_MISMATCH, type BackupProfile } from "../data/encryptedBackup";
@@ -22,12 +22,17 @@ export function useFoundBackup(enabled: boolean): FoundBackup | null | undefined
   useEffect(() => {
     if (!enabled) return;
     let live = true;
-    const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), LOOK_MS));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), LOOK_MS);
+    });
     void Promise.race([findBackupInCloud(), timeout]).then((f) => {
+      clearTimeout(timer);
       if (live) setFound(f);
     });
     return () => {
       live = false;
+      clearTimeout(timer);
     };
   }, [enabled]);
   return found;
@@ -92,10 +97,16 @@ export function CloudRestore({
   found,
   onSkip,
   onRestored,
+  header,
+  skipLabel,
 }: {
   found: FoundBackup;
   onSkip: () => void;
   onRestored: (restored: { profile: BackupProfile | null; synced: boolean }) => void;
+  /** The Backups screen's header (M39h); none on a fresh install. */
+  header?: ReactNode;
+  /** "Start fresh" on a fresh install. */
+  skipLabel?: string;
 }) {
   const { c } = useTheme();
   const t = useT();
@@ -119,7 +130,8 @@ export function CloudRestore({
 
   return (
     <Screen narrow={480}>
-      <View style={{ marginTop: 32, marginBottom: 20 }}>
+      {header}
+      <View style={{ marginTop: header ? 8 : 32, marginBottom: 20 }}>
         <IconButton icon="cloud" label={t.backups.restoreTitle} px={64} iconVariant="l" />
       </View>
       <T variant="title" style={{ marginBottom: 8 }}>
@@ -145,7 +157,7 @@ export function CloudRestore({
         {passkeyOpens ? (
           <Button label={t.backups.usePasskey} variant="outline" icon="face" loading={busy === "passkey"} disabled={busy !== null} onPress={() => void restore("passkey")} />
         ) : null}
-        <Button label={t.backups.startFresh} variant="text" onPress={onSkip} />
+        <Button label={skipLabel ?? t.backups.startFresh} variant="text" onPress={onSkip} />
       </Actions>
     </Screen>
   );

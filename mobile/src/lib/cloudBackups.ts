@@ -111,6 +111,16 @@ export async function signInForBackups(): Promise<boolean> {
 
 let running: Promise<void> | null = null;
 
+type Locks = { request<T>(name: string, fn: () => Promise<T>): Promise<T> };
+
+/** One backup at a time across the browser's tabs too (Web Locks): two
+ * tabs writing a Drive file that doesn't exist yet would each create one,
+ * and Drive keeps both under the same name. Phones have one app. */
+function acrossTabs<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator === "undefined" ? undefined : (navigator as { locks?: Locks }).locks;
+  return locks ? locks.request("pernce-cloud-backup", fn) : fn();
+}
+
 /** Makes a backup now ("Back up now", and the automatic ones). One at a
  * time: a second call while one runs joins it. Throws on failure, after
  * recording it for the Backups screen (M39b); a sign-in the person closed
@@ -118,7 +128,7 @@ let running: Promise<void> | null = null;
  * Google Drive ask the person to sign in; on the web that leaves the page,
  * and the backup runs when it comes back (useCloudBackups). */
 export function backUpToCloud({ signIn }: { signIn?: GoogleResume } = {}): Promise<void> {
-  return (running ??= backUp(signIn).finally(() => {
+  return (running ??= acrossTabs(() => backUp(signIn)).finally(() => {
     running = null;
   }));
 }
@@ -208,6 +218,34 @@ export async function findBackupInCloud(): Promise<FoundBackup | null> {
   }
 }
 
+/** Turning on (M39h): a backup already in the cloud, which this device's
+ * backups would replace; null when there is none or it can't be read. On
+ * Google Drive, call it after the sign-in (it uses that token). */
+export async function existingBackupForTurnOn(): Promise<FoundBackup | null> {
+  if (cloudProvider === "icloud") return findBackupInCloud();
+  if (cloudProvider !== "gdrive" || !driveToken) return null;
+  try {
+    return await findCloudBackup(store);
+  } catch (e) {
+    await afterDriveError(e);
+    return null;
+  }
+}
+
+/** On the web, turning on leaves for Google's sign-in; a backup found in
+ * Drive on the way back waits here for the Backups screen (M39h). */
+let existingOffer: FoundBackup | null = null;
+
+/** The backup found on coming back from turning on, if any. */
+export const existingOfferNow = (): FoundBackup | null => existingOffer;
+
+/** The person answered it (M39h). */
+export function clearExistingOffer() {
+  if (!existingOffer) return;
+  existingOffer = null;
+  notifyChange();
+}
+
 /** "Restore from Google Drive" on the welcome screen (M40a): signs in, then
  * looks in the app's Drive folder. The backup is null when there is none
  * there; throws when the sign-in was closed (isSignInCancelled) or Drive
@@ -264,7 +302,17 @@ async function resumeAfterGoogle() {
   if (!back || back.resume === "restore") return;
   if (back.path !== "/") router.replace(back.path as never);
   if (!back.ok) return;
-  if (back.resume === "turnOn") await setAutomaticBackups(true);
+  if (back.resume === "turnOn") {
+    // Signed in now: a backup already in Drive is offered first (M39h).
+    await driveSignIn().catch(() => {});
+    const found = await existingBackupForTurnOn();
+    if (found) {
+      existingOffer = found;
+      notifyChange();
+      return;
+    }
+    await setAutomaticBackups(true);
+  }
   await backUpToCloud({ signIn: "backup" }).catch(() => {});
 }
 

@@ -10,10 +10,10 @@ async function start(page: Page, withData = true) {
   await page.locator("input").first().fill("Persona");
   await page.getByText("Get started").click();
   await expect(page.getByText("Total net worth").first()).toBeVisible();
-  // The web build saves to IndexedDB after a short delay; let it, before a
-  // reload (as notifications.spec.ts does).
-  await page.waitForTimeout(1500);
-  await page.goto("/app/data");
+  // Within the app, not by reload: the web build saves to IndexedDB after a
+  // short delay, which a reload could beat.
+  await page.getByRole("button", { name: "Settings", exact: true }).first().click();
+  await page.getByText("Import data", { exact: true }).click();
   await expect(page.getByText("Back up now")).toBeVisible();
   if (!withData) return;
   // Some data to back up: one account and one transaction, imported.
