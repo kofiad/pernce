@@ -20,7 +20,9 @@ export default defineConfig({
   use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
   projects: [{ name: "chromium", use: { browserName: "chromium" } }],
   webServer: {
-    command: `pnpm exec tsx tests/e2e-sync/server.ts`,
+    // Playwright runs this from the config file's directory (tests/e2e-sync),
+    // so server.ts is right here — not tests/e2e-sync/server.ts again.
+    command: `pnpm exec tsx server.ts`,
     url: `http://localhost:${PORT}/__e2e__/last-code?email=ping`,
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
