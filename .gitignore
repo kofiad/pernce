@@ -37,6 +37,7 @@ web/local.db*
 /web/.wrangler/
 /web/dist-worker/
 /web/public-store/
+/web/public-e2e/
 web/.dev.vars
 
 # Vercel function bundle (pnpm --filter @pernce/web build)

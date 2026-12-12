@@ -173,3 +173,43 @@ jobs:
             web/playwright-report
             web/test-results
           retention-days: 7
+
+  # Links two browser contexts of the personal web build through the real
+  # relay server (an in-memory libSQL, tests/e2e-sync/server.ts): the QR
+  # fallback flow end to end. The web build can't open a camera, so a
+  # test-only bridge in SyncLink.tsx stands in for the scan (gated by
+  # window.__PERNCE_E2E__). No screenshot baselines, but it reuses the
+  # Playwright image for a ready Chromium.
+  e2e-sync:
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
+      options: --ipc=host
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install the app's dependencies
+        working-directory: mobile
+        run: pnpm install --frozen-lockfile
+      # The personal build with sync, baking SYNC_URL=http://localhost:3010
+      # so it talks to the harness, into web/public-e2e/.
+      - name: Build the personal web app for the e2e harness
+        run: pnpm --filter @pernce/web run build:app:e2e
+      - run: pnpm run test:e2e-sync
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-sync-report
+          path: |
+            web/playwright-report
+            web/test-results
+          retention-days: 7

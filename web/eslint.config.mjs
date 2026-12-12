@@ -46,6 +46,8 @@ export default defineConfig([
     // (pnpm run build:store-app), linted in mobile/.
     "public/**",
     "public-store/**",
+    // The personal export for the sync e2e harness (build:app:e2e).
+    "public-e2e/**",
     // wrangler's local state and build output.
     ".wrangler/**",
     "dist-worker/**",

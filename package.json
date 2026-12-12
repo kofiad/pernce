@@ -15,6 +15,7 @@
     "lint": "pnpm --filter @pernce/web run lint",
     "test:web": "pnpm --filter @pernce/web run test",
     "test:site": "pnpm --filter @pernce/web run test:site",
+    "test:e2e-sync": "pnpm --filter @pernce/web run test:e2e-sync",
     "db:generate": "pnpm --filter @pernce/web run db:generate",
     "db:migrate": "pnpm --filter @pernce/web run db:migrate",
     "db:push": "pnpm --filter @pernce/web run db:push",
