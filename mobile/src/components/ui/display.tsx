@@ -2,6 +2,7 @@ import { initials, initialsBackground, resolveColor } from "@pernce/core";
 import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, Text, View, type StyleProp, type TextStyle, type ViewStyle } from "react-native";
 import Svg, { Circle, G, Path, Rect } from "react-native-svg";
+import { pressedState } from "../../lib/a11y";
 import type { Health } from "../../lib/budgetHealth";
 import { FONT, radius, useTheme } from "../../lib/theme";
 import { Icon, type IconSize } from "../Icon";
@@ -218,7 +219,7 @@ export function Chip({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ selected: !!active }}
+      {...pressedState(!!active)}
       onPress={onPress}
       disabled={!onPress}
       // 36 high: the hit area reaches 44 (pernce_design.md, touch targets).

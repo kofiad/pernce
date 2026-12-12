@@ -86,7 +86,7 @@ function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
             <Pressable
               key={tab.name}
               accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
+              aria-selected={active}
               accessibilityLabel={tab.label}
               style={s.item}
               onPress={() => {
