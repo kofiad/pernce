@@ -74,8 +74,6 @@ These come up most in review. The full list is in the package guides.
   writes go through core's `resolveTransactionInput`.
 - **Keep `mobile/src/data/` and `mobile/src/sync/` free of React Native and
   Expo imports**; their tests run in plain Node.
-- **Sync stays out of the store build.** App code reaches it only through
-  `syncApp()` in `mobile/src/lib/syncFeature.ts` (ESLint enforces it).
 - **The server schema must stay D1-compatible**: no `.transaction(` (use
   `runBatch()`), and keep inserts under 100 bound parameters (`chunkRows()`).
 - **Dependencies**: in `mobile/`, add them with `pnpm expo install <pkg>`,

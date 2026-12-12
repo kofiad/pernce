@@ -37,7 +37,8 @@ import { useLayout } from "../../lib/layout";
 import { fmtBare, fmtMajor, fmtMinor, fmtShort } from "../../lib/money";
 import { useTheme } from "../../lib/theme";
 import { NotificationBell } from "../../components/NotificationBell";
-import { SyncBannerSlot, useSyncRefresh } from "../../lib/syncFeature";
+import { SyncBanner } from "../../components/SyncBanner";
+import { useSyncRefresh } from "../../components/useSyncRefresh";
 
 /** M05 Home: net worth in the base currency, holdings per currency, quick
  * actions, accounts rail, budget health, recent activity. */
@@ -170,7 +171,7 @@ export default function Home() {
         <T variant="title" numberOfLines={1} style={{ marginBottom: 28 }}>
           {name || "Pernce"}
         </T>
-        <SyncBannerSlot />
+        <SyncBanner />
         <View style={[s.hero, !twoColumns && { flexDirection: "column", alignItems: "stretch" }]}>
           <View>
             <T variant="caption" color={c.mute}>
@@ -237,7 +238,7 @@ export default function Home() {
           </Pressable>
         </Inline>
       </Between>
-      <SyncBannerSlot />
+      <SyncBanner />
 
       <T variant="caption" color={c.mute}>
         {t.home.totalNetWorth}

@@ -10,7 +10,7 @@ import { JoinLink } from "./SyncLink";
 import { Button, NavHeader, Screen, T } from "./ui";
 import { showAlert } from "../lib/alert";
 
-/** First run on a new device, personal build: link to a device that
+/** First run on a new device: link to a device that
  * already syncs (or recover) and get the account's data, profile included,
  * before the app opens. The name and currency from the welcome step only
  * apply if the account has no profile yet. */

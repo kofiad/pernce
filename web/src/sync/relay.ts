@@ -10,6 +10,7 @@ import { accountState, guardedAccountUpdate, isGuardFailure, loadAccount, notify
 import { idleDeviceMessage } from "./email";
 import { SyncHttpError, badRequest, keyChanged, notFound, quotaExceeded } from "./errors";
 import { pruneLinks } from "./links";
+import { headOf } from "./devices";
 import { CODE_ATTEMPT_WINDOW_MS } from "./accounts";
 import type { AccessClaims } from "./tokens";
 
@@ -87,12 +88,17 @@ export async function pullBatches(claims: AccessClaims, since: number, limit: nu
     bytes += r.size;
     batches.push({ seq: r.seq, keyVersion: r.keyVersion, deviceId: r.deviceId, ciphertext: r.ciphertext });
   }
+  const hasMore = rows.length > batches.length;
+  // Head reports only on the last page: a device compares state digests
+  // once it has caught up (4.12).
+  const heads = hasMore ? [] : (await ctx.db.select().from(syncDevices).where(eq(syncDevices.accountId, account.id))).map(headOf).filter((h) => h !== null);
   return {
     ...(await accountState(ctx, account)),
     batches,
     cursor: batches.at(-1)?.seq ?? Math.max(since, 0),
-    hasMore: rows.length > batches.length,
+    hasMore,
     seq: account.seq,
+    heads,
   };
 }
 

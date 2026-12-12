@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 
 // The privacy notice at /privacy (design frames S03, S04).
 
-test("covers the app, encrypted backups, analytics, exchange rates and hosting", async ({ page }) => {
+test("covers the app, sync, email, encrypted backups, analytics, exchange rates and hosting", async ({ page }) => {
   const response = await page.goto("/privacy");
   expect(response?.status()).toBe(200);
   await expect(page).toHaveTitle("Privacy notice: Pernce");
@@ -16,11 +16,19 @@ test("covers the app, encrypted backups, analytics, exchange rates and hosting",
     "the set of dates is the same for everyone, never chosen from your transactions",
     "Cloudflare Web Analytics was on for pernce.com until 29 November 2026",
     "Cloudflare hosts pernce.com",
-    "only your recovery key opens them. We never receive them",
+    "only your recovery key, or your passkey if you add one, opens them. We never receive them",
+    "our relay server at api.pernce.com, which Cloudflare runs",
+    "The server deletes them after 30 days",
+    "They’re sent through Gmail",
+    "your own iCloud Drive (iPhone and iPad) or Google Drive (Android and the web)",
   ]) {
     await expect(main).toContainText(text);
   }
-  await expect(main.getByRole("link")).toHaveAttribute("href", "https://www.cloudflare.com/privacypolicy/");
+  expect(await main.getByRole("link").evaluateAll((links) => links.map((a) => (a as HTMLAnchorElement).href))).toEqual([
+    "https://www.cloudflare.com/privacypolicy/",
+    "https://policies.google.com/privacy",
+    "https://www.apple.com/legal/privacy/",
+  ]);
 });
 
 test("runs no scripts, even if Cloudflare adds its analytics script", async ({ page }) => {

@@ -118,6 +118,51 @@ describe("Worker fetch on D1", () => {
   });
 });
 
+describe("Worker rate limits across isolates", () => {
+  test("wrangler.jsonc binds both limiters", () => {
+    const e = d1.env as unknown as Record<string, { limit?: unknown }>;
+    assert.equal(typeof e.SYNC_LIMITER?.limit, "function");
+    assert.equal(typeof e.SYNC_AUTH_LIMITER?.limit, "function");
+  });
+
+  /** A binding that allows `max` calls per key and records them. */
+  const fakeLimiter = (max: number) => {
+    const seen: string[] = [];
+    return { seen, limit: async ({ key }: { key: string }) => ({ success: seen.push(key) <= max }) };
+  };
+
+  test("a public POST counts against both, keyed on CF-Connecting-IP; a refusal is a CORS-readable 429", async () => {
+    const all = fakeLimiter(100);
+    const auth = fakeLimiter(1);
+    const post = () =>
+      call("/api/sync/link/abc/join", {
+        method: "POST",
+        body: "{}",
+        headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.9", origin: "https://pernce.com" },
+      }, { SYNC_LIMITER: all, SYNC_AUTH_LIMITER: auth, ALLOWED_ORIGINS: "https://pernce.com" });
+    assert.notEqual((await post()).status, 429);
+    const refused = await post();
+    assert.equal(refused.status, 429);
+    assert.equal((await refused.json()).error, "rate_limited");
+    assert.equal(refused.headers.get("access-control-allow-origin"), "https://pernce.com");
+    assert.deepEqual(auth.seen, ["203.0.113.9", "203.0.113.9"]);
+    assert.equal(all.seen.length, 2);
+  });
+
+  test("device requests and the link poll count only against the general limiter; preflights against neither", async () => {
+    const all = fakeLimiter(100);
+    const auth = fakeLimiter(0);
+    const limits = { SYNC_LIMITER: all, SYNC_AUTH_LIMITER: auth };
+    assert.equal((await call("/api/sync/keys", {}, limits)).status, 401);
+    assert.notEqual((await call("/api/sync/link/abc/poll", { method: "POST", body: "{}", headers: { "content-type": "application/json" } }, limits)).status, 429);
+    await call("/api/sync/signup", { method: "OPTIONS", headers: { origin: "https://pernce.com" } }, limits);
+    assert.equal(all.seen.length, 2);
+    assert.equal(auth.seen.length, 0);
+    const blocked = await call("/api/sync/keys", {}, { SYNC_LIMITER: fakeLimiter(0) });
+    assert.equal(blocked.status, 429);
+  });
+});
+
 describe("Worker scheduled() on D1", () => {
   test("the 06:00 job refreshes the rates", async () => {
     const quotes = { usd: Object.fromEntries(CURRENCIES.map((c) => [c.code.toLowerCase(), 4])) };

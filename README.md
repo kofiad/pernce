@@ -64,7 +64,7 @@ daily since September 2026.
 - CSV and JSON backup, import and export
 - English and French, light and dark themes
 - Optional end-to-end encrypted sync between devices: the server only ever
-  sees ciphertext (personal build for now; held back from the store build)
+  sees ciphertext
 - One Expo codebase for iOS, Android and the web
 
 ## How it's put together
