@@ -92,7 +92,17 @@ async function openDatabase() {
   startSaving(save);
 }
 
+let saveFn: ((force?: boolean) => Promise<void>) | null = null;
+
+/** Saves the database now, for a page about to navigate away on purpose
+ * (Google's sign-in, lib/googleAuth.web.ts): the usual save comes a moment
+ * after a change, and the browser may not wait for the one on pagehide. */
+export async function saveNow(): Promise<void> {
+  await saveFn?.();
+}
+
 function startSaving(save: () => Promise<void>) {
+  saveFn = save;
   let timer: ReturnType<typeof setTimeout> | null = null;
   subscribeChanges(() => {
     if (timer) clearTimeout(timer);

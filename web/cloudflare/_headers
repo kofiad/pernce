@@ -28,3 +28,10 @@
 # never changes meaning and can be cached for a year.
 /site/*
   Cache-Control: public, max-age=31536000, immutable
+
+# Passkeys for backups (#37, scripts/well-known.mjs). Apple and browsers want
+# JSON, and two of these files have no extension to say so. Not cached long:
+# a new signing key or team must take effect within minutes.
+/.well-known/*
+  Content-Type: application/json
+  Cache-Control: public, max-age=300

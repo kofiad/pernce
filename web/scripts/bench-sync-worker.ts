@@ -61,7 +61,7 @@ const rot = await call(
   {
     fromVersion: 1,
     pulledSeq: 20,
-    ...transition(account, { fromVersion: 1, newPub: next.pub, listVersion: devices.length + 1, cutoffHlc: `${Date.now()}-0000-n` }),
+    ...transition(account, { fromVersion: 1, newPub: next.pub, listVersion: devices.length + 1, cutoffHlc: `${Date.now()}-0000-n`, seq: 20 }),
     accountPublicKey: toBase64(next.pub),
     ...signedList(next, { listVersion: devices.length + 1, keyVersion: 2, issuedAt: Date.now(), devices }),
     envelopes: devices.map((d) => ({ deviceId: d.id, ...envelope() })),

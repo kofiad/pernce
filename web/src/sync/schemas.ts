@@ -55,7 +55,7 @@ export const keysQuerySchema = z.object({ from: z.coerce.number().int().min(0).d
 
 export const signedListSchema = z.object(signedList);
 
-export const headSchema = z.object({ keyVersion: version, chainHead: b64(32), sig: b64(64) });
+export const headSchema = z.object({ keyVersion: version, chainHead: b64(32), appliedSeq: z.int().min(0), stateDigest: b64(128), sig: b64(64) });
 
 /** An Expo push token, `ExponentPushToken[...]` or `ExpoPushToken[...]`, or
  * null to clear it (#32). The server never parses it; it only hands it back

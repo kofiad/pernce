@@ -33,7 +33,7 @@ import { useT } from "../../lib/i18n";
 import { useLayout } from "../../lib/layout";
 import { fmtMajor } from "../../lib/money";
 import { GUTTER, useTheme } from "../../lib/theme";
-import { useSyncRefresh } from "../../lib/syncFeature";
+import { useSyncRefresh } from "../../components/useSyncRefresh";
 
 const PAGE = 50;
 type Range = "month" | "last-month" | "90d" | "all";

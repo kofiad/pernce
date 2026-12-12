@@ -2,6 +2,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { readEnv } from "./env";
 import { appShellHeaders } from "./middleware/appShell";
 import { cors } from "./middleware/cors";
+import { syncRateLimit } from "./middleware/rateLimit";
 import { fxRatesCron, syncPruneCron } from "./routes/cron";
 import { fxRates } from "./routes/fx";
 import { methods } from "./routes/methods";
@@ -44,6 +45,8 @@ export function createApp({ createContext, clientIp = vercelClientIp, staticFile
   const api = new Hono<HonoEnv>();
   api.use("/fx", cors);
   api.use("/sync/*", cors);
+  // After CORS, so a 429 still carries its headers and the app can read it.
+  api.use("/sync/*", syncRateLimit(clientIp));
   methods(api, "/fx", { GET: fxRates });
   methods(api, "/cron/fx-rates", { GET: fxRatesCron });
   methods(api, "/cron/sync-prune", { GET: syncPruneCron });

@@ -590,6 +590,30 @@ helps. The file can be exported and restored by hand (Your data,
 M25d/M25e); the iCloud and Drive uploads (#35, #36) build on it. The exact
 format and test vectors: `docs/backup-format.md`.
 
+**As built (#35, 2026-12-12):** automatic iCloud backups on iOS, in every
+build: `react-native-cloud-storage` into the app's container (`app_data`
+scope), two generations rotated by copying the current file to the
+previous one before writing, and a small local Expo module
+(`mobile/modules/pernce-icloud`) for what the library lacks: iCloud's
+upload error (a full iCloud shows only there) and excluding the database
+from the device backup. Restore on a fresh install offers the backup before
+setup, then (personal build) offers to link sync rather than forcing one
+flow. Details: `mobile/README.md`, "Backups".
+
+**As built (#36, 2026-12-12):** Google Drive on Android and the web, in
+every build: the app's hidden `appDataFolder` (scope `drive.appdata`,
+non-sensitive), through the same library's Drive client, with the same two
+generations, schedule and restore. Android signs in with
+`@react-native-google-signin/google-signin`. The web signs in by full-page
+redirect (OAuth's token flow) rather than Identity Services' popup, because
+the app is cross-origin isolated (COOP `same-origin`, for expo-sqlite) and
+a popup can't return the token. A browser token lasts an hour, so web
+backups run while the app is open and ask again after that. Restore starts
+from a "Restore from Google Drive" button, since Drive can't be looked in
+before a sign-in. Android's own device backup always leaves the database
+out (backup rules, since Android can't toggle it at runtime as iOS can).
+Details: `mobile/README.md`, "Backups".
+
 - **Content**: the existing `exportBackup()` JSON (`mobile/src/data/backup.ts`,
   `BACKUP_VERSION` 2), compressed, plus a header. When sync is on, the
   encrypted part also records the sync account id, the last applied `seq`
@@ -649,7 +673,9 @@ format and test vectors: `docs/backup-format.md`.
   backup as a backup.
 - **Device-level backups**: decide per platform whether to exclude the
   database from iOS and Android OS backups once encrypted backups are on,
-  as WhatsApp advises.
+  as WhatsApp advises. **iOS, decided (#35):** excluded while automatic
+  backups are on, included again when they're turned off. Android is for
+  #36.
 
 ### 7.5 Fewer requests: wake-ups instead of fast polling
 

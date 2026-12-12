@@ -18,10 +18,9 @@ Where the code is:
   non-extractable WebCrypto keys in IndexedDB on the web,
   `mobile/src/lib/webDeviceKeys.ts`).
 
-Sync exists only in the **personal build** (`APP_VARIANT=personal`) until
-the public relay is deployed ([roadmap.md](roadmap.md)); app code reaches it
-through `syncApp()` in `mobile/src/lib/syncFeature.ts`. See
-`mobile/README.md`, "Sync".
+Sync is in every build (#38). New sign-ins start with
+<https://api.pernce.com> (the API Worker) unless the build sets `SYNC_URL`.
+See `mobile/README.md`, "Sync".
 
 ## Keys
 
@@ -96,8 +95,14 @@ past a rotation, hand a device keys it made itself, or change a record,
 tombstone or HLC. It can withhold or delete things, and, together with a
 removed device, fork the key chain for devices that were offline during
 the removal: devices sign head reports and compare them, and stop syncing
-in "Sync is paused" when one disagrees. The full threat model is in the
-plan, 4.9.
+in "Sync is paused" when one disagrees. Dropping, holding back or adding
+batches for some devices only is caught too (#40, plan 4.12): each device
+keeps a digest of the synced data the relay carried, signs it with its
+position in its head report, and compares it with the others' on every
+sync; a device whose data differs re-syncs from another device. Each key
+renewal commits to that digest, so a batch dropped across a renewal, or
+one added under an old key afterwards, stops sync in "Sync is paused".
+The full threat model is in the plan, 4.9.
 
 ## Limits
 

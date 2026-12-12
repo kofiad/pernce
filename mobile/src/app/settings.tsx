@@ -21,30 +21,27 @@ import {
   Toggle,
 } from "../components/ui";
 import { deleteAllLocalData } from "../data/backup";
+import { cloudBackupsOn } from "../data/cloudBackup";
 import { listCategories } from "../data/categories";
 import { APPEARANCES, getAppearance, setAppearance } from "../data/preferences";
 import { updateProfile } from "../data/profile";
 import { listRates } from "../data/rates";
 import { db } from "../db/client";
 import { deleteOlderCopies } from "../db/recovery";
+import { cloudBackupsSupported } from "../lib/cloudBackups";
 import { useData, useProfile } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 import { LOCK_AFTER, authenticate, canUseLock, getLockAfter, isLockEnabled, lockAfterLabel, lockMethod, setLockAfter, setLockEnabled, type LockMethod } from "../lib/lock";
-import { syncApp, syncEnabled } from "../lib/syncFeature";
+import { signOutBeforeWipe, SyncSettingsGroup, useSyncAccountEmail } from "../components/SyncSettings";
 import { useTheme } from "../lib/theme";
 import { translateError } from "../i18n";
 import { showAlert } from "../lib/alert";
-
-// Personal build only (lib/syncFeature.ts).
-const sync = syncEnabled ? syncApp() : null;
-const useSyncAccountEmail = sync ? sync.useSyncAccountEmail : () => null;
 
 type Sheet = "profile" | "currency" | "lockAfter" | "appearance";
 
 /** M23 Settings: grouped lists; the destructive action sits last (M04
  * confirms it). Appearance opens M23a; the language is the phone's. The
- * artboard's Sync group is only in the personal build (lib/syncFeature.ts)
- * until sync ships (docs/mobile-scope.md §9). */
+ * artboard's Sync group is SyncSettingsGroup. */
 export default function Settings() {
   const { c } = useTheme();
   const t = useT();
@@ -68,6 +65,7 @@ export default function Settings() {
   const categoryCount = useData((d) => listCategories(d).length);
   const manualRates = useData((d) => listRates(d).some((r) => r.override));
   const syncEmail = useSyncAccountEmail();
+  const backupsOn = useData(cloudBackupsOn);
 
   async function toggleLock() {
     const next = !lock;
@@ -84,7 +82,7 @@ export default function Settings() {
   async function wipe() {
     setConfirmWipe(false);
     if (isLockEnabled(db) && !(await authenticate(t, t.lock.confirmWipe))) return;
-    await sync?.signOutBeforeWipe();
+    await signOutBeforeWipe();
     // With no profile, the root layout's guard shows onboarding.
     deleteAllLocalData(db);
     // Web: damaged copies kept by "Start fresh", and the copy under the
@@ -144,10 +142,13 @@ export default function Settings() {
         <Row icon="mode" title={t.settings.appearance} value={t.settings.appearances[appearance]} onPress={() => setSheet("appearance")} />
       </Group>
 
-      {sync ? <sync.SyncSettingsGroup /> : null}
+      <SyncSettingsGroup />
 
       <GroupLabel>{t.settings.yourData}</GroupLabel>
       <Group>
+        {cloudBackupsSupported ? (
+          <Row icon="cloud" title={t.backups.settingsRow} value={backupsOn ? t.backups.on : t.backups.off} onPress={() => router.push("/backups")} />
+        ) : null}
         <Row icon="upload" title={t.settings.exportData} onPress={() => router.push("/data")} />
         <Row icon="download" title={t.settings.importData} onPress={() => router.push("/data")} />
       </Group>

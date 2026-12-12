@@ -91,6 +91,13 @@ export function relativeDay(d: Date, t: Messages, now = new Date()) {
   return ago === 0 ? t.common.today : ago === 1 ? t.common.yesterday : null;
 }
 
+/** A moment, for "last backup": "Today, 9:12" / "Dec 3, 9:12". */
+export function dateTimeLabel(iso: string, t: Messages, now = new Date()) {
+  const d = new Date(iso);
+  const time = new Intl.DateTimeFormat(t.locale, { hour: "numeric", minute: "2-digit" }).format(d);
+  return `${relativeDay(d, t, now) ?? shortDate(d, t, now)}, ${time}`;
+}
+
 const parseISODate = (iso: string) => new Date(`${iso}T00:00:00`);
 
 /** The date field: "Today, Sep 14" / "Yesterday, Sep 13" / "Sep 10". */

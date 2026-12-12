@@ -9,16 +9,15 @@
 > **What exists today**
 >
 > - The web app is the Expo app's web build (`mobile/`), not a separate
->   Next.js app. Two builds: the personal one (with sync) is exported into
->   `web/public/` and served by the Vercel server; the store one (offline-only)
->   is exported into `web/public-store/` and served at pernce.com/app by a
+>   Next.js app. Two exports: the personal one is exported into
+>   `web/public/` and served by the Vercel server, which it syncs with; the
+>   store one (syncing with api.pernce.com) is exported into `web/public-store/` and served at pernce.com/app by a
 >   Cloudflare Worker, with a landing page at pernce.com.
 > - `web/` is one Hono app (API only: sync, `/api/fx`, crons) on SQLite via
 >   Drizzle. It runs on Vercel with Turso/libSQL (the personal instance) and
->   on Cloudflare Workers with D1 (built and tested, not deployed). There is no
+>   on Cloudflare Workers with D1 (api.pernce.com, ready to deploy). There is no
 >   Postgres or Neon.
-> - Sync is end-to-end encrypted and exists only in the personal build
->   (`APP_VARIANT=personal`); the store app ships offline-only. The design as
+> - Sync is end-to-end encrypted, free and in every build (#38). The design as
 >   built, including where it differs from §5–6 below, is in `docs/sync.md`.
 > - Money logic shared by the apps lives in `core/` (`@pernce/core`); the
 >   mobile data layer never stores balances (derived from the ledger).

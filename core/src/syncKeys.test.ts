@@ -45,6 +45,8 @@ const nodeVerify: Ed25519Verify = (sig, msg, pub) =>
 const seed = () => new Uint8Array(randomBytes(32));
 const NOW = 1_790_000_000_000;
 const hlc = (ms: number) => `${ms}-0000-node`;
+/** a state digest to commit to (its value doesn't matter here) */
+const D = new Uint8Array(128).fill(0x5a);
 
 function device(n: number, extra: Partial<DeviceEntry> = {}): DeviceEntry {
   return {
@@ -122,8 +124,8 @@ test("transitions: a chain verifies from the trusted key, and every break is cau
   const s2 = seed();
   const s3 = seed();
   const start = { keyVersion: 1, accountPub: publicKeyOf(s1), chainHead: chainStart(1, publicKeyOf(s1)) };
-  const t12 = encodeTransition({ fromVersion: 1, toVersion: 2, newPub: publicKeyOf(s2), listVersion: 4, cutoffHlc: hlc(NOW - 1000) });
-  const t23 = encodeTransition({ fromVersion: 2, toVersion: 3, newPub: publicKeyOf(s3), listVersion: 6, cutoffHlc: hlc(NOW) });
+  const t12 = encodeTransition({ fromVersion: 1, toVersion: 2, newPub: publicKeyOf(s2), listVersion: 4, cutoffHlc: hlc(NOW - 1000), seq: 10, oldStateDigest: D });
+  const t23 = encodeTransition({ fromVersion: 2, toVersion: 3, newPub: publicKeyOf(s3), listVersion: 6, cutoffHlc: hlc(NOW), seq: 20, oldStateDigest: D });
   const chain = [
     { transitionBytes: t12, sig: signWith(s1, t12) },
     { transitionBytes: t23, sig: signWith(s2, t23) },
@@ -134,16 +136,22 @@ test("transitions: a chain verifies from the trusted key, and every break is cau
   assert.deepEqual(state.chainHead, chainNext(chainNext(start.chainHead, t12), t23));
   assert.equal(steps[1].transition.cutoffHlc, hlc(NOW));
   assert.deepEqual(parseTransition(t12).newPub, publicKeyOf(s2));
+  assert.equal(parseTransition(t12).seq, 10);
+  assert.deepEqual(parseTransition(t12).oldStateDigest, D);
+  assert.throws(() => encodeTransition({ ...parseTransition(t12), oldStateDigest: new Uint8Array(32) }), /digest/);
+  // A device without the whole stream commits to no digest (an empty field).
+  const noClaim = encodeTransition({ ...parseTransition(t12), oldStateDigest: null });
+  assert.equal(parseTransition(noClaim).oldStateDigest, null);
 
   // Signed by the wrong key (a removed device's old key signing the second step).
   assert.throws(() => verifyTransitions(start, [chain[0], { transitionBytes: t23, sig: signWith(s1, t23) }], nodeVerify, NOW), /isn't signed/);
   // Skips a version.
   assert.throws(() => verifyTransitions(start, [chain[1]], nodeVerify, NOW), /expected 1/);
   // A cutoff in the future.
-  const future = encodeTransition({ fromVersion: 1, toVersion: 2, newPub: publicKeyOf(s2), listVersion: 4, cutoffHlc: hlc(NOW + SYNC_V2_LIMITS.cutoffAheadMs + 1) });
+  const future = encodeTransition({ fromVersion: 1, toVersion: 2, newPub: publicKeyOf(s2), listVersion: 4, cutoffHlc: hlc(NOW + SYNC_V2_LIMITS.cutoffAheadMs + 1), seq: 10, oldStateDigest: D });
   assert.throws(() => verifyTransitions(start, [{ transitionBytes: future, sig: signWith(s1, future) }], nodeVerify, NOW), /future/);
   // Bad fields can't even be encoded.
-  assert.throws(() => encodeTransition({ fromVersion: 1, toVersion: 3, newPub: publicKeyOf(s2), listVersion: 4, cutoffHlc: hlc(NOW) }));
+  assert.throws(() => encodeTransition({ fromVersion: 1, toVersion: 3, newPub: publicKeyOf(s2), listVersion: 4, cutoffHlc: hlc(NOW), seq: 20, oldStateDigest: D }));
 });
 
 function bundleV1(): Bundle {
@@ -172,7 +180,7 @@ test("bundle: round-trips, rotates, and its keyring rules hold", () => {
 test("bundle: adopting checks the chain head, the old keys and the cutoffs", () => {
   const old = bundleV1();
   const s2 = seed();
-  const t = encodeTransition({ fromVersion: 1, toVersion: 2, newPub: publicKeyOf(s2), listVersion: 2, cutoffHlc: hlc(NOW) });
+  const t = encodeTransition({ fromVersion: 1, toVersion: 2, newPub: publicKeyOf(s2), listVersion: 2, cutoffHlc: hlc(NOW), seq: 20, oldStateDigest: D });
   const head = chainNext(old.chainHead, t);
   const steps = [{ transition: parseTransition(t), chainHead: head }];
   const good = rotateBundle(old, { dataKey: new Uint8Array(32).fill(2), cutoffHlc: hlc(NOW), chainHead: head });
