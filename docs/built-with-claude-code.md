@@ -40,7 +40,7 @@ Instructions are only requests. These are the checks that don't depend on the ag
 **Lint rules that encode architecture**, so a violation fails the build rather than relying on review:
 
 - `web/eslint.config.mjs` bans `.transaction(` calls: "D1 has no interactive transactions: use runBatch() from src/db/batch.ts."
-- `mobile/eslint.config.js` restricts imports of the sync wiring and its native modules: "Personal build only: reach the sync wiring through syncApp() (src/lib/syncFeature.ts)." This keeps the store build, which ships offline-only, from linking sync.
+- Until sync went into every build (#38), `mobile/eslint.config.js` restricted imports of the sync wiring and its native modules: "Personal build only: reach the sync wiring through syncApp() (src/lib/syncFeature.ts)." That kept the offline-only store build from linking sync.
 
 **Release cadence.** [`CHANGELOG.md`](../CHANGELOG.md) has a section for every release, starting with 2026.10.0 (2026-09-30).
 

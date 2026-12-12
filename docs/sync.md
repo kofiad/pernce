@@ -18,10 +18,9 @@ Where the code is:
   non-extractable WebCrypto keys in IndexedDB on the web,
   `mobile/src/lib/webDeviceKeys.ts`).
 
-Sync exists only in the **personal build** (`APP_VARIANT=personal`) until
-the public relay is deployed ([roadmap.md](roadmap.md)); app code reaches it
-through `syncApp()` in `mobile/src/lib/syncFeature.ts`. See
-`mobile/README.md`, "Sync".
+Sync is in every build (#38). New sign-ins start with
+<https://api.pernce.com> (the API Worker) unless the build sets `SYNC_URL`.
+See `mobile/README.md`, "Sync".
 
 ## Keys
 

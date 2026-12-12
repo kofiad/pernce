@@ -21,13 +21,10 @@ import { useCloudBackups } from "../lib/cloudBackups";
 import { useData, useProfile } from "../lib/hooks";
 import { useFocusRing, useLayout } from "../lib/layout";
 import { startPwa } from "../lib/pwa";
-import { syncApp, syncEnabled } from "../lib/syncFeature";
+import { SyncRuntime } from "../components/SyncRuntime";
 import { applyAppearance, useTheme } from "../lib/theme";
 import { useAutoRates } from "../lib/useAutoRates";
 import { useRateHistory } from "../lib/useRateHistory";
-
-// Personal build only (lib/syncApp.ts).
-const SyncRuntime = syncEnabled ? syncApp().SyncRuntime : null;
 
 /** Catches what any screen throws, including (on web) a screen whose code
  * didn't load; without it the page just goes blank. */
@@ -103,7 +100,7 @@ function App() {
           colors: { ...navTheme.colors, primary: c.primary, background: c.canvas, card: c.canvas, text: c.text, border: c.hairline },
         }}
       >
-        {SyncRuntime ? <SyncRuntime /> : null}
+        <SyncRuntime />
         {/* From 768px (the web only) the rail or the sidebar replaces the tab dock. */}
         <View style={{ flex: 1, flexDirection: "row", backgroundColor: c.canvas }}>
           {hasProfile && nav !== "dock" ? <SideNav nav={nav} /> : null}
