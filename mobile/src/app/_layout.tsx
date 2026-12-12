@@ -14,6 +14,10 @@ import { getAppearance } from "../data/preferences";
 import { db, prepareDatabase } from "../db/client";
 import { savingStopped, subscribeSaveHealth } from "../db/saveHealth";
 import { DamagedDatabaseError, UncheckedDatabaseError } from "../db/snapshotCheck";
+// Defines the background task before the first render, in every build:
+// a background launch has to find it (lib/backgroundTask.ts).
+import "../lib/backgroundTask";
+import { useCloudBackups } from "../lib/cloudBackups";
 import { useData, useProfile } from "../lib/hooks";
 import { useFocusRing, useLayout } from "../lib/layout";
 import { startPwa } from "../lib/pwa";
@@ -22,8 +26,7 @@ import { applyAppearance, useTheme } from "../lib/theme";
 import { useAutoRates } from "../lib/useAutoRates";
 import { useRateHistory } from "../lib/useRateHistory";
 
-// Personal build only: loading it here also registers the background task
-// before the first render (lib/syncApp.ts).
+// Personal build only (lib/syncApp.ts).
 const SyncRuntime = syncEnabled ? syncApp().SyncRuntime : null;
 
 /** Catches what any screen throws, including (on web) a screen whose code
@@ -85,6 +88,7 @@ function App() {
   useFocusRing(c.brand);
   useRateHistory();
   useAutoRates();
+  useCloudBackups();
   // Wide screens draw sheets as dialogs over the page they came from
   // (Screen, W09), so that page has to stay on screen under them.
   const modal = wide
@@ -121,6 +125,7 @@ function App() {
                   <Stack.Screen name="settings" />
                   <Stack.Screen name="rates" />
                   <Stack.Screen name="data" />
+                  <Stack.Screen name="backups" />
                   <Stack.Screen name="sync" />
                   <Stack.Screen name="sync-auth" options={modal} />
                   <Stack.Screen name="sync-link" options={modal} />

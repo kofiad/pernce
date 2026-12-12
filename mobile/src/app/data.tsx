@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Platform, View } from "react-native";
 import { BackupSavedPrompt, useBackupExport } from "../components/BackupSaved";
@@ -11,9 +12,11 @@ import {
   type ImportReport,
 } from "../data/backup";
 import { lastExportStarted } from "../data/backupReminder";
+import { cloudBackupsOn } from "../data/cloudBackup";
 import { countTransactions } from "../data/transactions";
 import { db } from "../db/client";
 import { shortDate, translateError } from "../i18n";
+import { cloudBackupsSupported } from "../lib/cloudBackups";
 import { useData } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 import { pickTextFile, shareTextFile, stampedName } from "../lib/files";
@@ -81,6 +84,7 @@ export default function DataScreen() {
   const [report, setReport] = useState<ImportReport | null>(null);
   const backup = useBackupExport();
   const backedUpAt = useData(() => lastEncryptedBackup());
+  const backupsOn = useData(cloudBackupsOn);
   const [newKey, setNewKey] = useState<NewBackupKey | null>(null);
   const [restoring, setRestoring] = useState<{ name: string; bytes: Uint8Array } | null>(null);
   const [restoreKey, setRestoreKey] = useState("");
@@ -211,6 +215,11 @@ export default function DataScreen() {
           </T>
         ) : null}
       </Card>
+      {cloudBackupsSupported ? (
+        <Group style={{ marginBottom: 12 }}>
+          <Row icon="cloud" title={t.backups.automatic} value={backupsOn ? t.backups.on : t.backups.off} onPress={() => router.push("/backups")} />
+        </Group>
+      ) : null}
       <Card style={{ marginBottom: 12 }}>
         <Inline style={{ marginBottom: 12, alignItems: "flex-start" }}>
           <Icon name="file" color={c.text} />

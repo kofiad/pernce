@@ -10,6 +10,20 @@ release pages are not public.
 
 ## [Unreleased]
 
+### Added
+
+- **Automatic encrypted backups to iCloud Drive** (iPhone and iPad, every
+  build; #35). Turned on from Settings → Backups (or the backup reminder,
+  Your data, the Sync screen): after changes, at most once a day, on going
+  to the background and in the background task, plus "Back up now". Two
+  generations are kept, so a failed write never leaves none. A full
+  iCloud, being signed out or iCloud being unreachable is shown with the
+  last good backup's time. A fresh install finds the backup and restores
+  it with the recovery key before setup, then offers to link sync. While
+  backups are on, Pernce's database is left out of the iPhone's own
+  backup. The background task is now in the store build too. Needs the
+  iCloud container on the App ID (mobile/README.md, "Backups").
+
 ### Changed
 
 - **Sync v2: linked devices and a relay server.** No password: a device

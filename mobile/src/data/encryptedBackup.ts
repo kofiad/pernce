@@ -115,12 +115,23 @@ export function openEncryptedBackup(file: Uint8Array, recoveryKeyText: string): 
   };
 }
 
+/** The name and base currency a backup holds, to set up a fresh install
+ * with (the import only updates a profile that exists). */
+export type BackupProfile = { name: string; baseCurrency: string };
+
 /** Restores a backup into this device's data (the JSON import's rules:
  * rows are added or updated, nothing here is deleted). */
-export function restoreEncryptedBackup(db: DB, file: Uint8Array, recoveryKeyText: string): ImportReport & { createdAt: number; syncMeta: string | null } {
+export function restoreEncryptedBackup(
+  db: DB,
+  file: Uint8Array,
+  recoveryKeyText: string,
+): ImportReport & { createdAt: number; syncMeta: string | null; profile: BackupProfile | null } {
   const opened = openEncryptedBackup(file, recoveryKeyText);
-  const report = importBackup(db, JSON.parse(opened.json));
-  return { ...report, createdAt: opened.createdAt, syncMeta: opened.syncMeta };
+  const json: unknown = JSON.parse(opened.json);
+  const report = importBackup(db, json);
+  const p = (json as { profile?: { name?: unknown; baseCurrency?: unknown } | null }).profile;
+  const profile = p && typeof p.baseCurrency === "string" ? { name: typeof p.name === "string" ? p.name : "", baseCurrency: p.baseCurrency } : null;
+  return { ...report, createdAt: opened.createdAt, syncMeta: opened.syncMeta, profile };
 }
 
 /** The recovery values for a recovery key (a device without sync that just

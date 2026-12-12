@@ -6,7 +6,7 @@ import { makeEncryptedBackup, recoveryValuesOf, restoreEncryptedBackup, type Rec
 import { getMeta, setMeta } from "../data/meta";
 import { db } from "../db/client";
 import { setRandomSource } from "../sync/keys";
-import { formatRecoveryKey } from "../sync/recoveryKey";
+import { formatRecoveryKey, parseRecoveryKey } from "../sync/recoveryKey";
 import { pickBinaryFile, shareBinaryFile, stampedName } from "./files";
 import { syncApp, syncEnabled } from "./syncFeature";
 
@@ -22,7 +22,8 @@ const OWN_VALUES = "backup_recovery_values";
 
 type Source = { values: RecoveryValues; syncMeta: string | null };
 
-async function source(): Promise<Source | null> {
+/** What a backup is sealed to, or null until a recovery key is made. */
+export async function backupSource(): Promise<Source | null> {
   if (syncEnabled) {
     const fromSync = await syncApp().syncBackupSource();
     if (fromSync) return fromSync;
@@ -48,13 +49,22 @@ export function newBackupRecoveryKey(): NewBackupKey {
   };
 }
 
+/** Keeps the public values of a recovery key the user typed in to restore
+ * (M40), so this device's next backups open with the same key. */
+export function keepRecoveryKey(text: string) {
+  const key = parseRecoveryKey(text);
+  if (!key) return;
+  const v = recoveryValuesOf(key);
+  setMeta(db, OWN_VALUES, JSON.stringify({ pub: toBase64(v.recoveryPub), auth: toBase64(v.recoveryAuth) }));
+}
+
 /** True if a backup can be made now, without making a key first. */
 export async function canBackUp(): Promise<boolean> {
-  return (await source()) !== null;
+  return (await backupSource()) !== null;
 }
 
 export async function shareEncryptedBackup(): Promise<void> {
-  const s = await source();
+  const s = await backupSource();
   if (!s) throw new Error("Make a recovery key first.");
   // Mark the data before the file is built, like the JSON export does.
   const version = dataVersion(db);

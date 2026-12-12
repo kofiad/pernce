@@ -105,12 +105,15 @@ data on the phone; linking uploads it. `app.config.ts` decides what each
 variant gets:
 
 - **personal**: the sync native modules (`expo-secure-store`,
-  `expo-background-task`, `expo-task-manager`, `expo-camera` for scanning
-  link codes) and their config plugins, and `extra.syncUrl` when `SYNC_URL`
-  is set.
+  `expo-camera` for scanning link codes) and their config plugins, and
+  `extra.syncUrl` when `SYNC_URL` is set.
 - **store** (the default): the same modules are installed, but
   `plugins/withoutSyncModules.js` excludes them from autolinking in the
   generated Podfile and settings.gradle, so they aren't in the binary.
+- **both**: `expo-background-task` and `expo-task-manager` (one background
+  task syncs in the personal build and makes automatic iCloud backups in
+  both, `src/lib/backgroundTask.ts`), and `react-native-cloud-storage` with
+  its iCloud entitlement (see "Backups").
 
 Switching variants needs `pnpm expo prebuild --clean` (the device script
 does it). Pass `APP_VARIANT=personal` to EAS builds the same way.
@@ -124,9 +127,9 @@ can't load them. The wiring:
   with the admin key behind the phone's unlock; non-extractable WebCrypto
   keys in IndexedDB on the web, `src/lib/webDeviceKeys.ts`, with raw keys
   in `localStorage` only where the browser lacks WebCrypto Ed25519/X25519),
-  the API client and when to sync; `src/lib/backgroundSync.ts`:
-  the background task (it never rotates keys); the one-time cleanup of sync
-  v1's state and keychain items
+  the API client and when to sync (the background task in
+  `src/lib/backgroundTask.ts`, in every build, calls it and never rotates
+  keys); the one-time cleanup of sync v1's state and keychain items
 - `src/lib/syncApp.ts`: what screens use, loaded only via `syncApp()`
 - `src/components/Sync*.tsx`, `LinkedDevices.tsx`, `useSyncRefresh.tsx`:
   the sync screens (English only for now), linking and the camera scanner,
@@ -149,6 +152,62 @@ Native imports, so it's safe to import anywhere:
 
 Its tests run in Node (`pnpm test`); the client against the real server is
 `pnpm --filter @pernce/web test:client` (from the repo root).
+
+## Backups
+
+Every build makes encrypted backups (`../docs/backup-format.md`): a file to
+share from Your data (M25d) on every platform, and on iPhone and iPad
+automatic backups to iCloud Drive (#35, design M39–M40). Google Drive on
+Android and the web is #36; until then the Backups screen and its entry
+points show only on iOS.
+
+- **Where**: the app's own iCloud container, `iCloud.<bundle ID>` (so
+  `iCloud.com.pernce.app`, or the fork's own with `APP_ID`), written with
+  `react-native-cloud-storage` in its `app_data` scope, so the files don't
+  show in the Files app. Its config plugin adds the iCloud entitlement in
+  both builds. **Owner's step**: in the Apple Developer portal, create the
+  iCloud container `iCloud.<bundle ID>`, enable the iCloud capability on
+  the App ID and assign the container to it, then rebuild (the
+  provisioning profile has to include it, or signing fails).
+- **Two generations**: `pernce-backup.bin` and `pernce-backup.prev.bin`.
+  The current file is copied to the previous one, then the new one is
+  written, so a failed write always leaves a complete backup
+  (`src/data/cloudBackup.ts`, `writeGenerations`). A damaged current file
+  isn't copied over a good previous one, and restore falls back to it.
+- **When**: after changes (once they settle for a minute), at most once a
+  day; on going to the background; in the background task; and "Back up
+  now". A failure is retried at most hourly. The rules are in
+  `src/data/cloudBackup.ts` (tested in Node); `src/lib/cloudBackups.ts`
+  does the iCloud side.
+- **Errors**: writing only puts the file in the local container; iOS
+  uploads it later. A full iCloud is reported only on the file
+  (`NSUbiquitousFileNotUploadedDueToQuotaError`), which the library doesn't
+  expose, so the local Expo module `modules/pernce-icloud` (Swift, iOS only)
+  reads the upload state and error. The app asks on start, on coming back
+  and every 10 s while the Backups screen is open, and shows "Couldn’t back
+  up" with the reason (full, signed out, unavailable) and the last good
+  backup's time (M39b). Until the upload is confirmed the card says
+  "Waiting to upload".
+- **Restore**: on a fresh install the app looks in iCloud (for up to 8 s)
+  before the welcome screen and offers the backup (M40); the recovery key
+  opens it. Its profile sets up the app; in the personal build, if the
+  backup recorded a sync account, the app then offers to link this device
+  (M29), and says what skipping costs. A restored device keeps the key's
+  public values and turns automatic backups on.
+- **The phone's own backup**: while automatic backups are on, the database
+  folder is marked "excluded from backup" (the same module), so the
+  iCloud/Finder device backup holds no plaintext copy; turning them off
+  includes it again. This follows WhatsApp's advice (research §4.1). The
+  cost: restoring a whole iPhone from its device backup doesn't bring
+  Pernce's data back by itself; the app finds the encrypted backup instead
+  (M40), which needs the recovery key.
+- **Known limit**: two iPhones on one Apple ID that both back up share the
+  same files, and the last to write wins. With sync they hold the same
+  data; without it, turn backups on on one of them.
+
+Testing it needs a real iPhone signed in to iCloud: back up, delete the
+app, reinstall, restore. To see the quota error, fill the iCloud storage
+(or use an account on the free 5 GB) and back up.
 
 ## Web
 

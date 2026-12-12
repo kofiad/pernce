@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
+import { CloudRestore, LookingForBackup, RelinkOffer, useFoundBackup } from "../components/CloudRestore";
 import { Icon } from "../components/Icon";
 import { ChoiceSheet, CurrencyPicker } from "../components/inputs";
 import { Actions, Between, BrandMark, Button, Field, FieldMessage, Group, IconButton, ListRow, Logo, NavHeader, Note, Row, Screen, T, Toggle } from "../components/ui";
+import type { BackupProfile } from "../data/encryptedBackup";
 import { setupProfile } from "../data/profile";
 import { db } from "../db/client";
 import { translateError } from "../i18n";
+import { cloudBackupsSupported } from "../lib/cloudBackups";
 import { useT } from "../lib/i18n";
 import { useLayout } from "../lib/layout";
 import { LOCK_AFTER, authenticate, canUseLock, lockAfterLabel, setLockAfter, setLockEnabled } from "../lib/lock";
@@ -28,8 +31,22 @@ export default function Onboarding() {
   const [lockAfter, setLockAfterMs] = useState(60_000);
   const [lockAfterOpen, setLockAfterOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [step, setStep] = useState<"welcome" | "lock" | "sync">("welcome");
+  const [step, setStep] = useState<"welcome" | "lock" | "sync" | "relink">("welcome");
   const { nav, wide } = useLayout();
+  // M40: on iPhone, a backup in iCloud is offered before setup.
+  const found = useFoundBackup(cloudBackupsSupported);
+  const [skippedRestore, setSkippedRestore] = useState(false);
+  const [restoredProfile, setRestoredProfile] = useState<BackupProfile | null>(null);
+
+  /** Opens the app with the restored data, named and in the currency the
+   * backup had (else what the welcome form holds). */
+  function finishRestore(profile: BackupProfile | null) {
+    try {
+      setupProfile(db, profile ?? { name, baseCurrency: currency }, t.defaultCategories);
+    } catch (e) {
+      showAlert(t.onboarding.couldntSetUp, translateError(e, t));
+    }
+  }
 
   async function toggleLock(next: boolean) {
     if (!next) return setLock(false);
@@ -55,7 +72,34 @@ export default function Onboarding() {
 
   if (step === "sync" && syncEnabled) {
     const { SyncOnboarding } = syncApp();
-    return <SyncOnboarding name={name} baseCurrency={currency} onBack={() => setStep("welcome")} />;
+    // After a restore, the profile comes from the backup and Back returns to the offer.
+    return restoredProfile ? (
+      <SyncOnboarding name={restoredProfile.name} baseCurrency={restoredProfile.baseCurrency} onBack={() => setStep("relink")} />
+    ) : (
+      <SyncOnboarding name={name} baseCurrency={currency} onBack={() => setStep("welcome")} />
+    );
+  }
+
+  if (step === "relink") {
+    return <RelinkOffer onLink={() => setStep("sync")} onSkip={() => finishRestore(restoredProfile)} />;
+  }
+
+  if (found === undefined) return <LookingForBackup />;
+  if (found && !skippedRestore && step === "welcome") {
+    return (
+      <CloudRestore
+        found={found}
+        onSkip={() => setSkippedRestore(true)}
+        onRestored={({ profile, synced }) => {
+          if (synced && syncEnabled) {
+            setRestoredProfile(profile);
+            setStep("relink");
+          } else {
+            finishRestore(profile);
+          }
+        }}
+      />
+    );
   }
 
   if (step === "lock") {

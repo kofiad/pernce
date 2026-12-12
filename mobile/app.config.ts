@@ -79,13 +79,20 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: { ...config.android, ...(APP_ID ? { package: APP_ID } : {}) },
   plugins: [
     ...(config.plugins ?? []),
+    // Every build: one background task syncs (personal) and makes automatic
+    // iCloud backups (src/lib/backgroundTask.ts).
+    "expo-background-task",
+    // Automatic encrypted backups to the app's iCloud Drive container (#35).
+    // The container is iCloud.<bundle ID>, so a fork with its own APP_ID gets
+    // its own; it has to be added to the App ID in the Apple Developer
+    // portal (mobile/README.md, "Backups").
+    "react-native-cloud-storage",
     ...(PERSONAL
       ? [
           [
             "expo-secure-store",
             { configureAndroidBackup: true, faceIDPermission: "Pernce uses Face ID to unlock the app and to approve changes to your linked devices." },
           ] as [string, unknown],
-          "expo-background-task",
           // Scanning the code that links a device (sync v2). No microphone.
           [
             "expo-camera",
