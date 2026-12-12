@@ -1407,6 +1407,15 @@ ms('Backups', 'M39a', 'Backups — turn on (first time)', 'mobile/src/app/backup
   <div class="group">${togRow('Also protect with a passkey', 'Face ID or your screen lock, as well as the recovery key.', false)}</div>
   <div class="col" style="gap:12px;margin-top:auto">${btn('Turn on backups')}${btn('Not now', 'txt')}</div>`, {sheet: 'Backups'}));
 
+ms('Backups', 'M39h', 'Backups — a backup is already there', 'mobile/src/app/backups.tsx',
+  'Turning on (M39a) on a device that has never backed up, when the cloud already holds a backup: from another device on the same account, or from before a reinstall. The next backups would replace it, so it is named with its date first. Restore opens it with the recovery key (M40\'s form) and keeps backing up; Replace goes on with M39a; Cancel leaves backups off. #35.',
+  () => phone(`
+  ${navh('Backups')}
+  <div class="ib" style="width:64px;height:64px;margin:8px 0 20px;color:var(--warning)">${I('alert', 'l')}</div>
+  <h1 class="h-lg" style="margin-bottom:8px">There’s already a backup</h1><p class="sm mute" style="margin-bottom:24px">Your iCloud Drive holds an encrypted backup made 3 Dec, 9:12, maybe on another device. Backing up this iPhone replaces it.</p>
+  <div class="card inset cap mute">Restore it to bring its data onto this iPhone first. Nothing on this iPhone is deleted.</div>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Restore it')}${btn('Replace it', 'o')}${btn('Cancel', 'txt')}</div>`));
+
 ms('Backups', 'M39b', 'Backups — couldn\'t back up', 'mobile/src/app/backups.tsx',
   'The two failures worth naming: the cloud is full (quota), and signed out of the cloud account. Each says what to do and keeps the last good backup\'s date. Automatic backups stay on and keep trying. #35/#36.',
   () => phone(`
