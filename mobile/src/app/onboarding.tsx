@@ -1,25 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
+import { CloudRestore, LookingForBackup, RelinkOffer, useFoundBackup } from "../components/CloudRestore";
 import { Icon } from "../components/Icon";
 import { ChoiceSheet, CurrencyPicker } from "../components/inputs";
 import { Actions, Between, BrandMark, Button, Field, FieldMessage, Group, IconButton, ListRow, Logo, NavHeader, Note, Row, Screen, T, Toggle } from "../components/ui";
-import { setupProfile } from "../data/profile";
+import type { FoundBackup } from "../data/cloudBackup";
+import type { BackupProfile } from "../data/encryptedBackup";
+import { setupProfile, setupRestoredProfile } from "../data/profile";
 import { db } from "../db/client";
 import { translateError } from "../i18n";
+import { cloudProvider, findBackupInDrive } from "../lib/cloudBackups";
+import { googleReturn } from "../lib/googleAuth";
+import { isSignInCancelled } from "../lib/googleAuthShared";
 import { useT } from "../lib/i18n";
 import { useLayout } from "../lib/layout";
 import { LOCK_AFTER, authenticate, canUseLock, lockAfterLabel, setLockAfter, setLockEnabled } from "../lib/lock";
-import { syncApp, syncEnabled } from "../lib/syncFeature";
+import { SyncOnboarding } from "../components/SyncOnboarding";
 import { FONT, useTheme } from "../lib/theme";
 import { showAlert } from "../lib/alert";
 
 /** M01 / M02 First run: name and base currency, then the optional app
  * lock step. Everything stays on this phone; no network or account.
- *
- * The artboard's sync choices are left out until sync ships
- * (docs/mobile-scope.md §9), except "Link with another device" in the personal build
- * (lib/syncFeature.ts), for setting up a new phone from the cloud copy. */
+ * "Link with another device" sets up a new phone from a linked one. */
 export default function Onboarding() {
   const { c } = useTheme();
   const t = useT();
@@ -29,8 +32,54 @@ export default function Onboarding() {
   const [lockAfter, setLockAfterMs] = useState(60_000);
   const [lockAfterOpen, setLockAfterOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [step, setStep] = useState<"welcome" | "lock" | "sync">("welcome");
+  const [step, setStep] = useState<"welcome" | "lock" | "sync" | "relink">("welcome");
   const { nav, wide } = useLayout();
+  // M40: on iPhone, a backup in iCloud is offered before setup. Google
+  // Drive needs a sign-in first, so Android and the web have a button (M40a).
+  const iCloudFound = useFoundBackup(cloudProvider === "icloud");
+  const [driveFound, setDriveFound] = useState<FoundBackup | null>(null);
+  const [lookingInDrive, setLookingInDrive] = useState(false);
+  const found = driveFound ?? iCloudFound;
+  const [skippedRestore, setSkippedRestore] = useState(false);
+  const [restoredProfile, setRestoredProfile] = useState<BackupProfile | null>(null);
+
+  /** Opens the app with the restored data, named and in the currency the
+   * backup had (else what the welcome form holds). */
+  function finishRestore(profile: BackupProfile | null) {
+    try {
+      if (profile) setupRestoredProfile(db, profile, t.defaultCategories);
+      else setupProfile(db, { name, baseCurrency: currency }, t.defaultCategories);
+    } catch (e) {
+      showAlert(t.onboarding.couldntSetUp, translateError(e, t));
+    }
+  }
+
+  /** M40a: sign in to Google, then offer the backup found in Drive (M40). */
+  async function restoreFromDrive() {
+    setLookingInDrive(true);
+    try {
+      const { backup, account } = await findBackupInDrive();
+      if (backup) {
+        setSkippedRestore(false);
+        setDriveFound(backup);
+      } else {
+        showAlert(t.backups.noBackupInDrive, t.backups.noBackupInDriveBody(account ?? t.backups.thisAccount));
+      }
+    } catch (e) {
+      if (!isSignInCancelled(e)) showAlert(t.common.somethingWentWrong, e instanceof Error ? e.message : String(e));
+    } finally {
+      setLookingInDrive(false);
+    }
+  }
+
+  // The web leaves for Google's sign-in and comes back here: carry on.
+  useEffect(() => {
+    void googleReturn().then((back) => {
+      if (back?.resume === "restore" && back.ok) void restoreFromDrive();
+    });
+    // Once, on the load that came back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function toggleLock(next: boolean) {
     if (!next) return setLock(false);
@@ -54,9 +103,35 @@ export default function Onboarding() {
     }
   }
 
-  if (step === "sync" && syncEnabled) {
-    const { SyncOnboarding } = syncApp();
-    return <SyncOnboarding name={name} baseCurrency={currency} onBack={() => setStep("welcome")} />;
+  if (step === "sync") {
+    // After a restore, the profile comes from the backup and Back returns to the offer.
+    return restoredProfile ? (
+      <SyncOnboarding name={restoredProfile.name} baseCurrency={restoredProfile.baseCurrency} onBack={() => setStep("relink")} />
+    ) : (
+      <SyncOnboarding name={name} baseCurrency={currency} onBack={() => setStep("welcome")} />
+    );
+  }
+
+  if (step === "relink") {
+    return <RelinkOffer onLink={() => setStep("sync")} onSkip={() => finishRestore(restoredProfile)} />;
+  }
+
+  if (found === undefined) return <LookingForBackup />;
+  if (found && !skippedRestore && step === "welcome") {
+    return (
+      <CloudRestore
+        found={found}
+        onSkip={() => setSkippedRestore(true)}
+        onRestored={({ profile, synced }) => {
+          if (synced) {
+            setRestoredProfile(profile);
+            setStep("relink");
+          } else {
+            finishRestore(profile);
+          }
+        }}
+      />
+    );
   }
 
   if (step === "lock") {
@@ -119,7 +194,10 @@ export default function Onboarding() {
       <Actions inline={nav === "side"}>
         {/* No app lock on web (no Face ID or passcode in a browser). */}
         <Button label={t.onboarding.getStarted} onPress={() => (Platform.OS === "web" ? finishLock(false) : setStep("lock"))} />
-        {syncEnabled ? <Button label="Link with another device" variant="text" onPress={() => setStep("sync")} /> : null}
+        <Button label="Link with another device" variant="text" onPress={() => setStep("sync")} />
+        {cloudProvider === "gdrive" ? (
+          <Button label={t.backups.restoreFromDrive} variant="text" icon="cloud" loading={lookingInDrive} onPress={() => void restoreFromDrive()} />
+        ) : null}
       </Actions>
     </>
   );

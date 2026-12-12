@@ -7,11 +7,12 @@ import { type HandoffsResponse, type PullBatchesResponse } from "@pernce/core/sy
 import { emailCodes, syncAccounts, syncBatches, syncDevices, syncHandoffChunks, syncHandoffs, syncResetDevices } from "../db/schema";
 import { runBatch } from "../db/batch";
 import type { SyncContext } from "./context";
-import { accountState, guardedAccountUpdate, isGuardFailure, loadAccount, notify } from "./common";
+import { accountState, guardedAccountUpdate, isGuardFailure, loadAccount, notify, wakeDevices } from "./common";
 import { idleDeviceMessage } from "./email";
 import { SyncHttpError, badRequest, keyChanged, notFound, quotaExceeded } from "./errors";
 import { pruneLinks } from "./links";
-import { CODE_ATTEMPT_WINDOW_MS } from "./accounts";
+import { headOf } from "./devices";
+import { CODE_ATTEMPT_WINDOW_MS, finalizeDueStartOvers } from "./accounts";
 import type { AccessClaims } from "./tokens";
 
 /** The relay (docs/sync-v2-plan.md 4.10, 4.11): sealed batches numbered by
@@ -56,6 +57,7 @@ export async function postBatch(claims: AccessClaims, input: { keyVersion: numbe
           createdAt: new Date(ctx.now()),
         }),
       ]);
+      await wakeDevices(ctx, account.id, claims.deviceId);
       return { seq };
     } catch (err) {
       if (!isGuardFailure(err, "seq")) throw err;
@@ -88,12 +90,17 @@ export async function pullBatches(claims: AccessClaims, since: number, limit: nu
     bytes += r.size;
     batches.push({ seq: r.seq, keyVersion: r.keyVersion, deviceId: r.deviceId, ciphertext: r.ciphertext });
   }
+  const hasMore = rows.length > batches.length;
+  // Head reports only on the last page: a device compares state digests
+  // once it has caught up (4.12).
+  const heads = hasMore ? [] : (await ctx.db.select().from(syncDevices).where(eq(syncDevices.accountId, account.id))).map(headOf).filter((h) => h !== null);
   return {
     ...(await accountState(ctx, account)),
     batches,
     cursor: batches.at(-1)?.seq ?? Math.max(since, 0),
-    hasMore: rows.length > batches.length,
+    hasMore,
     seq: account.seq,
+    heads,
   };
 }
 
@@ -269,7 +276,9 @@ export async function pruneSyncData(ctx: SyncContext) {
     .returning({ email: emailCodes.email });
   await ctx.db.delete(syncResetDevices).where(lt(syncResetDevices.resetAt, new Date(now - RESET_DEVICES_TTL_MS)));
   const idle = await notifyIdleDevices(ctx, now);
-  return { batches: batchCount, handoffs: handoffCount, links: links.length, emailCodes: codes.length, idleNotices: idle };
+  // The backstop for a scheduled start over whose device never returned (D6).
+  const startOvers = await finalizeDueStartOvers(ctx);
+  return { batches: batchCount, handoffs: handoffCount, links: links.length, emailCodes: codes.length, idleNotices: idle, startOvers };
 }
 
 /** One email per device that hasn't synced for 90 days (D4: never removed

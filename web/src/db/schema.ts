@@ -98,8 +98,18 @@ export const syncDevices = sqliteTable(
     /** the current two-part envelope (4.1) */
     envelopeData: text("envelope_data").notNull(),
     envelopeSeed: text("envelope_seed").notNull(),
+    /** Expo push token (#32): used to silently wake this device after
+     * another device stores a batch. Null if the device hasn't registered
+     * one (the web, or push not granted); cleared when Expo reports it
+     * stale. Not part of the signed device list: it's mutable per-device
+     * metadata the server keeps on its own. */
+    pushToken: text("push_token"),
     headKeyVersion: integer("head_key_version"),
     headChain: text("head_chain"),
+    /** the relay seq the head report's state digest is at (4.12) */
+    headAppliedSeq: integer("head_applied_seq"),
+    /** base64 of the 128-byte state digest (core syncDigest.ts) */
+    headDigest: text("head_digest"),
     headSig: text("head_sig"),
     /** ms of the last accepted auth signature; a new one must be higher */
     lastAuthTs: integer("last_auth_ts").notNull().default(0),
@@ -223,8 +233,34 @@ export const emailCodes = sqliteTable(
   (t) => [primaryKey({ columns: [t.email, t.purpose] })],
 );
 
+/** A start over waiting out its cancellable delay (D6, 4.7). At most one
+ * per account (the account id is the key): a fresh request replaces it and
+ * resets the timer. It holds the whole new-account material the finalize
+ * will install, so the daily cron can run it even if the requesting device
+ * never returns. Any linked device can cancel it (deleting the row) until
+ * `startOverAt`. Built only where `SYNC_START_OVER_DELAY_MS` is set; with
+ * no delay a start over never lands here and runs at once. */
+export const syncPendingStartOver = sqliteTable("sync_pending_start_over", {
+  accountId: text("account_id")
+    .primaryKey()
+    .references(() => syncAccounts.id),
+  /** the new account's Ed25519 public key; finalize is signed by its seed */
+  accountPublicKey: text("account_public_key").notNull(),
+  keyVersion: integer("key_version").notNull(),
+  deviceList: text("device_list").notNull(),
+  deviceListSig: text("device_list_sig").notNull(),
+  wrappedRecovery: text("wrapped_recovery").notNull(),
+  deviceId: text("device_id").notNull(),
+  envelopeData: text("envelope_data").notNull(),
+  envelopeSeed: text("envelope_seed").notNull(),
+  /** ms, when the delay elapses and the start over may run */
+  startOverAt: integer("start_over_at", { mode: "timestamp_ms" }).notNull(),
+  createdAt: createdAt(),
+});
+
 export type SyncAccount = typeof syncAccounts.$inferSelect;
 export type SyncDevice = typeof syncDevices.$inferSelect;
+export type SyncPendingStartOver = typeof syncPendingStartOver.$inferSelect;
 
 export type ExchangeRate = typeof exchangeRates.$inferSelect;
 export type Currency = typeof currencies.$inferSelect;

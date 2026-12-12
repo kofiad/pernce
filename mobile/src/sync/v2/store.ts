@@ -3,7 +3,7 @@ import { asc, count, eq } from "drizzle-orm";
 import { fromBase64, toBase64 } from "@pernce/core";
 import type { DB } from "../../data/db";
 import { getMeta, setMeta } from "../../data/meta";
-import { syncOutboxBatches, syncRelayQuarantine } from "../../db/schema";
+import { syncOutboxBatches, syncRelayQuarantine, syncStreamState } from "../../db/schema";
 
 /** What the v2 client keeps on the device (docs/sync-v2-plan.md 4.1, 4.5,
  * 4.10), in the device-local `meta` table so screens can read it
@@ -69,7 +69,24 @@ const K = {
   lastError: "v2_last_error",
   rotationAskedAt: "v2_rotation_asked_at",
   firstCatchUp: "v2_first_catch_up",
+  digest: "v2_digest",
+  stateKnown: "v2_state_known",
+  checkpoints: "v2_checkpoints",
+  rotationSeqs: "v2_rotation_seqs",
+  oldVersionsEnd: "v2_old_versions_end",
+  digestChecks: "v2_digest_checks",
+  requeue: "v2_requeue",
+  /** The Expo push token last sent to the server (#32), so it isn't
+   * re-sent unchanged; cleared by clearV2 so a re-link re-registers. */
+  pushTokenSent: "v2_push_token_sent",
+  /** ms of a start over scheduled on the account (D6), as the last token or
+   * pull reported it; drives the cancel banner on a linked device. Null
+   * when none is pending. */
+  scheduledStartOverAt: "v2_start_over_at",
 } as const;
+
+/** Meta keys of the stream-state digest (digest.ts). */
+export const DIGEST_KEYS = { digest: K.digest, stateKnown: K.stateKnown, checkpoints: K.checkpoints, rotationSeqs: K.rotationSeqs, oldVersionsEnd: K.oldVersionsEnd, digestChecks: K.digestChecks } as const;
 
 const json = <T>(db: DB, key: string): T | null => {
   const v = getMeta(db, key);
@@ -130,8 +147,23 @@ export const setUntrusted = (db: DB, u: Untrusted | null) => setJson(db, K.untru
 export const inFirstCatchUp = (db: DB) => getMeta(db, K.firstCatchUp) === "1";
 export const setFirstCatchUp = (db: DB, on: boolean) => setMeta(db, K.firstCatchUp, on ? "1" : null);
 
+/** Rows to push again as they are, whatever the push mark says: local rows
+ * an imported handoff's stream state didn't have (4.12). */
+export type RequeuedRow = { collection: string; id: string };
+export const getRequeued = (db: DB) => json<RequeuedRow[]>(db, K.requeue) ?? [];
+export const setRequeued = (db: DB, rows: RequeuedRow[]) => setJson(db, K.requeue, rows.length ? rows : null);
+
 export const getRotationAskedAt = (db: DB) => getMeta(db, K.rotationAskedAt);
 export const setRotationAskedAt = (db: DB, at: string | null) => setMeta(db, K.rotationAskedAt, at);
+export const getPushTokenSent = (db: DB) => getMeta(db, K.pushTokenSent);
+export const setPushTokenSent = (db: DB, token: string | null) => setMeta(db, K.pushTokenSent, token);
+
+/** ms of a start over scheduled on the account (D6), or null. */
+export const getScheduledStartOverAt = (db: DB): number | null => {
+  const v = getMeta(db, K.scheduledStartOverAt);
+  return v ? Number(v) : null;
+};
+export const setScheduledStartOverAt = (db: DB, at: number | null) => setMeta(db, K.scheduledStartOverAt, at === null ? null : String(at));
 
 export function recordV2Result(db: DB, error: string | null, at = new Date().toISOString()) {
   if (error === null) setMeta(db, K.lastSyncAt, at);
@@ -170,6 +202,7 @@ export function clearV2(db: DB, { keepTrust = false }: { keepTrust?: boolean } =
     }
     tx.delete(syncOutboxBatches).run();
     tx.delete(syncRelayQuarantine).run();
+    tx.delete(syncStreamState).run();
   });
 }
 

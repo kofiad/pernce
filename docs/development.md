@@ -36,11 +36,12 @@ sync or the FX API:
 
    ```bash
    cd mobile
-   APP_VARIANT=personal SYNC_URL=http://localhost:3000 pnpm expo start --web
+   SYNC_URL=http://localhost:3000 pnpm expo start --web
    ```
 
    `SYNC_URL` is needed here because the dev server (port 8081) isn't the
-   sync server; the hosted web app uses its own origin. A dev build on a
+   sync server (unset, the app would use https://api.pernce.com); the
+   personal hosted web app uses its own origin (`SYNC_URL=same-origin`). A dev build on a
    phone needs your machine's LAN address instead of `localhost`.
 5. **Check the production build** (the app and the API from one server,
    as Vercel serves them):

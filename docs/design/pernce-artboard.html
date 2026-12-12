@@ -185,6 +185,7 @@ body.hide-dark .fw[data-mode="dark"], body.hide-light .fw[data-mode="light"]{dis
 .btn.danger{background:transparent;color:var(--neg-t);border-color:var(--hair)}
 .btn.danger-p{background:var(--neg);color:#fff}
 .btn.txt{background:transparent;color:var(--text);height:44px}
+.btn.off{opacity:.4}
 .lbl{font-size:12px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--stone);margin:28px 0 8px}
 .fl-l{display:block;font-size:13px;font-weight:600;color:var(--mute);margin:0 0 8px;letter-spacing:0}
 .in{height:56px;border-radius:var(--r-md);background:var(--field);border:1px solid var(--field-b);padding:0 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:16px;color:var(--text)}
@@ -407,6 +408,7 @@ body.hide-dark .fw[data-mode="dark"], body.hide-light .fw[data-mode="light"]{dis
 .lp-legal{padding-top:64px}
 .lp-legal>*{max-width:720px}
 .lp-legal h1{margin-bottom:48px}
+.lp-legal .links{display:flex;flex-wrap:wrap;column-gap:24px}
 .lp.ph .lp-legal{padding-top:24px}
 .lp.ph .lp-legal h1{margin-bottom:32px}
 .repo .li{font-size:14px}
@@ -1249,13 +1251,13 @@ ms('Sync', 'M29b', 'Link — matching code (new device)', 'mobile/src/components
   <div class="col" style="gap:12px;margin-top:auto">${btn('Cancel', 'txt')}</div>`, {sheet: 'Link a device'}));
 
 ms('Sync', 'M30', 'Sync — save recovery key', 'mobile/src/components/SyncAuthFlow.tsx',
-  'The one moment the key is shown (account created, new key made, start over). Continue stays secondary until it is saved or copied. It opens sync recovery, and later the encrypted backups.',
+  'The one moment the key is shown (account created, new key made, start over, first encrypted backup). Continue is disabled (.btn.off) until the key is saved: the share sheet on a phone, a pernce-recovery-key.txt download on the web. Leaving before Continue keeps nothing, so no backup is ever sealed to a key nobody saved. It opens sync recovery and the encrypted backups.',
   () => phone(`
   <div class="ib" style="width:64px;height:64px;margin:8px 0 20px">${I('key', 'l')}</div>
   <h1 class="h-lg" style="margin-bottom:8px">Save your recovery key</h1><p class="sm mute" style="margin-bottom:24px">If you lose every device, this key and your email are the only way back in.</p>
   <div class="card" style="margin-bottom:16px"><div class="rkey">${['7KQ2','M9XD','4HTP','WB3R','Z8NC','2FJL','QV6E','R5UA','K1YS','D3MW','8PXH','N4QT','6CRB'].map(k => `<span>${k}</span>`).join('')}</div></div>
   <div class="card inset rs" style="gap:10px;align-items:flex-start">${I('alert', 's')}<span class="cap mute">Store it somewhere safe and offline: a password manager or a printed copy. We can’t recover it for you.</span></div>
-  <div class="col" style="gap:12px;margin-top:auto">${btn('Save or copy…', 'p', 'copy')}${btn('Continue', 'o')}</div>`, {sheet: 'Sync account'}));
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Save or copy…', 'p', 'copy')}${btn('Continue', 'o', '', 'off')}</div>`, {sheet: 'Sync account'}));
 
 ms('Sync', 'M31', 'Sync — status', 'mobile/src/app/sync.tsx',
   'Linked, and a backup already made. Last sync, changes waiting, the linked devices (M34), the recovery key, and leaving. The backup card sits under the status: the server keeps changes only 30 days, so an encrypted backup is the only full copy. Before the first backup it reads as M31a. "Log out this device" keeps local data; on the last device its confirm warns that getting back in needs the recovery key (M34b).',
@@ -1392,7 +1394,7 @@ ms('Backups', 'M39', 'Backups — settings (on)', 'mobile/src/app/backups.tsx',
   () => phone(`
   ${navh('Backups')}
   <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="background:var(--chip-on);color:var(--chip-on-t)">${I('check')}</span><div><div class="bb">Backed up</div><div class="cap mute">Today, 9:12 · iCloud Drive</div></div></div>${btn('Back up now', 'p', 'upl')}</div>
-  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'After changes, at most once a day.', true)}${setRow('cloud', 'Where', 'iCloud Drive')}${setRow('key', 'Protected by', 'Recovery key')}</div>
+  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'After changes, at most once a day.', true)}${setRow('cloud', 'Where', 'iCloud Drive')}</div>${lbl('Protected by')}<div class="group">${setRow('key', 'Recovery key', '<span class="stone">Always on</span>', ' ')}</div>
   <div class="note" style="margin-top:16px">${I('shield', 's')}<span>Pernce’s server never holds your history — it keeps synced changes just 30 days. This backup is your only full copy if you lose every device.</span></div>`));
 
 ms('Backups', 'M39a', 'Backups — turn on (first time)', 'mobile/src/app/backups.tsx',
@@ -1405,12 +1407,21 @@ ms('Backups', 'M39a', 'Backups — turn on (first time)', 'mobile/src/app/backup
   <div class="group">${togRow('Also protect with a passkey', 'Face ID or your screen lock, as well as the recovery key.', false)}</div>
   <div class="col" style="gap:12px;margin-top:auto">${btn('Turn on backups')}${btn('Not now', 'txt')}</div>`, {sheet: 'Backups'}));
 
+ms('Backups', 'M39h', 'Backups — a backup is already there', 'mobile/src/app/backups.tsx',
+  'Turning on (M39a) on a device that has never backed up, when the cloud already holds a backup: from another device on the same account, or from before a reinstall. The next backups would replace it, so it is named with its date first. Restore opens it with the recovery key (M40\'s form) and keeps backing up; Replace goes on with M39a; Cancel leaves backups off. #35.',
+  () => phone(`
+  ${navh('Backups')}
+  <div class="ib" style="width:64px;height:64px;margin:8px 0 20px;color:var(--warning)">${I('alert', 'l')}</div>
+  <h1 class="h-lg" style="margin-bottom:8px">There’s already a backup</h1><p class="sm mute" style="margin-bottom:24px">Your iCloud Drive holds an encrypted backup made 3 Dec, 9:12, maybe on another device. Backing up this iPhone replaces it.</p>
+  <div class="card inset cap mute">Restore it to bring its data onto this iPhone first. Nothing on this iPhone is deleted.</div>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Restore it')}${btn('Replace it', 'o')}${btn('Cancel', 'txt')}</div>`));
+
 ms('Backups', 'M39b', 'Backups — couldn\'t back up', 'mobile/src/app/backups.tsx',
   'The two failures worth naming: the cloud is full (quota), and signed out of the cloud account. Each says what to do and keeps the last good backup\'s date. Automatic backups stay on and keep trying. #35/#36.',
   () => phone(`
   ${navh('Backups')}
   <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="color:var(--warning)">${I('alert')}</span><div><div class="bb">Couldn’t back up</div><div class="cap mute">Your iCloud storage is full. Free up space, then try again.</div></div></div>${btn('Try again', 'p', 'refresh')}</div>
-  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'After changes, at most once a day.', true)}${setRow('cloud', 'Where', 'iCloud Drive')}${setRow('key', 'Protected by', 'Recovery key')}</div>
+  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'After changes, at most once a day.', true)}${setRow('cloud', 'Where', 'iCloud Drive')}</div>${lbl('Protected by')}<div class="group">${setRow('key', 'Recovery key', '<span class="stone">Always on</span>', ' ')}</div>
   <div class="cap mute" style="margin:12px 4px 0">Last good backup 3 Dec. The other named failure is “You’re signed out of iCloud” — sign in to back up.</div>`));
 
 ms('Backups', 'M40', 'Backups — restore on a fresh install', 'mobile/src/app/backups.tsx',
@@ -1420,6 +1431,67 @@ ms('Backups', 'M40', 'Backups — restore on a fresh install', 'mobile/src/app/b
   <h1 class="h-lg" style="margin-bottom:8px">Restore your backup</h1><p class="sm mute" style="margin-bottom:24px">We found an encrypted backup in your iCloud Drive, made Today, 9:12. Enter your recovery key to open it.</p>
   ${field('Recovery key', '7KQ2-M9XD-4HTP-…', {mono: true, lead: I('key', 's'), focus: true})}
   <div class="card inset cap mute">If this backup syncs, your devices are linked again after it restores. Changes from the last 30 days come back from the server; older ones are in the backup.</div>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Restore')}${btn('Use a passkey instead', 'o', 'face')}${btn('Start fresh', 'txt')}</div>`, {sheet: 'Set up Pernce'}));
+
+ms('Backups', 'M39c', 'Backups — Google Drive (Android, web)', 'mobile/src/app/backups.tsx',
+  'M39 on Android and the web (#36): Where is Google Drive, with the Google account it goes to and "Use another account" (signs out, then Google\'s account chooser, then a backup to the new account). The files sit in the app\'s hidden Drive folder (drive.appdata), which counts against the account\'s storage. A Drive write is the upload, so there is no "waiting to upload". The note under it: on Android, Pernce\'s data is always left out of the phone\'s own Google backup; in a browser, backups run only while Pernce is open.',
+  () => phone(`
+  ${navh('Backups')}
+  <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="background:var(--chip-on);color:var(--chip-on-t)">${I('check')}</span><div><div class="bb">Backed up</div><div class="cap mute">Today, 9:12 · Google Drive</div></div></div>${btn('Back up now', 'p', 'upl')}</div>
+  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'Daily, after changes', true)}${setRow('cloud', 'Where', 'Google Drive', ' ')}${setRow('user', 'Google account', 'ama@gmail.com', ' ')}${setRow('swap', 'Use another account')}</div>${lbl('Protected by')}<div class="group">${setRow('key', 'Recovery key', '<span class="stone">Always on</span>', ' ')}</div>
+  <div class="note" style="margin-top:16px">${I('shield', 's')}<span>Pernce’s server never holds your history — it keeps synced changes just 30 days. This backup is your only full copy if you lose every device.</span></div>
+  <div class="note" style="margin-top:8px">${I('info', 's')}<span>Pernce’s data is always left out of this phone’s own Google backup, so no unencrypted copy is kept there.</span></div>`));
+
+ms('Backups', 'M39d', 'Backups — signed out of Google (web)', 'mobile/src/app/backups.tsx',
+  'M39b\'s signed-out case on the web. A browser sign-in to Google lasts an hour and can\'t be renewed without going back to Google, which only a click should do, so automatic backups stop there and the card asks. The button replaces "Try again" with "Sign in to Google": the page goes to Google\'s sign-in and comes back to this screen, which then backs up. It goes to the same account without the chooser. On Android the same card says "You’re signed out of Google", which only happens if the person signs out of Google on the phone.',
+  () => phone(`
+  ${navh('Backups')}
+  <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="color:var(--warning)">${I('alert')}</span><div><div class="bb">Couldn’t back up</div><div class="cap mute">Sign in to Google to back up. In a browser, a sign-in lasts an hour, so Pernce asks again after that.</div></div></div>${btn('Sign in to Google', 'p', 'user')}<div class="cap stone" style="margin-top:12px">Last good backup Today, 9:12</div></div>
+  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'Daily, after changes', true)}${setRow('cloud', 'Where', 'Google Drive', ' ')}${setRow('user', 'Google account', 'ama@gmail.com', ' ')}</div>${lbl('Protected by')}<div class="group">${setRow('key', 'Recovery key', '<span class="stone">Always on</span>', ' ')}</div>
+  <div class="note" style="margin-top:16px">${I('info', 's')}<span>In a browser, Pernce backs up while it’s open.</span></div>`));
+
+ms('Backups', 'M40a', 'Backups — restore from Google Drive (welcome)', 'mobile/src/app/onboarding.tsx',
+  'Android and the web can\'t look in Google Drive before a sign-in, so M01 gets a text button, "Restore from Google Drive", under the others (iOS looks in iCloud on its own, M40). It signs in (the web goes to Google\'s page and comes back here), then shows M40 with "your Google Drive". If the account\'s Drive has no Pernce backup, a dialog says so ("No backup found … Try another account, or start fresh") and signs out, so a second try shows the account chooser. #36.',
+  () => phone(`
+  <div class="row" style="margin-top:24px">${mark(48)}<span class="cap stone">1 of 2</span></div>
+  <h1 class="d-lg" style="margin:32px 0 12px;line-height:1.05">Every account.<br>Every currency.</h1>
+  <p class="b-lg mute" style="margin-bottom:32px">Pernce keeps your money on this phone. Syncing between devices is optional and end-to-end encrypted.</p>
+  ${field('Your name (optional)', 'Ama', {ph: true})}
+  ${select('Base currency', 'USD — US dollar', `<span class="badge" style="padding:2px 8px">$</span>`)}
+  <div class="help" style="margin:-12px 0 24px">Totals, budgets and analytics convert into this.</div>
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Get started')}${btn('Restore from Google Drive', 'txt', 'cloud')}</div>`));
+
+ms('Backups', 'M39e', 'Backups — protected by a passkey', 'mobile/src/app/backups.tsx',
+  'M39 with a passkey (#37). "Protected by" is its own group, as on every backups frame (audit M11): "Recovery key" with "Always on" in `--stone` (it\'s never a control), then the "Passkey" toggle. Turning it on asks the system to save a passkey for pernce.com (Face ID, fingerprint or the screen lock), and may ask a second time to unlock it; from then on every backup, automatic or a shared file, opens with either. The passkey is in iCloud Keychain or Google Password Manager, so a new device signed in to the same account restores with it alone (M40). The device keeps only a public key, so automatic backups never ask for Face ID. Turning it off: later backups open with the recovery key only; the passkey stays in the password manager until the person deletes it there. The note says the recovery key stays the way back. Shown only where passkeys can protect backups (iOS 18, Android 14, or a browser with the PRF extension): M39g.',
+  () => phone(`
+  ${navh('Backups')}
+  <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="background:var(--chip-on);color:var(--chip-on-t)">${I('check')}</span><div><div class="bb">Backed up</div><div class="cap mute">Today, 9:12 · iCloud Drive</div></div></div>${btn('Back up now', 'p', 'upl')}</div>
+  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'After changes, at most once a day.', true)}${setRow('cloud', 'Where', 'iCloud Drive')}</div>${lbl('Protected by')}<div class="group">${setRow('key', 'Recovery key', '<span class="stone">Always on</span>', ' ')}${togRow('Passkey', 'Open backups with Face ID on a new device.', true)}</div>
+  <div class="note" style="margin-top:16px">${I('shield', 's')}<span>Your recovery key still opens every backup. Keep it: it’s the way back if you lose your passkey.</span></div>`));
+
+ms('Backups', 'M39f', 'Backups — couldn\'t add a passkey', 'mobile/src/app/backups.tsx',
+  'Turning the passkey on failed: the passkey provider (a third-party password manager, a security key) can\'t derive a key (no PRF), or the system refused. The toggle goes back off, the error card sits under the group, and backups carry on with the recovery key. Closing the system sheet is not an error: the toggle just goes back off, with no card. #37.',
+  () => phone(`
+  ${navh('Backups')}
+  <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="background:var(--chip-on);color:var(--chip-on-t)">${I('check')}</span><div><div class="bb">Backed up</div><div class="cap mute">Today, 9:12 · iCloud Drive</div></div></div>${btn('Back up now', 'p', 'upl')}</div>
+  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'After changes, at most once a day.', true)}${setRow('cloud', 'Where', 'iCloud Drive')}</div>${lbl('Protected by')}<div class="group">${setRow('key', 'Recovery key', '<span class="stone">Always on</span>', ' ')}${togRow('Passkey', 'Open backups with Face ID on a new device.', false)}</div>
+  <div class="card inset" style="border:1px solid var(--neg);margin-top:16px"><div class="rs smb neg" style="gap:8px">${I('alert', 's')}Couldn’t add the passkey</div><p class="cap mute" style="margin-top:6px">Your passkey provider can’t protect backups. Your backups are still protected by your recovery key.</p></div>`));
+
+ms('Backups', 'M39g', 'Backups — passkeys not available', 'mobile/src/app/backups.tsx',
+  'Where passkeys can\'t protect backups (iOS 17 or earlier, Android 13 or earlier, a browser without the PRF extension), the screen is M39 exactly: "Protected by" holds only "Recovery key — Always on", with no Passkey row, no message and no error. The same goes for M39a (no "Also protect with a passkey") and M40 (no "Use a passkey instead"). A backup made elsewhere with a passkey still opens here with the recovery key. #37.',
+  () => phone(`
+  ${navh('Backups')}
+  <div class="card" style="margin:8px 0 8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="background:var(--chip-on);color:var(--chip-on-t)">${I('check')}</span><div><div class="bb">Backed up</div><div class="cap mute">Today, 9:12 · Google Drive</div></div></div>${btn('Back up now', 'p', 'upl')}</div>
+  ${lbl('Backup')}<div class="group">${togRow('Automatic backups', 'Daily, after changes', true)}${setRow('cloud', 'Where', 'Google Drive', ' ')}</div>${lbl('Protected by')}<div class="group">${setRow('key', 'Recovery key', '<span class="stone">Always on</span>', ' ')}</div>
+  <div class="note" style="margin-top:16px">${I('shield', 's')}<span>Pernce’s server never holds your history — it keeps synced changes just 30 days. This backup is your only full copy if you lose every device.</span></div>`));
+
+ms('Backups', 'M40b', 'Backups — restore, passkey didn\'t open it', 'mobile/src/app/onboarding.tsx',
+  'M40 after "Use a passkey instead" failed: the person picked a passkey that isn\'t the backup\'s (another pernce.com passkey), or the provider gave no key. The error card says so and points to the recovery key, which stays on screen. Closing the system sheet shows nothing. "Use a passkey instead" appears only when the backup has a passkey and this device can use one; the same button is on the file restore (M25e). After a passkey restore, this device keeps the passkey\'s public key, so its own backups open with the same passkey. #37.',
+  () => phone(`
+  <div class="ib" style="width:64px;height:64px;margin:8px 0 20px">${I('cloud', 'l')}</div>
+  <h1 class="h-lg" style="margin-bottom:8px">Restore your backup</h1><p class="sm mute" style="margin-bottom:24px">We found an encrypted backup in your iCloud Drive, made Today, 9:12. Enter your recovery key to open it.</p>
+  ${field('Recovery key', 'XXXX-XXXX-XXXX-…', {mono: true, ph: true, lead: I('key', 's')})}
+  <div class="card inset" style="border:1px solid var(--neg)"><div class="rs smb neg" style="gap:8px">${I('alert', 's')}That passkey doesn’t open this backup</div><p class="cap mute" style="margin-top:6px">Choose the passkey you saved when you turned it on, or enter your recovery key.</p></div>
   <div class="col" style="gap:12px;margin-top:auto">${btn('Restore')}${btn('Use a passkey instead', 'o', 'face')}${btn('Start fresh', 'txt')}</div>`, {sheet: 'Set up Pernce'}));
 
 /* =========================================================================
@@ -1692,9 +1764,9 @@ const LP = {
   ],
   priv: [
     ['offline', 'Works offline', 'No connection needed. Install it from your browser and it opens like an app.'],
-    ['user', 'No account needed', 'Open it and start. There\'s nothing to sign up for, and no server holding your money.'],
+    ['user', 'No account needed', 'Open it and start. There\'s nothing to sign up for, and sync asks only for an email address.'],
     ['face', 'App lock', 'Face ID, fingerprint or your passcode before Pernce opens on your phone.'],
-    ['shield', 'Sync is coming, free', 'Link your phone and laptop by scanning a code. Changes will travel end-to-end encrypted, and the server will delete them after 30 days. Backups will go to your own iCloud or Google Drive.']
+    ['shield', 'Sync, when you want it', 'Link your phone and laptop by scanning a code. Changes travel end-to-end encrypted, and the server deletes them after 30 days. Backups go to your own iCloud or Google Drive.']
   ],
   repo: [['core', 'Money logic, no dependencies'], ['mobile', 'The iOS, Android and web app'], ['web', 'Exchange rates and the sync server']]
 };
@@ -1738,13 +1810,15 @@ const repoCard = () => `<div class="card repo p32"><div class="rs" style="margin
   <div>${LP.repo.map(([d, t]) => `<div class="li"><span class="mono smb" style="width:72px">${d}/</span><span class="mute">${t}</span></div>`).join('')}</div>
   <div class="rs" style="gap:8px;margin-top:20px;flex-wrap:wrap"><span class="badge">TypeScript</span><span class="badge">AGPL-3.0</span><span class="badge mono">v2026.11.2</span></div></div>`;
 const LPN = [
-  ['The Pernce app', 'Your accounts, transactions and budgets stay on your device unless you export or share them. The app gets exchange rates from jsDelivr or, as a backup, currency-api.pages.dev. If you use more than one currency, it also downloads past rates from them. Each list covers many currencies, and the set of dates is the same for everyone, never chosen from your transactions. Those services can see your IP address and which dates’ rates the app downloads, but aren’t sent your financial data.'],
-  ['Encrypted backups', 'Encrypted backups are files you make and keep yourself, in Files, iCloud Drive, Google Drive or wherever you save them. They’re encrypted on your device, and only your recovery key opens them. We never receive them.'],
+  ['The Pernce app', 'Your accounts, transactions and budgets stay on your devices unless you turn on sync or backups, or export or share them. The app gets exchange rates from jsDelivr or, as a backup, currency-api.pages.dev. If you use more than one currency, it also downloads past rates from them. Each list covers many currencies, and the set of dates is the same for everyone, never chosen from your transactions. Those services can see your IP address and which dates’ rates the app downloads, but aren’t sent your financial data.'],
+  ['Sync', 'Sync is optional. When you turn it on, the app uses our relay server at api.pernce.com, which Cloudflare runs. Your changes are encrypted on your device before they leave it, and only your linked devices can open them. The server deletes them after 30 days. It also keeps your email address, the names and platforms of your linked devices, their public keys, when they were last active, and a copy of your keys that only your recovery key opens. Cloudflare handles your IP address to deliver requests and to limit abuse.'],
+  ['Email', 'When you use sync, we email you sign-in codes and notices about your devices: a new one linked, one removed, a recovery, or one unused for 90 days. They’re sent through Gmail, so Google handles your email address and these messages.'],
+  ['Encrypted backups', 'Encrypted backups are files you make and keep yourself, in Files, iCloud Drive, Google Drive or wherever you save them. If you turn on automatic backups, the app saves them to your own iCloud Drive (iPhone and iPad) or Google Drive (Android and the web), under your Apple or Google account and their terms. They’re encrypted on your device, and only your recovery key, or your passkey if you add one, opens them. We never receive them.'],
   ['Analytics', 'pernce.com doesn’t use analytics, and neither does the app. Cloudflare Web Analytics was on for pernce.com until 29 November 2026. We may be able to see any stats it collected for up to six months.'],
   ['Hosting', 'Cloudflare hosts pernce.com, including the app. It handles your IP address and other request details to deliver and protect the site.'],
 ];
 const lpPrivacy = ph => `<div class="lp${ph ? ' ph' : ''}">${lpNav(ph).replace(/<span style="width:16px"><\/span>(<span class="ln">[^<]*<\/span>)+/, '')}
-  <div class="lp-in lp-legal"><h1 class="${ph ? 'h-lg' : 'd-lg'}">Privacy notice</h1><div class="col" style="gap:${ph ? 32 : 40}px">${LPN.map(([t, d]) => `<div><h2 class="h-sm" style="margin-bottom:8px">${t}</h2><p class="b mute">${d}</p></div>`).join('')}<p class="b"><span class="link">Cloudflare’s privacy policy</span></p></div></div>
+  <div class="lp-in lp-legal"><h1 class="${ph ? 'h-lg' : 'd-lg'}">Privacy notice</h1><div class="col" style="gap:${ph ? 32 : 40}px">${LPN.map(([t, d]) => `<div><h2 class="h-sm" style="margin-bottom:8px">${t}</h2><p class="b mute">${d}</p></div>`).join('')}<p class="b links"><span class="link">Cloudflare’s privacy policy</span> <span class="link">Google’s privacy policy</span> <span class="link">Apple’s privacy policy</span></p></div></div>
   ${lpFoot(ph)}</div>`;
 const lpFoot = ph => `<div class="lp-in lp-foot">${lpLogo(24).replace('class="logo"', 'class="logo" style="font-size:16px"')}<span class="cap stone">© 2026 Pernce</span>${ph ? '' : '<span style="margin-left:auto"></span>'}<div class="rs" style="gap:24px;flex-wrap:wrap">${['Open the app', 'Privacy notice', 'GitHub', 'Changelog'].map(t => `<span class="sm mute">${t}</span>`).join('')}</div></div>`;
 
@@ -1764,7 +1838,7 @@ ss('Landing page', 'S01', 'Landing — desktop', 'web/public-store/ (pernce.com/
   </div>
   ${featSec('Accounts', 0)}
   <div class="lp-in lp-sec"><div class="band2">
-    <div><span class="ib" style="width:56px;height:56px;background:var(--card);margin-bottom:24px">${I('lock')}</span><h2 class="d-lg" style="margin-bottom:16px">Your money stays on your device.</h2><p class="b-lg mute">Pernce stores everything locally, in this browser or on your phone. Nobody else holds a copy, including us.</p><div style="margin-top:32px"><h3 class="h-sm" style="margin-bottom:8px">Why is it free?</h3><p class="b mute">Pernce runs on your device, so there are no servers full of your data to pay for, and nothing to sell. The code is open, so nobody can quietly change that.</p></div></div>
+    <div><span class="ib" style="width:56px;height:56px;background:var(--card);margin-bottom:24px">${I('lock')}</span><h2 class="d-lg" style="margin-bottom:16px">Your money stays on your devices.</h2><p class="b-lg mute">Pernce stores everything locally, in this browser or on your phone. Sync is end-to-end encrypted, so only your own devices can read it, not us.</p><div style="margin-top:32px"><h3 class="h-sm" style="margin-bottom:8px">Why is it free?</h3><p class="b mute">Pernce runs on your devices. Sync only passes encrypted changes along and deletes them after 30 days, so there are no servers full of your data to pay for, and nothing to sell. The code is open, so nobody can quietly change that.</p></div></div>
     <div class="g2" style="gap:40px 32px">${LP.priv.map(p => pt(p)).join('')}</div>
   </div></div>
   <div class="lp-in lp-sec"><div class="g2" style="gap:64px;align-items:center">
@@ -1792,7 +1866,7 @@ ss('Landing page', 'S02', 'Landing — phone', 'web/public-store/ (pernce.com/) 
   </div>
   ${featSec('Accounts', 0, true)}
   <div class="lp-in lp-sec"><div class="band2">
-    <span class="ib" style="width:52px;height:52px;background:var(--card);margin-bottom:20px">${I('lock')}</span><h2 class="h-lg" style="margin-bottom:12px">Your money stays on your device.</h2><p class="b mute">Pernce stores everything locally, in this browser or on your phone. Nobody else holds a copy, including us.</p><div style="margin:24px 0 32px"><h3 class="h-sm" style="margin-bottom:8px">Why is it free?</h3><p class="sm mute">Pernce runs on your device, so there are no servers full of your data to pay for, and nothing to sell. The code is open, so nobody can quietly change that.</p></div>
+    <span class="ib" style="width:52px;height:52px;background:var(--card);margin-bottom:20px">${I('lock')}</span><h2 class="h-lg" style="margin-bottom:12px">Your money stays on your devices.</h2><p class="b mute">Pernce stores everything locally, in this browser or on your phone. Sync is end-to-end encrypted, so only your own devices can read it, not us.</p><div style="margin:24px 0 32px"><h3 class="h-sm" style="margin-bottom:8px">Why is it free?</h3><p class="sm mute">Pernce runs on your devices. Sync only passes encrypted changes along and deletes them after 30 days, so there are no servers full of your data to pay for, and nothing to sell. The code is open, so nobody can quietly change that.</p></div>
     <div class="col" style="gap:24px">${LP.priv.map(p => pt(p, true)).join('')}</div>
   </div></div>
   <div class="lp-in lp-sec"><h2 class="h-lg" style="margin-bottom:12px">Open source, top to bottom.</h2><p class="b mute" style="margin-bottom:24px">The apps, the server and the money logic are all on GitHub under the AGPL.</p>${repoCard().replace('card repo p32', 'card repo')}<div style="margin-top:16px">${btn('View on GitHub', 'o', 'code')}</div></div>

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Builds pernce.com into public-store/, the Worker's assets
 // (wrangler.app.jsonc): the landing page (web/site/) at the root and the STORE
-// web build of the app (offline-only: no APP_VARIANT, so no sync wiring, no
-// sync UI) under /app (WEB_BASE_URL=/app, so Expo prefixes every URL it
-// makes and pwa.mjs does the same for the manifest and service worker). The
-// personal build with sync is `pnpm run build:app`, into public/ for the
-// Vercel instance, with the app at its root and no landing page; the two
-// never share a directory.
+// web build of the app, which syncs with https://api.pernce.com (no SYNC_URL:
+// app.config.ts's default), under /app (WEB_BASE_URL=/app, so Expo prefixes
+// every URL it makes and pwa.mjs does the same for the manifest and service
+// worker). The personal build is `pnpm run build:app`, into public/ for the
+// Vercel instance, syncing with its own origin, with the app at its root and
+// no landing page; the two never share a directory.
 //
 //   pnpm --filter @pernce/web build:store-app
 import { createHash } from "node:crypto";
@@ -14,6 +14,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { wellKnownFiles } from "./well-known.mjs";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 const mobile = join(web, "..", "mobile");
@@ -22,11 +23,10 @@ const appOut = join(out, "app");
 const APP_BASE = "/app";
 
 rmSync(out, { recursive: true, force: true });
-// The store variant is the default one; make sure nothing in the environment
-// turns sync on or points the build at a server.
-const env = { ...process.env };
-delete env.APP_VARIANT;
-delete env.SYNC_URL;
+// The store build syncs with the public server; make sure nothing in the
+// environment (or mobile/.env.local, which Expo reads only for variables the
+// shell doesn't set) points it elsewhere.
+const env = { ...process.env, SYNC_URL: "https://api.pernce.com" };
 env.WEB_BASE_URL = APP_BASE;
 execFileSync("pnpm", ["exec", "expo", "export", "--platform", "web", "--output-dir", appOut], {
   cwd: mobile,
@@ -78,6 +78,10 @@ cpSync(join(root, "docs", "screenshots", "social-preview.png"), join(out, "og.pn
 cpSync(join(root, "docs", "design", "icons", "pernce-favicon.svg"), join(out, "favicon.svg"));
 cpSync(join(root, "mobile", "assets", "favicon.png"), join(out, "favicon.png"));
 cpSync(join(root, "mobile", "public", "apple-touch-icon.png"), join(out, "apple-touch-icon.png"));
+// Passkeys for backups (#37): the apps' associated-domain files and the
+// related-origins list (scripts/well-known.mjs; content types in _headers).
+mkdirSync(join(out, ".well-known"), { recursive: true });
+for (const [name, body] of Object.entries(wellKnownFiles())) writeFileSync(join(out, ".well-known", name), body);
 
 if (!existsSync(join(appOut, "index.html"))) throw new Error("The export has no app/index.html.");
 console.log(`pernce.com (landing page at /, store web app at ${APP_BASE}) built into ${out}`);

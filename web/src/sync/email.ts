@@ -114,6 +114,23 @@ export const startedOverMessage = (): EmailMessage => ({
   text: "Your Pernce sync was started over: the cloud copy was erased and every device was logged out. The data on your devices is untouched. If this wasn't you, someone can read your email: secure it, then start over again.",
 });
 
+export const startOverScheduledMessage = (atMs: number): EmailMessage => ({
+  subject: "A start over is scheduled for your Pernce sync",
+  text:
+    `Someone asked to start your Pernce sync over. It will run on ${new Date(atMs).toUTCString()}, erasing your cloud copy and logging out every device ` +
+    `(the data on your devices stays). If this wasn't you, open Pernce on any device still linked and cancel it from Sync before then.`,
+});
+
+export const startOverCancelledMessage = (): EmailMessage => ({
+  subject: "A scheduled start over was cancelled",
+  text: "The start over scheduled for your Pernce sync was cancelled from one of your devices. Nothing was erased. If you didn't cancel it, your devices are still linked and your data is safe.",
+});
+
+export const startOverStaleMessage = (): EmailMessage => ({
+  subject: "A scheduled start over couldn't run",
+  text: "The start over scheduled for your Pernce sync was dropped: while it waited, one of your linked devices changed your sync keys. Nothing was erased. If you still want to start over, ask again from the device that asked.",
+});
+
 export const idleDeviceMessage = (name: string): EmailMessage => ({
   subject: "A linked device hasn't synced in 90 days",
   text: `"${name}" is still linked to your Pernce sync account but hasn't synced for 90 days. If you no longer use it, log it out from Sync → Linked devices.`,

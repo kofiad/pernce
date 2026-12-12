@@ -10,6 +10,7 @@
     "@noble/curves": "^2.5.0",
     "@noble/hashes": "^2.4.0",
     "@pernce/core": "link:../core",
+    "@react-native-google-signin/google-signin": "^17.0.0",
     "drizzle-orm": "^0.45.3",
     "expo": "^58.0.0",
     "expo-background-task": "~58.0.11",
@@ -23,6 +24,7 @@
     "expo-haptics": "~58.0.7",
     "expo-linking": "~58.0.14",
     "expo-local-authentication": "~58.0.3",
+    "expo-notifications": "~58.1.11",
     "expo-quick-actions": "^6.0.2",
     "expo-router": "~58.0.25",
     "expo-secure-store": "~58.0.2",
@@ -35,6 +37,8 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.0",
+    "react-native-cloud-storage": "^3.3.0",
+    "react-native-passkeys": "^0.4.2",
     "react-native-qrcode-svg": "^6.3.58",
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.10.1",
@@ -58,7 +62,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "ios:device": "scripts/ios-device-install.sh",
-    "ios:device:personal": "APP_VARIANT=personal scripts/ios-device-install.sh",
+    "ios:device:personal": "SYNC_URL=${SYNC_URL:-https://pernce.vercel.app} scripts/ios-device-install.sh",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "lint": "expo lint",
@@ -73,6 +77,13 @@
         "exclude": [
           "expo-modules-core",
           "unimodules-app-loader"
+        ]
+      }
+    },
+    "autolinking": {
+      "ios": {
+        "exclude": [
+          "@react-native-google-signin/google-signin"
         ]
       }
     }

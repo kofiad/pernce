@@ -3,14 +3,17 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { Platform, Share, View } from "react-native";
 import { fromBase64, parseDeviceList } from "@pernce/core";
+import { cloudBackupsOn } from "../data/cloudBackup";
 import { db } from "../db/client";
+import { backUpToCloud, cloudBackupsSupported } from "../lib/cloudBackups";
+import { ignoreCancelled } from "../lib/googleAuthShared";
 import { lastEncryptedBackup, shareEncryptedBackup } from "../lib/encryptedBackups";
 import { useData } from "../lib/hooks";
 import { requestSync, rotationDue, syncV2, timeAgo } from "../lib/syncV2";
 import { useTheme } from "../lib/theme";
 import { countOutbox } from "../sync/outbox";
-import { deleteCloudAccount, forget, leave, newRecoveryKey, removeDevices, rotate } from "../sync/v2/account";
-import { clearV2, getTrust, getV2Status, setUntrusted, setV2State } from "../sync/v2/store";
+import { cancelPendingStartOver, deleteCloudAccount, forget, leave, newRecoveryKey, removeDevices, rotate } from "../sync/v2/account";
+import { clearV2, getScheduledStartOverAt, getTrust, getV2Status, setUntrusted, setV2State } from "../sync/v2/store";
 import { Intro, RecoveryKeyView, syncMessage, WarnCard } from "./SyncParts";
 import { Actions, Button, Card, ConfirmDialog, ErrorCard, Group, GroupLabel, IconButton, Inline, InsetNote, NavHeader, Row, Screen, T } from "./ui";
 
@@ -39,6 +42,9 @@ export function SyncScreen() {
     return t ? parseDeviceList(fromBase64(t.listBytes)).devices.length : 0;
   });
   const backedUpAt = useData(() => lastEncryptedBackup());
+  const startOverAt = useData(() => getScheduledStartOverAt(db));
+  const backupsOn = useData(cloudBackupsOn);
+  const offerCloud = cloudBackupsSupported && !backupsOn;
 
   async function run(label: string, fn: () => Promise<void>) {
     setBusy(label);
@@ -177,6 +183,27 @@ export function SyncScreen() {
   return (
     <Screen narrow>
       {header}
+      {startOverAt ? (
+        <Card style={{ marginTop: 8, marginBottom: 8, borderColor: c.warning }}>
+          <T variant="label" style={{ marginBottom: 4 }}>
+            A start over is scheduled
+          </T>
+          <T variant="caption" color={c.mute} style={{ marginBottom: 12 }}>
+            On {new Date(startOverAt).toLocaleString()}, your cloud copy will be erased and every device logged out. If this wasn’t you, cancel it now.
+          </T>
+          <Button
+            label="Cancel the start over"
+            small
+            loading={busy === "cancel-start-over"}
+            onPress={() =>
+              run("cancel-start-over", async () => {
+                await cancelPendingStartOver(syncV2);
+                await requestSync();
+              })
+            }
+          />
+        </Card>
+      ) : null}
       {renew && !web ? (
         <Card style={{ marginTop: 8, marginBottom: 8 }}>
           <T variant="label" style={{ marginBottom: 4 }}>
@@ -232,7 +259,17 @@ export function SyncScreen() {
             </T>
           </View>
         </Inline>
-        <Button label="Back up now" icon="upload" variant={backedUpAt ? "outline" : undefined} loading={busy === "backup"} onPress={() => run("backup", async () => void (await shareEncryptedBackup()))} />
+        <View style={{ gap: 12 }}>
+          {/* Automatic backups to iCloud or Google Drive (M39a) are the better offer. */}
+          {offerCloud ? <Button label="Turn on backups" icon="cloud" onPress={() => router.push("/backups")} /> : null}
+          <Button
+            label="Back up now"
+            icon="upload"
+            variant={backedUpAt || offerCloud ? "outline" : undefined}
+            loading={busy === "backup"}
+            onPress={() => run("backup", async () => void (await (backupsOn ? backUpToCloud({ signIn: "backup" }).catch(ignoreCancelled) : shareEncryptedBackup())))}
+          />
+        </View>
         <T variant="caption" color={c.stone} style={{ marginTop: 12 }}>
           {backedUpAt ? `Last backup ${timeAgo(backedUpAt)}` : "No backup yet"}
         </T>

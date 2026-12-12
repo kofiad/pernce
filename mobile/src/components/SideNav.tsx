@@ -68,24 +68,26 @@ export function SideNav({ nav }: { nav: Exclude<Nav, "dock"> }) {
           >
             <Icon name="plus" color={c.onPrimary} />
           </Pressable>
-          {tabs.map((tab) => {
-            const on = tab.key === current;
-            return (
-              <Pressable
-                key={tab.key}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
-                accessibilityLabel={tab.label}
-                onPress={() => go(tab.href)}
-                style={(state) => [s.railItem, !on ? hoverTint(c, state) : null]}
-              >
-                <View style={[s.indicator, on && { backgroundColor: tint }]}>
-                  <Icon name={tab.icon} color={on ? c.brand : c.stone} />
-                </View>
-                <Text style={[s.railLabel, { color: on ? c.text : c.stone }]}>{tab.label}</Text>
-              </Pressable>
-            );
-          })}
+          <View role="tablist" style={s.railTabs}>
+            {tabs.map((tab) => {
+              const on = tab.key === current;
+              return (
+                <Pressable
+                  key={tab.key}
+                  accessibilityRole="tab"
+                  aria-selected={on}
+                  accessibilityLabel={tab.label}
+                  onPress={() => go(tab.href)}
+                  style={(state) => [s.railItem, !on ? hoverTint(c, state) : null]}
+                >
+                  <View style={[s.indicator, on && { backgroundColor: tint }]}>
+                    <Icon name={tab.icon} color={on ? c.brand : c.stone} />
+                  </View>
+                  <Text style={[s.railLabel, { color: on ? c.text : c.stone }]}>{tab.label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
           <View style={{ flex: 1 }} />
           <NotificationBell />
           {profile ? (
@@ -106,21 +108,23 @@ export function SideNav({ nav }: { nav: Exclude<Nav, "dock"> }) {
             <Text style={[s.wordmark, { color: c.text }]}>Pernce</Text>
           </View>
           <Button label={t.common.add} icon="plus" variant="brand" onPress={() => setAdding(true)} style={{ marginBottom: 20 }} />
-          {tabs.map((tab) => {
-            const on = tab.key === current;
-            return (
-              <Pressable
-                key={tab.key}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
-                onPress={() => go(tab.href)}
-                style={(state) => [s.item, on ? { backgroundColor: tint } : hoverTint(c, state)]}
-              >
-                <Icon name={tab.icon} color={on ? c.brand : c.stone} />
-                <Text style={[s.itemLabel, { color: on ? c.text : c.stone }]}>{tab.label}</Text>
-              </Pressable>
-            );
-          })}
+          <View role="tablist" style={s.sideTabs}>
+            {tabs.map((tab) => {
+              const on = tab.key === current;
+              return (
+                <Pressable
+                  key={tab.key}
+                  accessibilityRole="tab"
+                  aria-selected={on}
+                  onPress={() => go(tab.href)}
+                  style={(state) => [s.item, on ? { backgroundColor: tint } : hoverTint(c, state)]}
+                >
+                  <Icon name={tab.icon} color={on ? c.brand : c.stone} />
+                  <Text style={[s.itemLabel, { color: on ? c.text : c.stone }]}>{tab.label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
           <View style={{ flex: 1 }} />
           <NotificationBell row />
           {profile ? (
@@ -164,6 +168,9 @@ const s = StyleSheet.create({
   itemLabel: { fontFamily: FONT["600"], fontSize: 15, lineHeight: 20 },
   profile: { flexDirection: "row", alignItems: "center", gap: 10, height: 56, paddingHorizontal: 10, borderRadius: radius.full },
   railAdd: { width: 48, height: 48, borderRadius: radius.full, alignItems: "center", justifyContent: "center", marginBottom: 12 },
+  // The tabs, grouped as a tablist for screen readers; same gaps as the column.
+  railTabs: { alignItems: "center", gap: 16 },
+  sideTabs: { gap: 4 },
   railItem: { width: 64, alignItems: "center", gap: 2, paddingVertical: 4, borderRadius: radius.md },
   indicator: { width: 52, height: 30, borderRadius: radius.full, alignItems: "center", justifyContent: "center" },
   railLabel: { fontFamily: FONT["600"], fontSize: 11, lineHeight: 14 },

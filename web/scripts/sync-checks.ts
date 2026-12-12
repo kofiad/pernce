@@ -11,7 +11,7 @@
  */
 import { eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
-import { chainStart, parseDeviceList, type DeviceEntry, type DeviceList } from "@pernce/core/syncKeys";
+import { chainStart, parseDeviceList, startOverFinalizeMessage, type DeviceEntry, type DeviceList } from "@pernce/core/syncKeys";
 import { fromBase64, toBase64 } from "@pernce/core/bytes";
 import { formatHlc } from "@pernce/core/hlc";
 import * as schema from "../src/db/schema";
@@ -29,6 +29,7 @@ import {
   newLinkId,
   newSigner,
   signedList,
+  signWith,
   transition,
   type Signer,
   type TestDevice,
@@ -57,13 +58,18 @@ export async function runSyncChecks(db: DbClient): Promise<number> {
   const { createApp } = await import("../src/create-app");
   const outbox: { to: string; message: EmailMessage }[] = [];
   let now = T0;
+  const pushes: { tokens: string[] }[] = [];
   const ctx: SyncContext = {
     db,
     mail: async (to, message) => {
       outbox.push({ to, message });
     },
+    push: async (tokens) => {
+      pushes.push({ tokens });
+      return { invalidTokens: [] };
+    },
     now: () => now,
-    config: { maxUsers: 5, quotaBytes: 4_000_000, sessionSecret: SESSION_SECRET, publicOrigin: AUDIENCE },
+    config: { maxUsers: 5, quotaBytes: 4_000_000, sessionSecret: SESSION_SECRET, publicOrigin: AUDIENCE, startOverDelayMs: 0 },
   };
   let ipCounter = 0;
   const app = createApp({ createContext: () => ctx });
@@ -214,18 +220,29 @@ export async function runSyncChecks(db: DbClient): Promise<number> {
   const head1 = chainStart(1, account.pub);
   check("A device posts its signed head", (await call("POST", "/devices/head", headBody(B, 1, head1), accessB)).status === 200);
   check("A head signed by another device is refused", err(await call("POST", "/devices/head", headBody(A, 1, head1), accessB)) === "invalid_signature");
+  check("A head at a seq the account hasn't reached is refused", (await call("POST", "/devices/head", headBody(B, 1, head1, 99), accessB)).status === 400);
+  const digestB = new Uint8Array(128).fill(7);
+  check("A head with a state digest at a seq is stored", (await call("POST", "/devices/head", headBody(B, 1, head1, 2, digestB), accessB)).status === 200);
   const keys1 = await call("GET", "/keys?from=0", undefined, accessA);
   check("GET /keys returns the head, the list and this device's envelope", keys1.body.heads.length === 1 && keys1.body.heads[0].deviceId === B.id && keys1.body.envelope?.data && keys1.body.transitions.length === 0);
+  const lastPage = await call("GET", "/batches?since=0", undefined, accessA);
+  check(
+    "The last pull page carries every head report with its digest",
+    !lastPage.body.hasMore && lastPage.body.heads.length === 1 && lastPage.body.heads[0].appliedSeq === 2 && lastPage.body.heads[0].stateDigest === toBase64(digestB),
+    JSON.stringify(lastPage.body.heads),
+  );
+  const firstPage = await call("GET", "/batches?since=0&limit=1", undefined, accessA);
+  check("A page with more to come carries none", firstPage.body.hasMore === true && firstPage.body.heads.length === 0, JSON.stringify(firstPage.body));
 
   // ---------------------------------------------------------------------
   console.log("\nTest 7: rotation: transition checks, the seq check, envelopes for every device");
   const account2 = newSigner();
-  const rotateBody = (over: Record<string, unknown> = {}, opts: { signer?: Signer; devices?: DeviceEntry[]; listVersion?: number } = {}) => {
+  const rotateBody = (over: Record<string, unknown> = {}, opts: { signer?: Signer; devices?: DeviceEntry[]; listVersion?: number; seq?: number } = {}) => {
     const lv = opts.listVersion ?? 3;
     return {
       fromVersion: 1,
       pulledSeq: 2,
-      ...transition(opts.signer ?? account, { fromVersion: 1, newPub: account2.pub, listVersion: lv, cutoffHlc: hlc(now) }),
+      ...transition(opts.signer ?? account, { fromVersion: 1, newPub: account2.pub, listVersion: lv, cutoffHlc: hlc(now), seq: opts.seq ?? 2 }),
       accountPublicKey: toBase64(account2.pub),
       ...signedList(account2, list(lv, 2, opts.devices ?? [A.entry, B.entry])),
       envelopes: [A, B].map((d) => ({ deviceId: d.id, ...envelope() })),
@@ -239,8 +256,9 @@ export async function runSyncChecks(db: DbClient): Promise<number> {
   check("A rotation that adds a device is refused", err(await call("POST", "/rotate", rotateBody({}, { devices: [A.entry, B.entry, newDevice("x").entry] }), accessA)) === "invalid_list");
   check("A missing envelope is refused", (await call("POST", "/rotate", rotateBody({ envelopes: [{ deviceId: A.id, ...envelope() }] }), accessA)).status === 400);
   check("A transition whose new key isn't accountPublicKey is refused", (await call("POST", "/rotate", rotateBody({ accountPublicKey: toBase64(newSigner().pub) }), accessA)).status >= 400);
-  const futureCutoff = { ...rotateBody(), ...transition(account, { fromVersion: 1, newPub: account2.pub, listVersion: 3, cutoffHlc: hlc(now + 2 * 3_600_000) }) };
+  const futureCutoff = { ...rotateBody(), ...transition(account, { fromVersion: 1, newPub: account2.pub, listVersion: 3, cutoffHlc: hlc(now + 2 * 3_600_000), seq: 2 }) };
   check("A cutoff more than the drift bound in the future is refused", (await call("POST", "/rotate", futureCutoff, accessA)).status === 400);
+  check("A transition whose seq isn't pulledSeq is refused", (await call("POST", "/rotate", rotateBody({}, { seq: 1 }), accessA)).status === 400);
   const rot = await call("POST", "/rotate", rotateBody({ newRecoveryKey: true }), accessA);
   check("A valid rotation moves to key version 2", rot.status === 200 && rot.body.keyVersion === 2, JSON.stringify(rot.body));
   check("...and the owner hears about the new recovery key", /recovery key was changed/.test(outbox.at(-1)?.message.subject ?? ""));
@@ -304,6 +322,26 @@ export async function runSyncChecks(db: DbClient): Promise<number> {
   check("Hand-made list bytes that don't parse are refused", err(await call("POST", `/link/${nine}/approve`, { listBytes: forgedNine, listSig: b64(64), envelope: envelope(), tag: b64(32) }, accessA)) === "invalid_list");
 
   // ---------------------------------------------------------------------
+  console.log("\nTest 11a: recovery, keeping the other devices");
+  await call("POST", "/recover", { email });
+  const keepConf = await call("POST", "/recover/confirm", { email, code: lastCode(email) });
+  const keepBefore = parseDeviceList(fromBase64(keepConf.body.listBytes));
+  const rotationBefore = (await call("GET", "/keys", undefined, accessA)).body.needsRotation;
+  const K = newDevice("Old iPad", "ios", now);
+  const keep = await call("POST", "/recover/finish", {
+    recoverToken: keepConf.body.recoverToken,
+    ...signedList(account, list(keepBefore.listVersion + 1, keepBefore.keyVersion, [...keepBefore.devices, K.entry])),
+    envelope: envelope(),
+  });
+  check("Recovering with the others kept adds only this device", keep.status === 200 && keep.body.accountId === accountId, JSON.stringify(keep.body));
+  check("The other devices stay in", (await call("GET", "/keys", undefined, accessA)).status === 200);
+  const accessK = await tokenFor(K);
+  const keptList = parseDeviceList(fromBase64((await call("GET", "/devices", undefined, accessK)).body.listBytes));
+  check("The list holds the old devices plus the recovered one", keptList.devices.length === keepBefore.devices.length + 1 && keptList.devices.some((d) => d.id === K.id));
+  check("Keeping the others doesn't ask for a rotation of its own", (await call("GET", "/keys", undefined, accessK)).body.needsRotation === rotationBefore);
+  check("The owner is told a device joined with the recovery key", /recovery key/.test(outbox.at(-1)?.message.subject ?? ""));
+
+  // ---------------------------------------------------------------------
   console.log("\nTest 11: recovery, logging out every other device");
   check("Recover answers 202 and emails a code", (await call("POST", "/recover", { email })).status === 202 && /recovery code/.test(outbox.at(-1)?.message.subject ?? ""));
   check("An unknown email also gets 202, with no mail", (await call("POST", "/recover", { email: "nobody@example.com" })).status === 202 && outbox.at(-1)?.to === email);
@@ -362,11 +400,128 @@ export async function runSyncChecks(db: DbClient): Promise<number> {
   check("The relay is empty and the new device pulls from its cursor", afterReset.status === 200 && afterReset.body.batches.length === 0 && afterReset.body.keyVersion === 3);
   check("The transitions are gone and the chain starts again", (await call("GET", "/keys?from=0", undefined, accessS)).body.transitions.length === 0);
 
+  console.log("\nTest 13a: linking again after a start over");
+  const N = newDevice("New laptop", "web", now);
+  const relink = newLinkId();
+  const relinkReq = await call("POST", "/link", { linkId: relink, req: linkRequestOf(N), mac: b64(32) });
+  check("A new device asks to join the reset account", relinkReq.status === 200 && relinkReq.body.pollToken);
+  check("The start-over device sees the request", (await call("GET", `/link/${relink}`, undefined, accessS)).body.req?.deviceId === N.id);
+  check(
+    "It approves under the new account key, at list version 2",
+    (await call("POST", `/link/${relink}/approve`, { ...signedList(account3, list(2, 3, [S.entry, N.entry])), envelope: envelope(), tag: b64(32) }, accessS)).status === 200,
+  );
+  const relinked = await call("POST", `/link/${relink}/poll`, { pollToken: relinkReq.body.pollToken });
+  check("The new device is approved into the new key chain", relinked.body.status === "approved" && relinked.body.keyVersion === 3 && relinked.body.accountPublicKey === toBase64(account3.pub));
+  const accessN = await tokenFor(N);
+  const nSeq = (await call("POST", "/batches", { keyVersion: 3, ciphertext: b64(100) }, accessN)).body.seq;
+  const sPull = await call("GET", `/batches?since=${so.body.cursor}`, undefined, accessS);
+  check("Its changes reach the start-over device", sPull.body.batches.length === 1 && sPull.body.batches[0].seq === nSeq && sPull.body.batches[0].deviceId === N.id);
+  check("A device the start over removed is still account_reset", err(await call("POST", "/token", authBody(R, AUDIENCE, now))) === "account_reset");
+
+  // ---------------------------------------------------------------------
+  console.log("\nTest 13b: the start-over delay (D6), in an account of its own");
+  ctx.config.startOverDelayMs = 72 * 3_600_000;
+  const dora = "dora@example.com";
+  const doraAcct = newSigner();
+  const P = newDevice("Dora's phone", "ios", now);
+  await call("POST", "/signup", { email: dora });
+  const doraMade = await call("POST", "/verify", { email: dora, code: lastCode(dora), accountPublicKey: toBase64(doraAcct.pub), ...signedList(doraAcct, list(1, 1, [P.entry])), wrappedRecovery: b64(300), envelope: envelope() });
+  check("A second account for the delay checks", doraMade.status === 200);
+  let accessP = await tokenFor(P);
+  await call("POST", "/push-token", { token: "ExponentPushToken[dora-phone]" }, accessP);
+  const startOverBody = (dev: TestDevice, acct: Signer, keyVersion: number) => ({
+    email: dora,
+    code: lastCode(dora),
+    accountPublicKey: toBase64(acct.pub),
+    ...signedList(acct, list(1, keyVersion, [dev.entry])),
+    wrappedRecovery: b64(300),
+    envelope: envelope(),
+  });
+  const finalizeBody = (acct: Signer, signer = acct) => ({ accountPublicKey: toBase64(acct.pub), ts: now, sig: toBase64(signWith(signer, startOverFinalizeMessage(acct.pub, now))) });
+
+  const F1 = newDevice("Thief's phone", "android", now);
+  const f1Acct = newSigner();
+  await call("POST", "/start-over", { email: dora });
+  const pushesBefore = pushes.length;
+  const sched = await call("POST", "/start-over/finish", startOverBody(F1, f1Acct, 2));
+  check("With a delay, the start over is scheduled, not run", sched.status === 200 && sched.body.scheduled === true && sched.body.startOverAt === now + 72 * 3_600_000, JSON.stringify(sched.body));
+  check("The owner is emailed when it will run", /start over is scheduled/.test(outbox.at(-1)?.message.subject ?? ""));
+  check("The linked devices are woken to surface it", pushes.length === pushesBefore + 1 && pushes.at(-1)!.tokens.includes("ExponentPushToken[dora-phone]"));
+  const pState = await call("POST", "/token", authBody(P, AUDIENCE, now));
+  check("Nothing is erased yet, and the linked device's state names the time", pState.status === 200 && pState.body.startOverAt === sched.body.startOverAt);
+  accessP = pState.body.accessToken;
+  check("Finalizing early is still scheduled", (await call("POST", "/start-over/finalize", finalizeBody(f1Acct))).body.scheduled === true);
+  check("A finalize not signed by the new account key is refused", err(await call("POST", "/start-over/finalize", finalizeBody(f1Acct, newSigner()))) === "invalid_signature");
+  check("The linked device cancels it", (await call("POST", "/start-over/cancel", undefined, accessP)).status === 200);
+  check("The owner is told it was cancelled", /cancelled/.test(outbox.at(-1)?.message.subject ?? ""));
+  check("A second cancel finds nothing", err(await call("POST", "/start-over/cancel", undefined, accessP)) === "not_found");
+  now += 73 * 3_600_000;
+  check("Once cancelled, the requester's finalize is refused, even after the delay", err(await call("POST", "/start-over/finalize", finalizeBody(f1Acct))) === "start_over_cancelled");
+  const pAfterCancel = await call("POST", "/token", authBody(P, AUDIENCE, now));
+  check("The linked device is still in, with nothing pending", pAfterCancel.status === 200 && pAfterCancel.body.startOverAt === null);
+  accessP = pAfterCancel.body.accessToken;
+
+  const F2 = newDevice("Dora's new phone", "ios", now);
+  const f2Acct = newSigner();
+  await call("POST", "/start-over", { email: dora });
+  const sched2 = await call("POST", "/start-over/finish", startOverBody(F2, f2Acct, 2));
+  check("Scheduled again", sched2.body.scheduled === true);
+  now += 72 * 3_600_000 + 1;
+  const fin2 = await call("POST", "/start-over/finalize", finalizeBody(f2Acct));
+  check("After the delay, the requester's finalize runs it", fin2.status === 200 && fin2.body.accountId === doraMade.body.accountId && typeof fin2.body.cursor === "number", JSON.stringify(fin2.body));
+  check("The old device gets account_reset", err(await call("POST", "/token", authBody(P, AUDIENCE, now))) === "account_reset");
+  const accessF2 = await tokenFor(F2);
+  check("The new device is in, at the next key version", (await call("GET", "/keys", undefined, accessF2)).body.keyVersion === 2);
+  check("Finalizing again just answers the joined account", (await call("POST", "/start-over/finalize", finalizeBody(f2Acct))).body.accountId === doraMade.body.accountId);
+
+  const F3 = newDevice("Dora's tablet", "ios", now);
+  const f3Acct = newSigner();
+  await call("POST", "/start-over", { email: dora });
+  check("Scheduled a third time", (await call("POST", "/start-over/finish", startOverBody(F3, f3Acct, 3))).body.scheduled === true);
+  now += 73 * 3_600_000;
+  const cronRun = await pruneSyncData(ctx);
+  check("The daily cron runs a start over whose device never came back", cronRun.startOvers === 1, JSON.stringify(cronRun));
+  check("F2 is now reset", err(await call("POST", "/token", authBody(F2, AUDIENCE, now))) === "account_reset");
+  check("The requester's device can sign in afterwards", (await call("GET", "/keys", undefined, await tokenFor(F3))).body.keyVersion === 3);
+  check("Its late finalize answers the joined account", (await call("POST", "/start-over/finalize", finalizeBody(f3Acct))).body.accountId === doraMade.body.accountId);
+  check("Nothing is left pending", (await db.select().from(schema.syncPendingStartOver)).length === 0);
+
+  // A linked device rotates during the delay: the scheduled list is for a
+  // key version that has moved on, so it's dropped and the owner told.
+  const doraId = doraMade.body.accountId as string;
+  const bumpKey = async (to: number) => db.update(schema.syncAccounts).set({ keyVersion: to }).where(eq(schema.syncAccounts.id, doraId));
+  const F4 = newDevice("Dora's laptop", "ios", now);
+  const f4Acct = newSigner();
+  await call("POST", "/start-over", { email: dora });
+  check("Scheduled a fourth time", (await call("POST", "/start-over/finish", startOverBody(F4, f4Acct, 4))).body.scheduled === true);
+  await bumpKey(4);
+  now += 73 * 3_600_000;
+  check("After a rotation, the requester's finalize hears it was cancelled", err(await call("POST", "/start-over/finalize", finalizeBody(f4Acct))) === "start_over_cancelled");
+  check("...and the owner is told why", /couldn.t run/.test(outbox.at(-1)?.message.subject ?? ""));
+  check("...and nothing is left pending", (await db.select().from(schema.syncPendingStartOver)).length === 0);
+  const F5 = newDevice("Dora's old phone", "ios", now);
+  const f5Acct = newSigner();
+  await call("POST", "/start-over", { email: dora });
+  check("Scheduled a fifth time", (await call("POST", "/start-over/finish", startOverBody(F5, f5Acct, 5))).body.scheduled === true);
+  await bumpKey(5);
+  now += 73 * 3_600_000;
+  const staleRun = await pruneSyncData(ctx);
+  check("After a rotation, the cron runs nothing, drops it and tells the owner", staleRun.startOvers === 0 && /couldn.t run/.test(outbox.at(-1)?.message.subject ?? ""), JSON.stringify(staleRun));
+  check("Nothing is left pending after the cron either", (await db.select().from(schema.syncPendingStartOver)).length === 0);
+  ctx.config.startOverDelayMs = 0;
+
   // ---------------------------------------------------------------------
   console.log("\nTest 14: deleting the account needs a fresh device signature");
-  check("A replayed signature is refused", err(await call("DELETE", "/account", { ...deleteBody(S, AUDIENCE, now), ts: S.lastTs - 1 }, accessS)) !== "ok");
-  check("A fresh one deletes everything", (await call("DELETE", "/account", deleteBody(S, AUDIENCE, now), accessS)).status === 200);
-  check("The account is gone", (await db.select().from(schema.syncAccounts)).length === 0 && (await db.select().from(schema.syncDevices)).length === 0);
+  // The delay checks moved the clock on: a fresh token first.
+  const accessS14 = await tokenFor(S);
+  check("A replayed signature is refused", err(await call("DELETE", "/account", { ...deleteBody(S, AUDIENCE, now), ts: S.lastTs - 1 }, accessS14)) !== "ok");
+  check("A fresh one deletes everything", (await call("DELETE", "/account", deleteBody(S, AUDIENCE, now), accessS14)).status === 200);
+  check(
+    "The account is gone, and only that one",
+    (await db.select().from(schema.syncAccounts).where(eq(schema.syncAccounts.id, accountId))).length === 0 &&
+      (await db.select().from(schema.syncDevices).where(eq(schema.syncDevices.accountId, accountId))).length === 0 &&
+      (await db.select().from(schema.syncAccounts)).length === 1,
+  );
 
   // ---------------------------------------------------------------------
   console.log("\nTest 15: request validation");

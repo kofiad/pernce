@@ -6,13 +6,15 @@
  * node:sqlite). Covers the plan's phase 4 flows end to end: account, both
  * link modes with the join confirmation and Cancel, handoffs, removal and
  * rotation followed in the background, recovery, start over, tampering by
- * the server, and the monthly rotation. Needs mobile's dependencies
+ * the server, the monthly rotation, and the state digest across senders
+ * (#40: divergence, a batch dropped across a rotation, an old-key batch
+ * moved after its rotation). Needs mobile's dependencies
  * installed; run with `pnpm run test:client` (CI: the verify job).
  */
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 import { describe, test } from "node:test";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { createTestDb } from "../../mobile/src/data/test-utils";
 import { setupProfile } from "../../mobile/src/data/profile";
 import { createAccount, listAccounts, updateAccount } from "../../mobile/src/data/accounts";
@@ -24,12 +26,14 @@ import { rawSecretStore } from "../../mobile/src/sync/v2/rawDeviceKeys";
 import { webCryptoSecretStore } from "../../mobile/src/lib/webDeviceKeys";
 import * as acct from "../../mobile/src/sync/v2/account";
 import { runSyncV2 } from "../../mobile/src/sync/v2/engine";
-import { getTrust, getV2State, getV2Status } from "../../mobile/src/sync/v2/store";
-import { syncAccounts, syncBatches, syncDevices } from "../src/db/schema";
+import { getCursor, getScheduledStartOverAt, getTrust, getV2State, getV2Status, handoffWanted, setScheduledStartOverAt } from "../../mobile/src/sync/v2/store";
+import { digestAt, getDigest, stateKnown } from "../../mobile/src/sync/v2/digest";
+import { syncAccounts, syncBatches, syncDevices, syncHandoffChunks, syncHandoffs } from "../src/db/schema";
 import { testApp, type TestApp } from "../test/helpers";
 
 setRandomSource((n) => webcrypto.getRandomValues(new Uint8Array(n)));
-const DAY = 24 * 3_600_000;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 
 /** A phone's admin key: a separate X25519 key; `declined` stands in for the
  * user cancelling the OS unlock. The web's is its box key, opened without
@@ -144,6 +148,8 @@ async function device(t: TestApp, name: string, platform: "ios" | "android" | "w
     },
     fetch: ((url: string, init?: RequestInit) => t.app.request(url, init, { SESSION_SECRET: "test-session-secret" })) as typeof fetch,
     now: () => t.clock.now,
+    // As the app wires it (src/lib/syncV2.ts): a scheduled start over (D6).
+    onState: (state) => setScheduledStartOverAt(db, state.startOverAt ?? null),
   });
   const ctx: V2Context = { db, api, platform, deviceName: name, now: () => t.clock.now, secrets };
   return { name, ctx, db, admin: secrets.admin };
@@ -299,6 +305,74 @@ describe("sync v2 client against the real server", async () => {
     }
   });
 
+  test("a handoff that races a local edit merges by last-writer-wins to the same result on both sides", async () => {
+    const racer = await device(t, "Racer", "android");
+    const raceId = createAccount(A.db, { name: "Race", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(A);
+    const { qr, pending } = await acct.startLink(racer.ctx);
+    await acct.approveLink(A.ctx, await acct.readScannedRequest(A.ctx, qr));
+    await acct.confirmJoin(racer.ctx, (await acct.pollLink(racer.ctx, pending))!);
+    await sync(racer);
+    assert.ok(names(racer).includes("Race"));
+    await sync(A); // pulls racer's own batch back: A is caught up, ready to hand off at this seq
+
+    const nameOf = (d: Device) => listAccounts(d.db, { includeArchived: true }).find((a) => a.id === raceId)!.name;
+    const [account] = await t.db.select().from(syncAccounts);
+    await t.db.update(syncAccounts).set({ prunedSeq: account.seq });
+    try {
+      const away = await runSyncV2(racer.ctx, { foreground: true });
+      assert.equal(away.ok, false, "the tablet's cursor expired");
+      assert.equal((await sync(A)).handoffs, 1, "the phone answers with a snapshot taken before the race");
+      // Only now, with the snapshot already carrying the old name, does the
+      // tablet make its own later edit: the handoff import must not clobber it.
+      updateAccount(racer.db, raceId, { name: "Race (tablet)", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+      await sync(racer); // imports the snapshot (older), keeps its newer edit, pushes it
+      await sync(A); // pulls the tablet's winning edit
+    } finally {
+      await t.db.update(syncAccounts).set({ prunedSeq: 0 });
+    }
+    assert.equal(nameOf(racer), "Race (tablet)");
+    assert.equal(nameOf(A), "Race (tablet)", "the later edit won on both sides");
+    assert.deepEqual(names(A), names(racer));
+  });
+
+  test("a handoff blob the server tampers with is rejected by its hash, and a fresh one still catches the device up", async () => {
+    const away = await device(t, "Lost tablet", "android");
+    const { qr, pending } = await acct.startLink(away.ctx);
+    await acct.approveLink(A.ctx, await acct.readScannedRequest(A.ctx, qr));
+    await acct.confirmJoin(away.ctx, (await acct.pollLink(away.ctx, pending))!);
+    await sync(away);
+    createAccount(A.db, { name: "Made while away", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(A);
+    await sync(A); // caught up
+
+    const [account] = await t.db.select().from(syncAccounts);
+    await t.db.update(syncAccounts).set({ prunedSeq: account.seq });
+    try {
+      assert.equal((await runSyncV2(away.ctx, { foreground: true })).ok, false, "the cursor expired");
+      assert.equal((await sync(A)).handoffs, 1, "the phone posts the handoff blob");
+      // The server flips a byte of the blob it holds for this device.
+      const awayId = getV2Status(away.db).account!.deviceId;
+      const [h] = await t.db.select().from(syncHandoffs).where(eq(syncHandoffs.targetDeviceId, awayId));
+      const [chunk] = await t.db.select().from(syncHandoffChunks).where(eq(syncHandoffChunks.handoffId, h.id));
+      const bytes = Buffer.from(chunk.data, "base64");
+      bytes[0] ^= 1;
+      await t.db
+        .update(syncHandoffChunks)
+        .set({ data: bytes.toString("base64") })
+        .where(and(eq(syncHandoffChunks.handoffId, chunk.handoffId), eq(syncHandoffChunks.n, chunk.n)));
+      assert.equal((await runSyncV2(away.ctx, { foreground: true })).ok, false, "the tampered blob doesn't open: still away");
+      assert.ok(!names(away).includes("Made while away"), "nothing from the forged blob was applied");
+      // The device asked again; a fresh, untampered handoff catches it up.
+      assert.equal((await sync(A)).handoffs, 1, "the phone answers once more");
+      await sync(away);
+      assert.ok(names(away).includes("Made while away"), "the good blob was imported and verified");
+      assert.equal((await t.db.select().from(syncHandoffs).where(eq(syncHandoffs.targetDeviceId, awayId))).length, 0, "the imported blob was deleted on acknowledgement");
+    } finally {
+      await t.db.update(syncAccounts).set({ prunedSeq: 0 });
+    }
+  });
+
   test("a forged head report is caught as a fork; an older list is refused as a rollback", async () => {
     const E = await device(t, "Checker", "web");
     const { qr, pending } = await acct.startLink(E.ctx);
@@ -359,6 +433,7 @@ describe("sync v2 client against the real server", async () => {
     await assert.rejects(acct.finishRecovery(X.ctx, email, t.lastCode(email), "0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000"), /doesn't open/);
   });
 
+  let webDevice: Device | null = null;
   test("monthly rotation: a web device renews 30-day-old keys in the foreground", async () => {
     const W = await device(t, "Firefox", "web");
     // Link W from the recovered device.
@@ -374,19 +449,236 @@ describe("sync v2 client against the real server", async () => {
     t.clock.now += 31 * DAY;
     await sync(W, true);
     assert.equal(getTrust(W.db)!.keyVersion, before + 1);
+    webDevice = W;
   });
 
+  let started: Device | null = null;
   test("start over: the old devices get account_reset; the new one syncs its local data", async () => {
     const S = await device(t, "Fresh phone", "ios");
     createAccount(S.db, { name: "Kept locally", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
     await acct.requestStartOver(S.ctx, email);
     // S knows nothing about the account: the server names the key version.
-    const { recoveryKey: fresh } = await acct.finishStartOver(S.ctx, email, lastStartOverCode(t, email));
-    assert.ok(fresh);
+    const res = await acct.finishStartOver(S.ctx, email, lastStartOverCode(t, email));
+    assert.ok("recoveryKey" in res && res.recoveryKey, "no delay on this server: it runs at once");
     await sync(S);
     assert.ok(names(S).includes("Kept locally"));
     const r = await runSyncV2(B.ctx, { foreground: true });
     assert.equal(r.ok, false);
+    const W = webDevice!;
+    assert.equal((await runSyncV2(W.ctx, { foreground: true })).ok, false);
+    assert.equal(getV2State(W.db), "account_reset");
+    started = S;
+  });
+
+  test("after a start over, a reset device links again and gets the new account's data", async () => {
+    const S = started!;
+    const W = webDevice!;
+    // What "Link again" does on the reset device: forget the old account's
+    // marks (its trust is for the old key chain), then link.
+    await acct.forget(W.ctx);
+    const { qr, pending } = await acct.startLink(W.ctx);
+    await acct.approveLink(S.ctx, await acct.readScannedRequest(S.ctx, qr));
+    await acct.confirmJoin(W.ctx, (await acct.pollLink(W.ctx, pending))!);
+    await sync(W);
+    assert.equal(getV2State(W.db), "on");
+    assert.equal(getTrust(W.db)!.accountPub, getTrust(S.db)!.accountPub);
+    assert.ok(names(W).includes("Kept locally"));
+    createAccount(W.db, { name: "After relink", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(W);
+    await sync(S);
+    assert.ok(names(S).includes("After relink"));
+  });
+
+  test("with a start-over delay (D6): a linked device sees it and cancels; otherwise the requester finishes it later", async () => {
+    t.ctx.config.startOverDelayMs = 72 * HOUR;
+    try {
+      const owner = "dora@example.com";
+      const P = await device(t, "Dora's phone", "ios");
+      await acct.startCreateAccount(P.ctx, owner);
+      await acct.finishCreateAccount(P.ctx, owner, t.lastCode(owner));
+      await sync(P);
+
+      // Someone with only the email schedules a start over.
+      const X = await device(t, "Thief", "android");
+      await acct.requestStartOver(X.ctx, owner);
+      const scheduled = await acct.finishStartOver(X.ctx, owner, lastStartOverCode(t, owner));
+      assert.ok("scheduled" in scheduled && scheduled.startOverAt === t.clock.now + 72 * HOUR);
+      assert.equal(acct.pendingStartOver(X.ctx)?.startOverAt, scheduled.startOverAt);
+      assert.equal(getV2State(X.db), null, "the requester isn't in any account yet");
+
+      // The owner's phone learns of it on its next sync, and cancels it.
+      await sync(P);
+      assert.equal(getScheduledStartOverAt(P.db), scheduled.startOverAt);
+      await acct.cancelPendingStartOver(P.ctx);
+      await sync(P);
+      assert.equal(getScheduledStartOverAt(P.db), null);
+      t.clock.now += 73 * HOUR;
+      await assert.rejects(acct.continueStartOver(X.ctx), (e: Error & { code?: string }) => e.code === "start_over_cancelled");
+      assert.equal(acct.pendingStartOver(X.ctx), null, "the cancelled start over is forgotten");
+      await sync(P);
+      assert.equal(getV2State(P.db), "on");
+
+      // The real owner, who lost everything, waits it out on a new phone.
+      const N = await device(t, "Dora's new phone", "ios");
+      createAccount(N.db, { name: "On the new phone", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+      await acct.requestStartOver(N.ctx, owner);
+      const later = await acct.finishStartOver(N.ctx, owner, lastStartOverCode(t, owner));
+      assert.ok("scheduled" in later);
+      const early = await acct.continueStartOver(N.ctx);
+      assert.ok("scheduled" in early, "too early: still waiting");
+      t.clock.now += 72 * HOUR + 1;
+      const done = await acct.continueStartOver(N.ctx);
+      assert.ok("recoveryKey" in done && /^[0-9A-Z]{4}(-[0-9A-Z]{4}){12}$/.test(done.recoveryKey));
+      assert.equal(acct.pendingStartOver(N.ctx), null);
+      assert.equal(getV2State(N.db), "on");
+      await sync(N);
+      assert.ok(names(N).includes("On the new phone"));
+      const r = await runSyncV2(P.ctx, { foreground: true });
+      assert.equal(r.ok, false);
+      assert.equal(getV2State(P.db), "account_reset");
+    } finally {
+      t.ctx.config.startOverDelayMs = 0;
+    }
+  });
+});
+
+/** A fresh server with the account on `devices[0]` and the others linked
+ * to it (mode 1), everyone synced twice so all are caught up. */
+async function group(t: TestApp, specs: [string, "ios" | "android" | "web"][]): Promise<Device[]> {
+  const email = "digest@example.com";
+  const ds: Device[] = [];
+  for (const [name, platform] of specs) ds.push(await device(t, name, platform));
+  await acct.startCreateAccount(ds[0].ctx, email);
+  await acct.finishCreateAccount(ds[0].ctx, email, t.lastCode(email));
+  await sync(ds[0]);
+  for (const d of ds.slice(1)) {
+    const { qr, pending } = await acct.startLink(d.ctx);
+    await acct.approveLink(ds[0].ctx, await acct.readScannedRequest(ds[0].ctx, qr));
+    await acct.confirmJoin(d.ctx, (await acct.pollLink(d.ctx, pending))!);
+    await sync(ds[0]); // answers the new device's handoff request
+    await sync(d);
+  }
+  for (let round = 0; round < 2; round++) for (const d of ds) await sync(d);
+  return ds;
+}
+
+const deviceId = (d: Device) => getV2Status(d.db).account!.deviceId;
+const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
+
+describe("state digest across senders (#40)", () => {
+  test("devices at the same seq report the same digest; one that saw one more row is found diverged and re-syncs", async () => {
+    const t = await testApp();
+    const [A, B, C] = await group(t, [
+      ["iPhone", "ios"],
+      ["Chrome", "web"],
+      ["Pixel", "android"],
+    ]);
+    for (const d of [A, B, C]) assert.ok(stateKnown(d.db), `${d.name} knows its state (a linked device from its handoff)`);
+    await sync(A);
+    await sync(B);
+    await sync(A);
+    const heads = await t.db.select().from(syncDevices);
+    const [ha, hb] = [A, B].map((d) => heads.find((h) => h.id === deviceId(d))!);
+    assert.equal(ha.headAppliedSeq, hb.headAppliedSeq);
+    assert.equal(ha.headDigest, hb.headDigest, "equal digests at equal seq");
+    assert.notEqual(ha.headDigest, b64(new Uint8Array(128)), "a real digest");
+    assert.equal(ha.headDigest, b64(getDigest(A.db)));
+
+    // C's batch reaches B, then the server drops it: A never sees it.
+    createAccount(C.db, { name: "Hidden from A", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(C);
+    await sync(B);
+    assert.ok(names(B).includes("Hidden from A"));
+    const [hidden] = (await t.db.select().from(syncBatches)).sort((x, y) => y.seq - x.seq);
+    await t.db.delete(syncBatches).where(eq(syncBatches.seq, hidden.seq));
+    createAccount(A.db, { name: "From A", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(A); // pushes
+    await sync(B); // pulls A's batch: B and A are now at the same seq
+    assert.equal(getCursor(A.db) <= getCursor(B.db), true);
+    const ra = await runSyncV2(A.ctx, { foreground: true });
+    const rb = await runSyncV2(B.ctx, { foreground: true });
+    assert.equal(getCursor(A.db), getCursor(B.db));
+    assert.ok(!ra.ok && /differs/.test(ra.error), `A: ${JSON.stringify(ra)}`);
+    assert.ok(!rb.ok && /differs/.test(rb.error), `B: ${JSON.stringify(rb)}`);
+    // Only the device with the higher id asks to re-sync, so they can't swap.
+    const [high, low] = deviceId(A) > deviceId(B) ? [A, B] : [B, A];
+    assert.equal(handoffWanted(high.db), true);
+    assert.equal(handoffWanted(low.db), false);
+    assert.equal(getV2State(high.db), "on", "a divergence isn't keys_untrusted");
+
+    // The other one answers the request, and still reports the divergence
+    // until the re-sync lands.
+    const answered = await runSyncV2(low.ctx, { foreground: true });
+    assert.ok(!answered.ok && /fetching a fresh copy/.test(answered.error));
+    const handoffs = await t.db.select().from(syncHandoffs);
+    assert.deepEqual(
+      handoffs.map((h) => [h.sourceDeviceId, h.targetDeviceId]),
+      [[deviceId(low), deviceId(high)]],
+    );
+    await sync(high); // imports the handoff (and pushes any row the relay never carried)
+    assert.equal(handoffWanted(high.db), false);
+    for (let round = 0; round < 2; round++) for (const d of [high, low]) await sync(d);
+    assert.equal(getCursor(A.db), getCursor(B.db));
+    assert.deepEqual(getDigest(A.db), getDigest(B.db), "converged");
+    for (const d of [A, B]) assert.ok(names(d).includes("Hidden from A") && names(d).includes("From A"), `${d.name}: ${names(d)}`);
+  });
+
+  test("a server that drops one sender's batch across a rotation is caught by the rotation's digest", async () => {
+    const t = await testApp();
+    const [A, B] = await group(t, [
+      ["iPhone", "ios"],
+      ["Chrome", "web"],
+    ]);
+    createAccount(B.db, { name: "Dropped for A", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(B); // pushes
+    await sync(B); // pulls it back: B's state has it
+    const [dropped] = (await t.db.select().from(syncBatches)).sort((x, y) => y.seq - x.seq);
+    await t.db.delete(syncBatches).where(eq(syncBatches.seq, dropped.seq));
+    createAccount(A.db, { name: "Later from A", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(A);
+    const before = getTrust(A.db)!.keyVersion;
+    await acct.rotate(A.ctx); // commits to a state without B's row
+    assert.equal(getTrust(A.db)!.keyVersion, before + 1);
+    assert.ok(!digestAt(B.db, getCursor(B.db), getCursor(B.db))!.every((x) => x === 0));
+
+    const r = await runSyncV2(B.ctx, { foreground: false });
+    assert.equal(r.ok, false);
+    assert.equal(getV2State(B.db), "keys_untrusted");
+    assert.match(getV2Status(B.db).untrusted && "detail" in getV2Status(B.db).untrusted! ? (getV2Status(B.db).untrusted as { detail: string }).detail : "", /renewed key version 1/);
+  });
+
+  test("an old-key batch the server moves after its rotation is refused", async () => {
+    const t = await testApp();
+    const [A, B] = await group(t, [
+      ["iPhone", "ios"],
+      ["Chrome", "web"],
+    ]);
+    createAccount(B.db, { name: "Under key 1", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(B);
+    await sync(A);
+    await acct.rotate(A.ctx);
+    // A device that joins after the rotation never sees its transition:
+    // its handoff's seq bounds the old versions instead.
+    const D = await device(t, "Late tablet", "android");
+    const { qr, pending } = await acct.startLink(D.ctx);
+    await acct.approveLink(A.ctx, await acct.readScannedRequest(A.ctx, qr));
+    await acct.confirmJoin(D.ctx, (await acct.pollLink(D.ctx, pending))!);
+    await sync(A);
+    await sync(D);
+    assert.equal(getTrust(D.db)!.keyVersion, 2);
+    assert.ok(names(D).includes("Under key 1"));
+
+    const [old] = (await t.db.select().from(syncBatches)).filter((b) => b.keyVersion === 1).sort((x, y) => y.seq - x.seq);
+    const [account] = await t.db.select().from(syncAccounts);
+    // Valid ciphertext under key version 1, numbered after the rotation.
+    await t.db.insert(syncBatches).values({ ...old, seq: account.seq + 1 });
+    await t.db.update(syncAccounts).set({ seq: account.seq + 1 });
+    for (const d of [B, D]) {
+      const r = await runSyncV2(d.ctx, { foreground: false });
+      assert.equal(r.ok, false, d.name);
+      assert.equal(getV2State(d.db), "keys_untrusted", d.name);
+      assert.match(JSON.stringify(getV2Status(d.db).untrusted), /after that version was renewed/, d.name);
+    }
   });
 });
 

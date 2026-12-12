@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import Svg, { Circle, Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from "react-native-svg";
 import { PICKABLE_ICONS, hexToHsv, hsvToHex, parseHex, whiteContrast, type HSV } from "../data/look";
+import { pressedState } from "../lib/a11y";
 import { useT } from "../lib/i18n";
 import { FONT, useTheme } from "../lib/theme";
 import { Icon } from "./Icon";
@@ -110,7 +111,7 @@ export function ColorRow({
             key={token}
             accessibilityRole="button"
             accessibilityLabel={token}
-            accessibilityState={{ selected: value === token }}
+            {...pressedState(value === token)}
             onPress={() => onChange(token)}
             hitSlop={4}
             style={[s.swatch, { backgroundColor: resolveColor(token) }, value === token ? ring(c.canvas, c.text) : null]}
@@ -119,7 +120,7 @@ export function ColorRow({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t.look.customColour}
-          accessibilityState={{ selected: !!custom }}
+          {...pressedState(!!custom)}
           onPress={() => setWheel(true)}
           hitSlop={4}
           style={[s.swatch, custom ? [{ backgroundColor: resolveColor(custom) }, ring(c.canvas, c.text)] : null]}
@@ -335,7 +336,7 @@ function Plate({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ selected: !!selected }}
+      {...pressedState(!!selected)}
       onPress={onPress}
       style={({ pressed }) => [
         s.plate,

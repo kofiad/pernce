@@ -80,56 +80,54 @@ copy in place and keeps its data. The team ID is the suffix shown by
 `xcrun devicectl device info apps --device <udid>`. A free signature
 lasts 7 days; rerun the script to refresh it.
 
-## Sync (personal build only)
+## Sync
 
-The store app ships offline-only for now; sync goes into every build, free,
-when the public relay is deployed (`../docs/roadmap.md`, #38). The design is
-in `../docs/sync.md` (summary) and `../docs/sync-v2-plan.md` (the details).
-Until then it's in the **personal build**, which syncs through a server you
-run (`web/`). There's no password: a device joins an account by scanning a
-code from one that already syncs (or by recovery with the email and the
-recovery key). `SYNC_URL` is the server this build talks to; without it,
-the web build uses the page's own origin and phones ask for the address on
-the create-account screen. Set it in the shell, or once in
-`mobile/.env.local` (copy `.env.example`), which Expo reads for every
-command, native builds and `expo export` included (so a local web export
-talks to that server unless you override `SYNC_URL`). The build stops if it
-isn't an `http(s)` address:
+Sync is free and in every build (#38). The design is in `../docs/sync.md`
+(summary) and `../docs/sync-v2-plan.md` (the details). There's no password:
+a device joins an account by scanning a code from one that already syncs
+(or by recovery with the email and the recovery key). The server is a relay
+(`web/`) that only ever sees ciphertext.
+
+`SYNC_URL` is the server new sign-ins start with (`app.config.ts` bakes it
+into `extra.syncUrl`):
+
+- unset: <https://api.pernce.com>, the public API Worker
+  (`web/wrangler.jsonc`; `../docs/web-deployment.md`). The store builds,
+  phone and web (`build:store-app`), use it.
+- `same-origin`: the page's own origin, for a web build served by its own
+  sync server: the personal instance's `build:app` on Vercel. On phones it
+  means no default, so the create-account screen asks for the address.
+- any other `http(s)` address: that server, e.g. your own deployment of
+  `web/`. The build stops on anything else.
+
+Set it in the shell, or once in `mobile/.env.local` (copy `.env.example`),
+which Expo reads for every command, native builds and `expo export`
+included (so a local web export talks to that server unless you override
+`SYNC_URL`). `ios:device:personal` builds for the personal instance:
 
 ```bash
-SYNC_URL=https://sync.example.com TEAM_ID=JMM68997D7 pnpm run ios:device:personal   # APP_VARIANT=personal
+TEAM_ID=JMM68997D7 pnpm run ios:device:personal   # SYNC_URL=https://pernce.vercel.app unless set
 ```
 
-It keeps the store build's bundle ID, so it installs over it and keeps the
-data on the phone; linking uploads it. `app.config.ts` decides what each
-variant gets:
-
-- **personal**: the sync native modules (`expo-secure-store`,
-  `expo-background-task`, `expo-task-manager`, `expo-camera` for scanning
-  link codes) and their config plugins, and `extra.syncUrl` when `SYNC_URL`
-  is set.
-- **store** (the default): the same modules are installed, but
-  `plugins/withoutSyncModules.js` excludes them from autolinking in the
-  generated Podfile and settings.gradle, so they aren't in the binary.
-
-Switching variants needs `pnpm expo prebuild --clean` (the device script
-does it). Pass `APP_VARIANT=personal` to EAS builds the same way.
-
-In code, `src/lib/syncFeature.ts` says whether sync is on (`syncEnabled`)
-and loads the wiring with `syncApp()`. Nothing else may import the wiring
-or its native modules (ESLint enforces it), because the store build
-can't load them. The wiring:
+A device that already syncs keeps the server it signed in with (stored on
+the device), whatever the build's default. Every build has the sync native
+modules (`expo-secure-store`, `expo-camera` for scanning link codes, with
+their config plugins), `expo-background-task` and `expo-task-manager` (one
+background task syncs and makes automatic backups,
+`src/lib/backgroundTask.ts`), and `react-native-cloud-storage` with its
+iCloud entitlement (see "Backups"). The wiring:
 
 - `src/lib/syncV2.ts`: where the device keys live (SecureStore on phones,
   with the admin key behind the phone's unlock; non-extractable WebCrypto
   keys in IndexedDB on the web, `src/lib/webDeviceKeys.ts`, with raw keys
   in `localStorage` only where the browser lacks WebCrypto Ed25519/X25519),
-  the API client and when to sync; `src/lib/backgroundSync.ts`:
-  the background task (it never rotates keys); the one-time cleanup of sync
-  v1's state and keychain items
-- `src/lib/syncApp.ts`: what screens use, loaded only via `syncApp()`
+  the API client and when to sync (the background task in
+  `src/lib/backgroundTask.ts`, in every build, calls it and never rotates
+  keys); the one-time cleanup of sync v1's state and keychain items
+- `src/lib/syncFeature.ts`: `SYNC_URL`, the build's default server
 - `src/components/Sync*.tsx`, `LinkedDevices.tsx`, `useSyncRefresh.tsx`:
-  the sync screens (English only for now), linking and the camera scanner,
+  the sync screens (English only for now: a launch blocker,
+  `../docs/web-deployment.md`), linking and the camera scanner,
   linked devices, the Settings group, onboarding and pull-to-refresh
 
 The sync logic is in `src/sync/` and, like `src/data/`, has no React
@@ -150,22 +148,223 @@ Native imports, so it's safe to import anywhere:
 Its tests run in Node (`pnpm test`); the client against the real server is
 `pnpm --filter @pernce/web test:client` (from the repo root).
 
+## Backups
+
+Every build makes encrypted backups (`../docs/backup-format.md`): a file to
+share from Your data (M25d) on every platform, and automatic backups to the
+user's own cloud: iCloud Drive on iPhone and iPad (#35), Google Drive on
+Android and the web (#36; design M39–M40a), and a passkey can open
+them as well as the recovery key (#37, below). `src/lib/cloudProvider.ts`
+picks the cloud. A build without `GOOGLE_WEB_CLIENT_ID` has no automatic
+backups off iOS, and the Backups screen and its entry points are hidden
+there.
+
+- **Where**: on iOS, the app's own iCloud container, `iCloud.<bundle ID>`
+  (so `iCloud.com.pernce.app`, or the fork's own with `APP_ID`), written
+  with `react-native-cloud-storage` in its `app_data` scope, so the files
+  don't show in the Files app. Its config plugin adds the iCloud
+  entitlement in both builds. On Android and the web, the app's hidden
+  `appDataFolder` in the user's Google Drive (scope `drive.appdata`, which
+  Google lists as non-sensitive), through the same library's Drive client
+  (plain `fetch`). The folder doesn't show in Drive, but counts against the
+  account's storage.
+- **Two generations**: `pernce-backup.bin` and `pernce-backup.prev.bin`.
+  The current file is copied to the previous one, then the new one is
+  written, so a failed write always leaves a complete backup
+  (`src/data/cloudBackup.ts`, `writeGenerations`). A damaged current file
+  isn't copied over a good previous one, and restore falls back to it.
+- **When**: after changes (once they settle for a minute), at most once a
+  day; on going to the background; in the background task (phones); and
+  "Back up now". A failure is retried at most hourly. The rules are in
+  `src/data/cloudBackup.ts` (tested in Node); `src/lib/cloudBackups.ts`
+  does the cloud side. A browser has no background task: the web backs up
+  while the app is open.
+- **Google sign-in**: on Android, `@react-native-google-signin/google-signin`
+  (its free API, no Firebase, no config plugin; `package.json` keeps it out
+  of the iOS build), `src/lib/googleAuth.android.ts`. Play services keep the
+  session, so automatic and background backups sign in silently. On the
+  web, `src/lib/googleAuth.web.ts`: OAuth's token flow by **full-page
+  redirect**, not Google Identity Services' popup. The app is cross-origin
+  isolated (COOP `same-origin`, for expo-sqlite), and under that a popup
+  can't hand the token back. The page saves its database, goes to Google,
+  and comes back to the app's root with the token in the URL fragment, then
+  carries on with what was asked (back up, turn on, restore) on the screen
+  it was asked from. The token lasts an hour and is kept in localStorage
+  until then. Automatic backups never sign in: after the hour they record
+  "signed out", and the Backups screen asks (M39d). A signed-in account is
+  shown on the Backups screen, with "Use another account" (M39c).
+- **Errors**: iCloud: writing only puts the file in the local container;
+  iOS uploads it later. A full iCloud is reported only on the file
+  (`NSUbiquitousFileNotUploadedDueToQuotaError`), which the library doesn't
+  expose, so the local Expo module `modules/pernce-icloud` (Swift, iOS only)
+  reads the upload state and error. The app asks on start, on coming back
+  and every 10 s while the Backups screen is open, and shows "Couldn’t back
+  up" with the reason (full, signed out, unavailable) and the last good
+  backup's time (M39b). Until the upload is confirmed the card says
+  "Waiting to upload". Google Drive: a write is the upload, so the answer
+  is immediate: a full Drive (`storageQuotaExceeded`), signed out (no token,
+  or a 401, which also drops the token), or unreachable (network, rate
+  limits).
+- **Restore**: on a fresh iOS install the app looks in iCloud (for up to
+  8 s) before the welcome screen and offers the backup (M40). Drive can't be
+  looked in before a sign-in, so on Android and the web the welcome screen
+  has "Restore from Google Drive" (M40a): it signs in, then offers the
+  backup (M40), or says there is none and signs out, so a second try shows
+  the account chooser. The recovery key opens it. Its profile sets up the
+  app; if the backup recorded a sync account, the
+  app then offers to link this device (M29), and says what skipping costs.
+  A restored device keeps the key's public values and turns automatic
+  backups on.
+- **The phone's own backup**: on iOS, while automatic backups are on, the
+  database folder is marked "excluded from backup" (the same module), so
+  the iCloud/Finder device backup holds no plaintext copy; turning them off
+  includes it again. This follows WhatsApp's advice (research §4.1). The
+  cost: restoring a whole iPhone from its device backup doesn't bring
+  Pernce's data back by itself; the app finds the encrypted backup instead
+  (M40), which needs the recovery key. On Android this can't change while
+  the app runs, so `plugins/withBackupRules.js` leaves the database out of
+  Auto Backup and device-to-device transfer **always**, in every build:
+  expo-sqlite's `files/SQLite` folder, the `database` domain, and
+  expo-secure-store's preferences (its own rule, so its plugin's
+  `configureAndroidBackup` is off). Other app data is still backed up.
+  `allowBackup` stays true. A new Android phone gets Pernce's data from the
+  Drive backup (M40a) or sync, never from the device backup.
+- **Known limit**: two devices on one Apple ID, or on one Google account,
+  that both back up share the same files, and the last to write wins. With
+  sync they hold the same data; without it, turn backups on on one of them.
+
+**Owner's steps, iCloud**: in the Apple Developer portal, create the iCloud
+container `iCloud.<bundle ID>`, enable the iCloud capability on the App ID
+and assign the container to it, then rebuild (the provisioning profile has
+to include it, or signing fails).
+
+**Owner's steps, Google Drive** (once; a fork does the same with its own
+project):
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create
+   a project (e.g. "Pernce") and enable the **Google Drive API**.
+2. **OAuth consent screen** (Google Auth Platform → Branding): app name
+   Pernce, the support email, the logo, the home page
+   `https://pernce.com`, the privacy policy URL, and `pernce.com` (and
+   `pernce.vercel.app` if the personal web app backs up) as authorized
+   domains. Data access: add only `.../auth/drive.appdata`. It's
+   non-sensitive, so publishing to production needs only the basic
+   verification (no security assessment). Until it's published, add your
+   test accounts under Audience.
+3. **Web client** (Clients → Create → Web application): authorized
+   JavaScript origins `https://pernce.com` and `https://pernce.vercel.app`
+   (and `http://localhost:8081` for `expo start --web`); authorized
+   redirect URIs are the app's root on each, with the trailing slash:
+   `https://pernce.com/app/`, `https://pernce.vercel.app/` (and
+   `http://localhost:8081/`). Its client ID is `GOOGLE_WEB_CLIENT_ID`.
+4. **Android client** (Clients → Create → Android): package `com.pernce.app`
+   (or the fork's `APP_ID`) and the SHA-1 of each signing certificate: the
+   EAS/Play upload key (`eas credentials`), Google Play's app signing key
+   (Play Console → App integrity), and the debug keystore for dev builds
+   (`keytool -list -v -keystore ~/.android/debug.keystore -storepass
+   android`). Nothing from it goes in the app: Google matches the app by
+   package and certificate.
+5. Set `GOOGLE_WEB_CLIENT_ID` wherever the app is built: `mobile/.env.local`
+   for local builds, EAS environment variables for phone builds, and the
+   environment of `build:app` (Vercel) and `build:store-app` (pernce.com)
+   for the web exports. It's public (it ships in the app), not a secret.
+   After changing it, export with `--clear` once: Metro can keep the old
+   app config in its cache.
+
+### Passkeys (#37)
+
+A passkey can open backups as well as the recovery key (design M39e–M39g,
+M40b; format in `../docs/backup-format.md`). There's no server involved,
+and no WhatsApp-style server key: the passkey belongs to the `pernce.com`
+relying party (`PASSKEY_RP_ID`, `app.config.ts`) only so that its WebAuthn
+**PRF** output can be derived from. Turning it on (Backups → "Passkey", or
+"Also protect with a passkey" on M39a) creates a passkey, unlocks it once
+if creation didn't return PRF (Android, most browsers), and keeps only the
+derived X25519 public key and MAC key (`backup_passkey` meta), so automatic
+and background backups seal to it without a Face ID prompt. Every backup,
+cloud or shared file, then has a `passkey` method beside the `recovery` one.
+Restoring with "Use a passkey instead" (M40, and the file restore M25e)
+asks for that passkey, opens the backup with PRF alone, and keeps the
+passkey's values plus the recovery key's public values that the backup
+carries, so the new device's backups open with both. The recovery key
+stays mandatory: it's the only way in if the passkey is lost.
+
+- **Where it works**: iOS 18+, Android 14+ (API 34), and browsers whose
+  `PublicKeyCredential.getClientCapabilities()` reports `extension:prf`
+  (`src/lib/passkeys.ts`, `passkeys.web.ts`; the shared flow is
+  `passkeysShared.ts`). Anywhere else every passkey control is hidden,
+  with no message (M39g). A provider without PRF (some third-party
+  password managers, a security key without hmac-secret) gets M39f's card
+  and backups carry on with the recovery key.
+- **Native**: `react-native-passkeys` (ASAuthorization, Credential Manager).
+  The iOS entitlement `webcredentials:<PASSKEY_RP_ID>` comes from
+  `app.config.ts`; the domain has to serve the association files below.
+- **Web**: WebAuthn called directly. The store app on `pernce.com/app` is
+  in the relying party's domain. The personal app on `pernce.vercel.app` is
+  allowed by `https://pernce.com/.well-known/webauthn` (related origin
+  requests, Chrome and Safari 18+); a browser without that support fails
+  the passkey and keeps the recovery key. On `localhost` the relying party
+  is `localhost` (dev and the Playwright test).
+- **Residual risk** (research §6, §7.4): the passkey and the backup sit with
+  the same provider (iCloud Keychain and iCloud Drive, or Google Password
+  Manager and Drive). Both are end-to-end encrypted by the provider, but
+  whoever controls the account controls both.
+
+**Owner's steps, passkeys** (pernce.com's `/.well-known/` files are written
+by `web/scripts/well-known.mjs` during `build:store-app`; set these in its
+environment):
+
+1. `APPLE_TEAM_ID` (default `JMM68997D7`) and `APP_ID` (default
+   `com.pernce.app`) give `apple-app-site-association`
+   (`webcredentials.apps`). Rebuild the iOS app after any change to the
+   entitlement; Apple's CDN caches the file, so allow time after a deploy.
+2. `ANDROID_CERT_SHA256`: the SHA-256 fingerprints of every signing
+   certificate, comma-separated: Google Play's app signing key (Play
+   Console → App integrity), the upload/EAS key (`eas credentials`), and
+   the debug keystore for dev builds. Without it, `assetlinks.json` isn't
+   written and passkeys fail on Android (no crash: the recovery key still
+   works).
+3. `PASSKEY_ORIGINS` (default `https://pernce.vercel.app`): other web
+   origins allowed to use pernce.com passkeys.
+4. Deploy pernce.com (`deploy:store-app`), then check
+   `https://pernce.com/.well-known/apple-app-site-association` and
+   `/.well-known/assetlinks.json` return JSON.
+
+A fork sets `PASSKEY_RP_ID` to its own domain and serves the same files
+there.
+
+Testing passkeys needs two real devices on the same iCloud Keychain or
+Google account: turn the passkey on and back up on one; on the other,
+install, restore with "Use a passkey instead". The web is covered by
+`web/tests/e2e-backup/passkey.spec.ts` (Chromium's virtual authenticator
+with PRF; a wiped browser stands in for the new device).
+
+Testing on iOS needs a real iPhone signed in to iCloud: back up, delete the
+app, reinstall, restore. To see the quota error, fill the iCloud storage
+(or use an account on the free 5 GB) and back up. On Android, a real phone
+with a Google account: back up, uninstall, reinstall, "Restore from Google
+Drive". The web is covered by Playwright (`pnpm run test:e2e-backup` after
+`pnpm run build:app:e2e`, `web/tests/e2e-backup`), with Google's sign-in
+page and the Drive API mocked at the network layer; a real sign-in needs
+the web client above.
+
 ## Web
 
-The personal build also runs in a browser, as the web app: same screens,
+The app also runs in a browser, as the web app: same screens,
 same data (it signs in to sync and decrypts locally). Below 768px wide it
 is the phone layout; from 768 the tab dock becomes a rail, and from 1024 a
 sidebar, with wide pages and sheets as dialogs (`docs/design/`, Responsive
 Behavior; `src/lib/layout.ts`). Phones always get the phone layout: the
-wide layouts depend only on the browser's width, never on the variant.
+wide layouts depend only on the browser's width, never on the build.
 
 ```bash
-APP_VARIANT=personal SYNC_URL=http://localhost:3000 pnpm expo start --web   # dev server
-APP_VARIANT=personal pnpm expo export -p web      # static build in dist/
+SYNC_URL=http://localhost:3000 pnpm expo start --web   # dev server
+pnpm expo export -p web      # static build in dist/ (syncs with api.pernce.com)
 ```
 
-The sync server hosts the personal build: its Vercel build runs the export
-into `web/public/` (`pnpm --filter @pernce/web build:app`) and serves it
+The personal sync server hosts its own web app: its Vercel build runs the
+export with `SYNC_URL=same-origin` into `web/public/` (`pnpm --filter
+@pernce/web build:app`) and serves it
 at <https://pernce.vercel.app>, next to the API, with an SPA fallback and
 the headers below (`web/vercel.json`; the local Node server,
 `web/src/web-app-files.ts`, does the same). So the hosted app syncs with
@@ -175,17 +374,17 @@ with `SYNC_URL`, and the server allows its origin with `ALLOWED_ORIGINS`
 (`web/.env.example`). `docs/development.md`, "Local setup (server)", has
 both, and the production-like check.
 
-The **store** build's web export is the public web app at
+The **store** web export is the public web app at
 <https://pernce.com/app> (see `docs/web-deployment.md`; the landing page is
-at `/`): `pnpm --filter @pernce/web build:store-app` (no `APP_VARIANT`, so
-`extra.variant` is `"store"`, `syncEnabled` is false, `syncApp()` is never
-called, and the sync routes just redirect to Settings) writes it into
+at `/`): `pnpm --filter @pernce/web build:store-app` (`SYNC_URL` forced to
+`https://api.pernce.com`, which allows `https://pernce.com` by CORS,
+`web/wrangler.jsonc`) writes it into
 `web/public-store/app/` with the same PWA files, plus `_headers` with the
 headers below. A Cloudflare Workers static-assets Worker serves it
 (`web/wrangler.app.jsonc`; `web/cloudflare/site-worker.ts` does the SPA
 fallback for `/app/*`).
 
-**`WEB_BASE_URL`** (build time, like `APP_VARIANT`; read in `app.config.ts`)
+**`WEB_BASE_URL`** (build time, like `SYNC_URL`; read in `app.config.ts`)
 is the path the web export is served under. Unset, the app is at `/` (the
 personal build). `build:store-app` sets it to `/app`, which becomes
 `experiments.baseUrl`: Expo prefixes the bundle, font, wasm and worker URLs
@@ -196,11 +395,7 @@ precache list and navigation key (`/app/index.html`), and the cache name
 (`pernce-app-<hash>`, so the retire worker at the site root can tell it from
 the old root-scoped `pernce-<hash>` caches). The worker is registered at
 `/app/sw.js` with scope `/app/`. IndexedDB belongs to the origin, so data
-saved before the move to `/app` is still there. The sync wiring is still in the
-JavaScript bundle (Metro can't drop a `require` behind a runtime flag) but
-never runs. It is offline-only: when sync goes public, build it with
-`APP_VARIANT=personal SYNC_URL=https://api.pernce.com` instead (the API
-Worker allows `https://pernce.com` by CORS; `web/wrangler.jsonc`).
+saved before the move to `/app` is still there.
 
 What differs on web:
 
@@ -320,8 +515,8 @@ src/i18n/        UI strings: en.ts is the source, fr.ts must match its
                  shape; error translation and locale-aware dates
 src/data/        the data layer: plain synchronous functions over Drizzle,
                  with no React Native imports
-src/sync/        the sync client (wired in only in the personal build; see
-                 Sync above), also React Native-free
+src/sync/        the sync client (see Sync above), also React
+                 Native-free
 src/db/          schema.ts, generated migrations.ts, and client.ts (opens
                  expo-sqlite)
 drizzle/         SQL migrations generated by drizzle-kit

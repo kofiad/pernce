@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Hono, type Context } from "hono";
-import { audienceFor, deleteAccount, recover, recoverConfirm, recoverFinish, signup, startOver, startOverFinish, token, verify } from "../sync/accounts";
-import { changeDevices, getDevices, getKeys, postHead, rotate } from "../sync/devices";
+import { audienceFor, cancelStartOver, deleteAccount, recover, recoverConfirm, recoverFinish, signup, startOver, startOverFinalize, startOverFinish, token, verify } from "../sync/accounts";
+import { changeDevices, getDevices, getKeys, postHead, rotate, setPushToken } from "../sync/devices";
 import { readBody, readQuery, requireDevice, syncRoute, type ClientIp } from "../sync/http";
 import { approveLink, createLinkRequest, createOffer, joinOffer, linkStatus, pollLink } from "../sync/links";
 import { completeHandoff, createHandoff, deleteHandoff, getHandoffChunk, listHandoffs, postBatch, pullBatches, putHandoffChunk, requestHandoff } from "../sync/relay";
@@ -20,12 +20,14 @@ import {
   pollLinkSchema,
   postBatchSchema,
   pullQuerySchema,
+  pushTokenSchema,
   recoverConfirmSchema,
   recoverFinishSchema,
   recoverSchema,
   rotateSchema,
   signedListSchema,
   signupSchema,
+  startOverFinalizeSchema,
   startOverFinishSchema,
   startOverSchema,
   tokenSchema,
@@ -36,6 +38,7 @@ import { badRequest } from "../sync/errors";
 import type { HonoEnv } from "../types";
 import { methods } from "./methods";
 import type { z } from "zod";
+import { rateLimitKey } from "../middleware/rateLimit";
 
 /** The sync v2 API, mounted at /api/sync (docs/sync-v2-plan.md, section
  * 5). Devices authenticate with access tokens from POST /token, which they
@@ -45,7 +48,8 @@ import type { z } from "zod";
 export function syncRoutes(clientIp: ClientIp) {
   const sync = new Hono<HonoEnv>();
   const ctx = (c: Context<HonoEnv>) => c.var.getCtx();
-  const ip = (c: Context<HonoEnv>) => clientIp(c.req.raw.headers);
+  // Only the rate limiters use it: an IPv6 caller counts by its /64.
+  const ip = (c: Context<HonoEnv>) => rateLimitKey(clientIp(c.req.raw.headers));
   const param = <S extends z.ZodType>(c: Context<HonoEnv>, name: string, schema: S): z.output<S> => {
     const parsed = schema.safeParse(c.req.param(name));
     if (!parsed.success) throw badRequest(`Bad ${name} in the path.`);
@@ -88,6 +92,14 @@ export function syncRoutes(clientIp: ClientIp) {
     }),
   });
   methods(sync, "/start-over/finish", { POST: syncRoute(async (c) => startOverFinish(await readBody(c, startOverFinishSchema), ctx(c))) });
+  /** The recovering device returns once the delay has elapsed (D6). */
+  methods(sync, "/start-over/finalize", { POST: syncRoute(async (c) => startOverFinalize(await readBody(c, startOverFinalizeSchema), ctx(c))) });
+  /** A linked device cancels a scheduled start over (D6). */
+  methods(sync, "/start-over/cancel", {
+    POST: syncRoute(async (c) => {
+      await cancelStartOver(await requireDevice(c), ctx(c));
+    }),
+  });
 
   /** Deletes the account and everything stored for it; needs a fresh
    * device signature in the body. */
@@ -116,6 +128,12 @@ export function syncRoutes(clientIp: ClientIp) {
     }),
   });
   methods(sync, "/rotate", { POST: syncRoute(async (c) => rotate(await requireDevice(c), await readBody(c, rotateSchema), ctx(c))) });
+  /** Registers (or clears) this device's Expo push token (#32). */
+  methods(sync, "/push-token", {
+    POST: syncRoute(async (c) => {
+      await setPushToken(await requireDevice(c), (await readBody(c, pushTokenSchema)).token, ctx(c));
+    }),
+  });
 
   // ---- linking ----
 

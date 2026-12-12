@@ -6,6 +6,8 @@
   "packageManager": "pnpm@12.15.0",
   "scripts": {
     "dev": "pnpm --filter @pernce/web run dev",
+    "spdx": "node scripts/check-spdx.mjs",
+    "spdx:fix": "node scripts/check-spdx.mjs --fix",
     "dev:worker": "pnpm --filter @pernce/web run dev:worker",
     "build": "pnpm --filter @pernce/web run build",
     "start": "pnpm --filter @pernce/web run start",
@@ -16,6 +18,7 @@
     "test:web": "pnpm --filter @pernce/web run test",
     "test:site": "pnpm --filter @pernce/web run test:site",
     "test:e2e-sync": "pnpm --filter @pernce/web run test:e2e-sync",
+    "test:e2e-backup": "pnpm --filter @pernce/web run test:e2e-backup",
     "db:generate": "pnpm --filter @pernce/web run db:generate",
     "db:migrate": "pnpm --filter @pernce/web run db:migrate",
     "db:push": "pnpm --filter @pernce/web run db:push",

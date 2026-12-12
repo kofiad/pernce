@@ -1,31 +1,35 @@
 # Web deployment status and Cloudflare plan
 
-_Last updated: 2026-12-06. [roadmap.md](roadmap.md) says what's planned,
+_Last updated: 2026-12-12. [roadmap.md](roadmap.md) says what's planned,
 including the public API Worker._
 
 ## Current status
 
 - **Personal instance, live: Vercel Hobby + Turso** at
   <https://pernce.vercel.app>: one project, `pernce`, serving the API and the
-  personal web app (with sync). The server is one Hono app
+  personal web app (built with `SYNC_URL=same-origin`, so it syncs there).
+  It stays for now; whether it moves to the API Worker is an open owner
+  decision (checklist, step 14). The server is one Hono app
   (`web/src/node-app.ts`, bundled into `web/server.mjs`), and the project's
   `vercel.json` says `"framework": "hono"`. **The owner checks each deploy
   against "Vercel notes"** (the Production deployment of the Hono server
   hasn't been verified yet).
 - **Public site and web app, live: Cloudflare Workers static assets** at
   <https://pernce.com> (Worker `pernce-app`): the landing page at `/`, the
-  offline-only store web build at `/app/` and the privacy notice at
+  store web build at `/app/` (the live one is still the offline-only build;
+  the next deploy syncs with api.pernce.com, so deploy the API first:
+  checklist) and the privacy notice at
   `/privacy` (`web/wrangler.app.jsonc`, `web/cloudflare/site-worker.ts`).
   `www.pernce.com` redirects there. Checked live on 2026-11-29. The domain is
   registered at Porkbun with its nameservers on Cloudflare. Redeploy with
   `pnpm run build:store-app` then `pnpm --filter @pernce/web
   deploy:store-app` (checklist below).
-- **Public API Worker, built, tested and measured, not deployed**: the same
-  Hono app on Workers with D1 for <https://api.pernce.com>
-  (`web/wrangler.jsonc`). **Deployed when sync goes public**
-  ([roadmap.md](roadmap.md)); until then the store app ships offline-only
-  (`mobile/README.md`, "Sync", and `docs/sync.md`). Two things must be settled first: scrypt over the free plan's CPU
-  limit and the rate limiters (below).
+- **Public API Worker, built, tested and measured, ready to deploy (#38)**:
+  the same Hono app on Workers with D1 for <https://api.pernce.com>
+  (`web/wrangler.jsonc`). Every build of the app syncs with it by default
+  (`mobile/README.md`, "Sync"). The CPU blocker went with scrypt (sync v2
+  signs instead), and the Rate Limiting bindings throttle across isolates
+  (below). What's left before launch is in the "Owner checklist", step 7.
 
 The web app is installable as an iPhone PWA (Share, Add to Home Screen),
 which replaces the 7-day sideload refresh; see `mobile/README.md`, "Web".
@@ -57,14 +61,14 @@ Everything has to run on free tiers.
    has been served there since 2026-11-22.
    The split app/API layout: the static store web app at `pernce.com`, the
    API Worker at `api.pernce.com`, which the app will call cross-origin
-   (CORS for `https://pernce.com`). The app is offline-only for now, so only
-   the static app is on the owner's checklist; the API Worker is later.
+   (CORS for `https://pernce.com`). The API Worker's steps are 7 to 13 of
+   the owner's checklist.
 
 ## Where things are
 
 | | Vercel (personal) | Cloudflare (public) |
 |---|---|---|
-| Web app | personal build (sync), `web/public/` from `build:app`, app at the root, no landing page, served by the Vercel function itself (files bundled in via `vercel.json` `includeFiles`; SPA fallback in the app), COOP/COEP from `vercel.json` headers | store build (offline), `web/public-store/app/` from `build:store-app` (`WEB_BASE_URL=/app`), landing page at `web/public-store/`, Workers static assets plus the site Worker (`wrangler.app.jsonc`, `cloudflare/site-worker.ts`, `cloudflare/_headers`) at `pernce.com` (`/app/` is the app) |
+| Web app | personal build (`SYNC_URL=same-origin`), `web/public/` from `build:app`, app at the root, no landing page, served by the Vercel function itself (files bundled in via `vercel.json` `includeFiles`; SPA fallback in the app), COOP/COEP from `vercel.json` headers | store build (syncs with `api.pernce.com`), `web/public-store/app/` from `build:store-app` (`WEB_BASE_URL=/app`), landing page at `web/public-store/`, Workers static assets plus the site Worker (`wrangler.app.jsonc`, `cloudflare/site-worker.ts`, `cloudflare/_headers`) at `pernce.com` (`/app/` is the app) |
 | API | `web/server.mjs`, esbuild bundle of `web/src/node-app.ts` (Node function), same origin | `web/src/worker.ts` (Worker), `api.pernce.com`, CORS for `https://pernce.com` |
 | Database | Turso/libSQL (`DATABASE_URL`, `DATABASE_AUTH_TOKEN`) | D1 binding `DB` |
 | Crons | Vercel Cron to `/api/cron/*` with `CRON_SECRET` | Cron Triggers to `scheduled()` (no secret) |
@@ -156,36 +160,63 @@ curve checks, since it checked them when it accepted the list. This
 settles the CPU blocker for sync; real CPU numbers still come from
 `wrangler tail` after a first deploy.
 
-**Requests a day.** The app polls while it is in the foreground (`pollDelay`
-in `mobile/src/sync/state.ts`): every 5 s for 2 minutes after any activity,
-then every 15 s, then every 30 s after 10 quiet minutes, plus a push 1 s
-after an edit. That is up to 720 requests an hour per open device at the
-fast rate and 120 at the slowest. Against the free plan's 100,000 requests a
-day, that leaves roughly 140 device-hours a day at the fast rate, or about
-830 at the slowest, **across all users**. Fine for the personal instance;
-before sync goes public on the free plan, slow the poll for the public API
-(or move to Workers Paid). Each signed-in request also runs one
-`markTokenUsed` UPDATE the first time an instance sees an access token
-(cached per isolate after that; `web/src/sync/accounts.ts`). It writes one
-row after each refresh and none after that, but it is always a write
-statement, so it would go to the primary under D1 read replication.
+**Requests a day (silent push, #32).** Devices wake each other instead of
+fast polling. After a device stores a batch the server sends a **silent
+push** through Expo's free push service to the account's other devices
+(`web/src/sync/push.ts`, `wakeDevices` in `common.ts`), which then sync. A
+device syncs on open, on foreground, after an edit (debounced), on a push,
+and on a **60 s foreground fallback poll** (`FALLBACK_POLL_MS` in
+`mobile/src/lib/syncV2.ts`); the web, which has no push, polls every 60 s
+only while the page is visible. Push is best-effort — iOS throttles
+background `content-available` pushes and never delivers them to a
+force-quit app, Android may defer them under Doze — so correctness never
+depends on it; when it doesn't arrive, the 60 s poll catches up.
+
+Budget: roughly **20 to 40 requests per active device per day**, so about
+**2,500 to 5,000 active devices a day** within the free plan's 100,000
+requests. If push is mostly undelivered the 60 s poll dominates: a device
+open 30 minutes a day polls ~30 times, which stays in that range. **D1 rows
+written** binds at about the same point: ~6 rows a batch (insert plus two
+index entries, and the same again when the daily prune deletes it), so
+100,000 ÷ ~30 ≈ 3,300 devices each sending ~5 batches a day. Pulls write
+nothing (devices keep their own cursors); each signed-in request writes
+`last_seen_at` at most hourly (`requireDevice` in `web/src/sync/http.ts`).
+Fine for the personal instance; **measure both after the public API
+deploys** (`wrangler tail` / the dashboard). The known cliff past the free
+plan is **Workers Paid (about $5 a month)**: 10M requests and 50M D1 rows
+written a day (research §7.5, §8). The push itself is one Expo HTTP call per
+batch, awaited best-effort inside the request (it never fails the batch, and
+it makes no call when no other device has a token); on Workers that is one
+of the 50 allowed subrequests.
 
 ## Rate limiting on Workers
 
-The sign-in, sign-up and email limiters are in-memory maps
+The sign-in, sign-up, email, link and recovery limiters are in-memory maps
 (`web/src/lib/rate-limit.ts`). On Vercel they are per warm instance, which
-the comment in that file accepts for one person. On Workers every isolate has
-its own map, and isolates start and stop freely, so **the limiters are close
-to ineffective there**: a caller spreading requests across isolates is not
-throttled. Auth itself is not weakened (every login still needs the right
-auth key; the sign-up cap and quotas are database-backed), but brute-force
-and email-flooding protection is. Before the Worker API is public: add a
-Cloudflare rate limiting rule on `api.pernce.com/api/sync/*` (check the
-current free-plan allowance), or move the counters into D1 (a table and a
-batch-guarded counter, as `push()` does), or a Durable Object. The client
-address for the sign-up limit comes from `CF-Connecting-IP`
-(`cloudflareClientIp`), never `X-Forwarded-For`, which a caller can forge
-through Cloudflare.
+the comment in that file accepts for one person. On Workers every isolate
+has its own map, and isolates start and stop freely, so on their own they
+don't stop a caller spreading requests across isolates.
+
+So the Worker has two [Rate Limiting
+bindings](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+(`ratelimits` in `web/wrangler.jsonc`, free on every plan), checked in
+front of the sync routes by `web/src/middleware/rateLimit.ts` and keyed on
+the caller's address:
+
+- `SYNC_LIMITER`: every `/api/sync/*` request, 600 a minute;
+- `SYNC_AUTH_LIMITER`: the public POSTs (`signup`, `verify`, `token`,
+  `recover`, `recover/confirm`, `recover/finish`, `start-over`,
+  `start-over/finish`, `link`, `link/:id/join`), 20 a minute. Not the link
+  poll, which a waiting device calls every few seconds.
+
+A refusal is the same `429 rate_limited` as the in-memory limiters'. The
+bindings count per Cloudflare location and only roughly, and their period
+is at most 60 seconds, so the in-memory limiters stay behind them for the
+hourly caps. Hosts without the bindings (Vercel, Node, the HTTP tests)
+skip them. If abuse gets past them, add a WAF rate limiting rule on
+`api.pernce.com/api/sync/*` too. The client address comes from
+`CF-Connecting-IP` (`cloudflareClientIp`), never `X-Forwarded-For`, which
+a caller can forge through Cloudflare.
 
 ## Email on Workers
 
@@ -293,6 +324,8 @@ currencies like JPY keep their cents.
 - Environment variables: `DATABASE_URL`,
   `DATABASE_AUTH_TOKEN`, `SESSION_SECRET`, `CRON_SECRET`, `SMTP_USER`,
   `SMTP_PASSWORD`, `SYNC_MAX_USERS`; `NODE_ENV=production` is set by Vercel.
+  Optional `EXPO_ACCESS_TOKEN` only if the Expo project turns on push
+  security (#32; the silent wake push works without it by default).
   The CORS allow-list is `ALLOWED_ORIGINS` (the older name `WEB_APP_ORIGINS`
   still works); neither is set on Vercel.
 - HTTP behaviour worth knowing: a trailing-slash path doesn't redirect
@@ -394,8 +427,11 @@ repo root:
 
 All external steps are yours. 1 to 5 are done: pernce.com and its `www`
 redirect are live. They're kept for reference, and 4 is how to redeploy. 6
-is worth repeating after a deploy. 7 onwards waits until sync goes public
-([roadmap.md](roadmap.md)).
+is worth repeating after a deploy. 7 to 14 put sync live (#38).
+
+**Don't redeploy pernce.com (step 4) before api.pernce.com answers (step
+11).** Since #38 the store build syncs with the API, and until it is up the
+app's sync screens only fail.
 
 1. **Cloudflare account and nameservers.** `pernce.com` is registered at
    Porkbun. Use your *personal* Cloudflare account: add the site to it (Free plan, "Add a domain"), let Cloudflare
@@ -427,19 +463,34 @@ is worth repeating after a deploy. 7 onwards waits until sync goes public
    Home Screen. The public app has its own origin, so its data is separate
    from the `pernce.vercel.app` web app's.
 
-Frozen; only if sync goes public:
+Google Drive backups (#36, optional): the web apps back up to Drive only
+when built with `GOOGLE_WEB_CLIENT_ID`. The Google Cloud project, consent
+screen, web and Android clients, and the redirect URIs
+(`https://pernce.com/app/`, `https://pernce.vercel.app/`) are in
+[mobile/README.md](../mobile/README.md), "Backups". Then set the variable
+in Vercel's project environment (for `build:app`) and in the shell that
+runs `build:store-app` before step 4.
 
-7. **Settle what's left before public sync.** The CPU blocker is gone
-   (sync v2 has no scrypt; measured above). Still open:
-   - **rate limiting**: a Cloudflare rule (or D1 counters) in front of
-     `/api/sync/*`, especially `signup`, `recover`, `start-over`, `link`,
-     `link/:id/join` and `token` (the in-memory limiters are per isolate);
+Putting sync live (#38):
+
+7. **Launch blockers still open.** The CPU blocker is gone (sync v2 has no
+   scrypt; measured above) and the Rate Limiting bindings are in
+   `wrangler.jsonc` (see "Rate limiting on Workers"). Still open:
    - **email from workerd**: test sending (codes and the new-device,
-     removal, recovery and idle notices);
-   - **start-over delay** (D6): a cancellable delay (e.g. 72 hours) before
-     a start over runs, since the email code alone can wipe the relay;
-   - **device testing**: the camera scanner, the OS unlock prompts, and an
-     Android biometrics change on a real phone.
+     removal, recovery and idle notices) from the deployed Worker, or from
+     `pnpm run dev:worker` with the SMTP secrets in `web/.dev.vars`;
+   - **device testing**: the camera scanner, the OS unlock prompts, an
+     Android biometrics change on a real phone, on a store build, and the
+     silent wake push (#32) actually reaching another phone after a batch
+     (it needs the EAS push credentials and a native build; iOS delivery is
+     best-effort);
+   - **sync screens in French**: they're English only
+     (`mobile/src/components/Sync*.tsx`), written when one person used them;
+   - **sign-up cap**: `SYNC_MAX_USERS` is 100; raise it when the launch
+     needs more (a redeploy);
+   - **privacy notice**: check `/privacy` covers the relay (an email
+     address, public keys and sealed batches kept 30 days) and Expo's push
+     service (a device's push token, and a wake-up with no content).
 8. **Create the database**: `pnpm exec wrangler d1 create pernce` (after
    step 3). Put the printed id in `database_id` in `web/wrangler.jsonc`
    (replace the all-zero placeholder) and commit it.
@@ -452,25 +503,40 @@ Frozen; only if sync goes public:
 10. **Set the secrets** (`pnpm exec wrangler secret put <NAME>`, each prompts
     for the value): `SESSION_SECRET` (`openssl rand -base64 32`),
     `SMTP_USER`, `SMTP_PASSWORD` (a Gmail app password, or the keys of
-    whatever mailer replaces it), and optionally `CRON_SECRET` (only needed
-    to call `/api/cron/*` by hand; Cron Triggers don't use it). Variables
+    whatever mailer replaces it), optionally `CRON_SECRET` (only needed
+    to call `/api/cron/*` by hand; Cron Triggers don't use it), and
+    optionally `EXPO_ACCESS_TOKEN` (only if the Expo project turns on push
+    security; #32). Variables
     in `wrangler.jsonc` `vars`: `ALLOWED_ORIGINS=https://pernce.com`,
     `SYNC_MAX_USERS`, `SYNC_PUBLIC_ORIGIN=https://api.pernce.com` (the
-    audience devices sign for; already set); also optional
-    `SYNC_QUOTA_BYTES`. On Vercel, set `SYNC_PUBLIC_ORIGIN` to
+    audience devices sign for; already set),
+    `SYNC_START_OVER_DELAY_MS=259200000` (the 72-hour start-over delay, D6;
+    already set; leave it unset on the personal Vercel instance); also
+    optional `SYNC_QUOTA_BYTES`. On Vercel, set `SYNC_PUBLIC_ORIGIN` to
     `https://pernce.vercel.app` too.
 11. **Deploy the API**: `pnpm --filter @pernce/web deploy:worker`
-    (`wrangler deploy`, the default config), then attach
-    `api.pernce.com`: add `"routes": [{ "pattern": "api.pernce.com",
-    "custom_domain": true }]` to `wrangler.jsonc` and deploy again (or
-    Workers & Pages → pernce-api → Settings → Domains & Routes). Check
-    `curl https://api.pernce.com/api/fx` and that the two Cron Triggers are
-    listed.
-12. **Point the app at it**: build the app with the API's URL, e.g.
-    `APP_VARIANT=personal SYNC_URL=https://api.pernce.com` for the web
-    export (and for phone builds; see `mobile/README.md`, "Sync"), and
-    redeploy the static app. Without `SYNC_URL` a personal web build would
-    call its own origin (`pernce.com`), which has no API.
+    (`wrangler deploy`, the default config; it creates the two rate
+    limiters), then attach `api.pernce.com`: add `"routes": [{ "pattern":
+    "api.pernce.com", "custom_domain": true }]` to `wrangler.jsonc` and
+    deploy again (or Workers & Pages → pernce-api → Settings → Domains &
+    Routes). Check `curl https://api.pernce.com/api/fx`, that the two Cron
+    Triggers are listed, and that the deploy output lists `SYNC_LIMITER`
+    and `SYNC_AUTH_LIMITER`.
+12. **Redeploy pernce.com** (step 4). `build:store-app` bakes
+    `SYNC_URL=https://api.pernce.com` into the app; CI checks the export
+    carries it. Phone builds (EAS, `ios:device`) use it too unless
+    `SYNC_URL` says otherwise (`mobile/README.md`, "Sync").
+13. **End to end**: on <https://pernce.com/app/>, create a sync account
+    (the code arrives by email), then link a second browser or phone by its
+    code, add a transaction on one and see it on the other. This is #38's
+    "done when".
+14. **Decide the personal instance's future.** pernce.vercel.app keeps
+    working as is (its web app is built with `SYNC_URL=same-origin`; phones
+    from `ios:device:personal` sync there). To move to the Worker instead:
+    on each device, Settings → Sync, leave, then create an account on
+    api.pernce.com and link the others (the data stays on the devices and
+    uploads again); then take the Vercel project down ("Takedown
+    checklist").
 
 ## Takedown checklist
 
