@@ -61,7 +61,10 @@ test("a passkey protects the backups, and restores them alone on a new device", 
   // M39a with "Also protect with a passkey" (the browser does PRF).
   await a.page.goto("/backups");
   await expect(a.page.getByText("Keep an encrypted backup")).toBeVisible();
-  await a.page.getByRole("switch", { name: "Also protect with a passkey" }).click();
+  const alsoPasskey = a.page.getByRole("switch", { name: "Also protect with a passkey" });
+  await expect(alsoPasskey).not.toBeChecked();
+  await alsoPasskey.click();
+  await expect(alsoPasskey).toBeChecked();
   await a.page.getByRole("button", { name: "Turn on backups" }).click();
   await expect(a.page.getByText("Save your recovery key").first()).toBeVisible();
   const download = a.page.waitForEvent("download");
@@ -81,7 +84,7 @@ test("a passkey protects the backups, and restores them alone on a new device", 
 
   // M39e: "Protected by" with the recovery key always on and the passkey on.
   await expect(a.page.getByText("Always on")).toBeVisible();
-  await expect(a.page.getByRole("switch", { name: "Passkey" })).toHaveAttribute("aria-checked", "true");
+  await expect(a.page.getByRole("switch", { name: "Passkey" })).toBeChecked();
   await expect(a.page.getByText(/Your recovery key still opens every backup/)).toBeVisible();
   expect(a.errors, a.errors.join("\n")).toEqual([]);
   await persistWrites(a.page);
@@ -101,7 +104,7 @@ test("a passkey protects the backups, and restores them alone on a new device", 
   // backup has both methods again (it was sealed to the recovery key's
   // values the backup carried, with no recovery key typed).
   await a.page.goto("/backups");
-  await expect(a.page.getByRole("switch", { name: "Passkey" })).toHaveAttribute("aria-checked", "true");
+  await expect(a.page.getByRole("switch", { name: "Passkey" })).toBeChecked();
   const restoredFrom = Buffer.from(drive.byName("pernce-backup.bin")!.bytes);
   await a.page.getByRole("button", { name: "Back up now" }).click();
   await expect.poll(() => drive.byName("pernce-backup.prev.bin")?.bytes.equals(restoredFrom)).toBe(true);
@@ -110,7 +113,7 @@ test("a passkey protects the backups, and restores them alone on a new device", 
 
   // Turning the passkey off: later backups have the recovery key only.
   await a.page.getByRole("switch", { name: "Passkey" }).click();
-  await expect(a.page.getByRole("switch", { name: "Passkey" })).toHaveAttribute("aria-checked", "false");
+  await expect(a.page.getByRole("switch", { name: "Passkey" })).not.toBeChecked();
   await a.page.getByRole("button", { name: "Back up now" }).click();
   await expect.poll(() => drive.byName("pernce-backup.bin")!.bytes.includes(PASSKEY_LABEL)).toBe(false);
   expect(a.errors, a.errors.join("\n")).toEqual([]);

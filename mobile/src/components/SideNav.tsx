@@ -73,7 +73,7 @@ export function SideNav({ nav }: { nav: Exclude<Nav, "dock"> }) {
               <Pressable
                 key={tab.key}
                 accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
+                aria-selected={on}
                 accessibilityLabel={tab.label}
                 onPress={() => go(tab.href)}
                 style={(state) => [s.railItem, !on ? hoverTint(c, state) : null]}
@@ -111,7 +111,7 @@ export function SideNav({ nav }: { nav: Exclude<Nav, "dock"> }) {
               <Pressable
                 key={tab.key}
                 accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
+                aria-selected={on}
                 onPress={() => go(tab.href)}
                 style={(state) => [s.item, on ? { backgroundColor: tint } : hoverTint(c, state)]}
               >

@@ -51,6 +51,8 @@ test("back up to Google Drive, then restore it in a fresh browser", async ({ bro
   expect(a.signIns[0].get("redirect_uri")).toMatch(/^http:\/\/localhost:\d+\/$/);
   await expect(a.page.getByText(ACCOUNT)).toBeVisible();
   await expect(a.page.getByText("Google Drive").first()).toBeVisible();
+  // The switch says it is on to screen readers too (aria-checked, #69).
+  await expect(a.page.getByRole("switch", { name: "Automatic backups" })).toBeChecked();
   expect(drive.byName("pernce-backup.bin")).toBeTruthy();
   expect(drive.byName("pernce-backup.prev.bin")).toBeUndefined();
 
@@ -101,6 +103,7 @@ test("back up to Google Drive, then restore it in a fresh browser", async ({ bro
   await expect(b.page.getByText("On", { exact: true }).first()).toBeVisible();
   await b.page.goto("/backups");
   await expect(b.page.getByText(ACCOUNT)).toBeVisible();
+  await expect(b.page.getByRole("switch", { name: "Automatic backups" })).toBeChecked();
   const restoredFrom = Buffer.from(drive.byName("pernce-backup.bin")!.bytes);
   await b.page.getByRole("button", { name: "Back up now" }).click();
   await expect.poll(() => drive.byName("pernce-backup.prev.bin")?.bytes.equals(restoredFrom)).toBe(true);

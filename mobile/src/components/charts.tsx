@@ -2,6 +2,7 @@ import * as Haptics from "expo-haptics";
 import { useEffect, useId, useMemo, useRef, useState, type ComponentRef } from "react";
 import { PanResponder, Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
 import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Polygon, Polyline, Stop, Text as SvgText } from "react-native-svg";
+import { pressedState } from "../lib/a11y";
 import { useT } from "../lib/i18n";
 import { fmtAxis, fmtMajor } from "../lib/money";
 import { FONT, radius, useTheme } from "../lib/theme";
@@ -187,7 +188,7 @@ export function Legend({ parts, picked = null, onPick }: { parts: Slice[]; picke
           <Pressable
             key={p.key}
             accessibilityRole="button"
-            accessibilityState={{ selected: on }}
+            {...pressedState(on)}
             accessibilityLabel={[p.label, p.amount, p.hideShare ? null : `${fmtPct(p.pct)}%`].filter(Boolean).join(", ")}
             onPress={() => pickOrOpen(parts, i, picked, onPick)}
             onHoverIn={() => onPick(i)}
