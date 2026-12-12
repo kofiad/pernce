@@ -39,6 +39,9 @@ export const db: DB = drizzle(freeStatements(sqlite), { schema });
 
 let ready: Promise<void> | null = null;
 
+/** Phones write straight to the file; only the web saves later (client.web.ts). */
+export async function saveNow(): Promise<void> {}
+
 /** Applies bundled migrations, once per launch. */
 export function prepareDatabase() {
   ready ??= migrate(db, migrations);

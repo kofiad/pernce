@@ -600,6 +600,20 @@ from the device backup. Restore on a fresh install offers the backup before
 setup, then (personal build) offers to link sync rather than forcing one
 flow. Details: `mobile/README.md`, "Backups".
 
+**As built (#36, 2026-12-12):** Google Drive on Android and the web, in
+every build: the app's hidden `appDataFolder` (scope `drive.appdata`,
+non-sensitive), through the same library's Drive client, with the same two
+generations, schedule and restore. Android signs in with
+`@react-native-google-signin/google-signin`. The web signs in by full-page
+redirect (OAuth's token flow) rather than Identity Services' popup, because
+the app is cross-origin isolated (COOP `same-origin`, for expo-sqlite) and
+a popup can't return the token. A browser token lasts an hour, so web
+backups run while the app is open and ask again after that. Restore starts
+from a "Restore from Google Drive" button, since Drive can't be looked in
+before a sign-in. Android's own device backup always leaves the database
+out (backup rules, since Android can't toggle it at runtime as iOS can).
+Details: `mobile/README.md`, "Backups".
+
 - **Content**: the existing `exportBackup()` JSON (`mobile/src/data/backup.ts`,
   `BACKUP_VERSION` 2), compressed, plus a header. When sync is on, the
   encrypted part also records the sync account id, the last applied `seq`

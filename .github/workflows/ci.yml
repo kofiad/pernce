@@ -179,7 +179,9 @@ jobs:
   # fallback flow end to end. The web build can't open a camera, so a
   # test-only bridge in SyncLink.tsx stands in for the scan (gated by
   # window.__PERNCE_E2E__). No screenshot baselines, but it reuses the
-  # Playwright image for a ready Chromium.
+  # Playwright image for a ready Chromium. The same job runs the Google Drive
+  # backup e2e (tests/e2e-backup, #36) on the same bundle, with Google's
+  # sign-in page and the Drive API mocked at the network layer.
   e2e-sync:
     runs-on: ubuntu-24.04
     container:
@@ -201,10 +203,12 @@ jobs:
         working-directory: mobile
         run: pnpm install --frozen-lockfile
       # The personal build with sync, baking SYNC_URL=http://localhost:3010
-      # so it talks to the harness, into web/public-e2e/.
+      # so it talks to the harness, and a test GOOGLE_WEB_CLIENT_ID, into
+      # web/public-e2e/.
       - name: Build the personal web app for the e2e harness
         run: pnpm --filter @pernce/web run build:app:e2e
       - run: pnpm run test:e2e-sync
+      - run: pnpm run test:e2e-backup
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

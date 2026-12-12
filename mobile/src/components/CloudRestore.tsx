@@ -3,7 +3,7 @@ import { ActivityIndicator, View } from "react-native";
 import type { FoundBackup } from "../data/cloudBackup";
 import type { BackupProfile } from "../data/encryptedBackup";
 import { dateTimeLabel } from "../i18n";
-import { findBackupInCloud, restoreFromCloud } from "../lib/cloudBackups";
+import { cloudProvider, findBackupInCloud, restoreFromCloud } from "../lib/cloudBackups";
 import { useT } from "../lib/i18n";
 import { syncEnabled } from "../lib/syncFeature";
 import { useTheme } from "../lib/theme";
@@ -14,7 +14,8 @@ import { Actions, Button, ErrorCard, Field, IconButton, InsetNote, Screen, T } f
 const LOOK_MS = 8_000;
 
 /** A backup in iCloud on a fresh install (M40): undefined while looking,
- * then the backup or null. Looks once. */
+ * then the backup or null. Looks once. Google Drive can't be looked in
+ * before a sign-in, so there the welcome screen has a button (M40a). */
 export function useFoundBackup(enabled: boolean): FoundBackup | null | undefined {
   const [found, setFound] = useState<FoundBackup | null | undefined>(enabled ? undefined : null);
   useEffect(() => {
@@ -46,9 +47,9 @@ export function LookingForBackup() {
   );
 }
 
-/** M40: restore the backup found in iCloud before the app is set up. The
- * data is imported here; the profile is set up by the caller once it has
- * offered to link sync, which opens the app. */
+/** M40: restore the backup found in iCloud or Google Drive before the app
+ * is set up. The data is imported here; the profile is set up by the caller
+ * once it has offered to link sync, which opens the app. */
 export function CloudRestore({
   found,
   onSkip,
@@ -85,7 +86,7 @@ export function CloudRestore({
         {t.backups.restoreTitle}
       </T>
       <T variant="bodySm" color={c.mute} style={{ marginBottom: 24 }}>
-        {t.backups.restoreFound(dateTimeLabel(new Date(found.createdAt).toISOString(), t))}
+        {t.backups.restoreFound(dateTimeLabel(new Date(found.createdAt).toISOString(), t), cloudProvider === "gdrive" ? t.backups.googleDrive : t.backups.iCloudDrive)}
       </T>
       <Field label={t.data.recoveryKeyLabel} value={key} onChangeText={setKey} lead="key" autoCapitalize="characters" autoCorrect={false} />
       {syncEnabled ? <InsetNote icon="info">{t.backups.restoreSyncNote}</InsetNote> : null}

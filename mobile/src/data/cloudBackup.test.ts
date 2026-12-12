@@ -17,6 +17,7 @@ import {
   cloudBackupStatus,
   cloudBackupsSetUp,
   findCloudBackup,
+  recordCloudAccount,
   recordCloudAttempt,
   recordCloudError,
   recordCloudUploaded,
@@ -93,7 +94,7 @@ test("a failed backup is retried an hour after the attempt, whatever changed", a
 
 test("status: written, then uploaded; an error keeps the last good backup's time", async () => {
   const { db } = await ledger();
-  assert.deepEqual(cloudBackupStatus(db), { on: false, writtenAt: null, goodAt: null, waiting: false, error: null });
+  assert.deepEqual(cloudBackupStatus(db), { on: false, writtenAt: null, goodAt: null, waiting: false, error: null, account: null });
 
   recordCloudWritten(db, dataVersion(db), T0);
   assert.equal(cloudBackupStatus(db).waiting, true, "in the folder, not uploaded yet");
@@ -186,5 +187,29 @@ test("cloud errors are named as M39b shows them", () => {
   assert.equal(classifyCloudError(err("ERR_WRITE_ERROR", "Couldn’t write (NSFileWriteOutOfSpaceError)")).kind, "quota");
   assert.equal(classifyCloudError(err("signed_out")).kind, "signed_out");
   assert.equal(classifyCloudError(err("ERR_NETWORK_ERROR")).kind, "unavailable");
+  // Google Drive (#36): no token, a refused token, Drive's own quota and rate limits.
+  assert.equal(classifyCloudError(err("ERR_ACCESS_TOKEN_MISSING")).kind, "signed_out");
+  assert.equal(classifyCloudError(err("ERR_AUTHENTICATION_FAILED")).kind, "signed_out");
+  assert.equal(classifyCloudError(err("ERR_QUOTA_EXCEEDED", "The user's Drive storage quota has been exceeded.")).kind, "quota");
+  assert.equal(classifyCloudError(err("ERR_RATE_LIMITED")).kind, "unavailable");
   assert.deepEqual(classifyCloudError(err("ERR_UNKNOWN", "boom")), { kind: "other", message: "boom" });
+});
+
+test("the Google account a sign-in returned shows on the status, and a switch replaces it", async () => {
+  const { db } = await ledger();
+  recordCloudAccount(db, "ama@example.com");
+  assert.equal(cloudBackupStatus(db).account, "ama@example.com");
+  recordCloudAccount(db, "kofi@example.com");
+  assert.equal(cloudBackupStatus(db).account, "kofi@example.com");
+  recordCloudAccount(db, null);
+  assert.equal(cloudBackupStatus(db).account, null);
+});
+
+test("a Drive write is uploaded when it returns: written and good together, never waiting", async () => {
+  const { db } = await ledger();
+  recordCloudWritten(db, dataVersion(db), T0);
+  recordCloudUploaded(db);
+  const s = cloudBackupStatus(db);
+  assert.equal(s.goodAt, T0.toISOString());
+  assert.equal(s.waiting, false);
 });

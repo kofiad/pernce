@@ -9,8 +9,9 @@
     "start": "NODE_ENV=production tsx src/node.ts",
     "build": "tsc --noEmit && node scripts/bundle-server.mjs",
     "build:app": "cd ../mobile && APP_VARIANT=personal pnpm exec expo export --platform web --output-dir ../web/public && node scripts/pwa.mjs ../web/public",
-    "build:app:e2e": "cd ../mobile && APP_VARIANT=personal SYNC_URL=http://localhost:3010 pnpm exec expo export --platform web --output-dir ../web/public-e2e && node scripts/pwa.mjs ../web/public-e2e",
+    "build:app:e2e": "cd ../mobile && APP_VARIANT=personal SYNC_URL=http://localhost:3010 GOOGLE_WEB_CLIENT_ID=1234-e2etest.apps.googleusercontent.com pnpm exec expo export --platform web --output-dir ../web/public-e2e && node scripts/pwa.mjs ../web/public-e2e",
     "test:e2e-sync": "playwright test -c tests/e2e-sync/playwright.config.ts",
+    "test:e2e-backup": "playwright test -c tests/e2e-backup/playwright.config.ts",
     "build:store-app": "node scripts/build-store-app.mjs",
     "dev:store-app": "wrangler dev -c wrangler.app.jsonc --port 8788",
     "deploy:store-app": "wrangler deploy -c wrangler.app.jsonc",
@@ -31,7 +32,7 @@
     "db:verify": "tsx scripts/verify-sync.ts",
     "test:client": "node --experimental-sqlite --no-warnings=ExperimentalWarning --import tsx --test --test-reporter=spec test-client/*.test.ts",
     "db:verify:d1": "tsx scripts/verify-d1.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tools.json && tsc --noEmit -p tests/site/tsconfig.json && tsc --noEmit -p tests/e2e-sync/tsconfig.json"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tools.json && tsc --noEmit -p tests/site/tsconfig.json && tsc --noEmit -p tests/e2e-sync/tsconfig.json && tsc --noEmit -p tests/e2e-backup/tsconfig.json"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",

@@ -3,9 +3,10 @@ import { dataVersion, recordEncryptedBackup } from "./backupReminder";
 import type { DB } from "./db";
 import { getMeta, setMeta } from "./meta";
 
-/** Automatic encrypted backups to the user's own cloud (issue #35, iCloud
- * on iOS; docs/design M39–M40). The rules live here, free of React Native,
- * so they run in plain Node tests; lib/cloudBackups.ts does the iCloud side.
+/** Automatic encrypted backups to the user's own cloud (iCloud on iOS, #35;
+ * Google Drive on Android and the web, #36; docs/design M39–M40). The rules
+ * live here, free of React Native, so they run in plain Node tests;
+ * lib/cloudBackups.ts does the cloud side.
  *
  * Two generations (docs/whatsapp-research.md §7.4): `pernce-backup.bin` and
  * `pernce-backup.prev.bin`. The current file is copied to the previous one
@@ -28,13 +29,15 @@ const K = {
   goodAt: "cloud_backup_good_at",
   triedAt: "cloud_backup_tried_at",
   error: "cloud_backup_error",
+  account: "cloud_backup_account",
 } as const;
 
 /** The failures worth naming (M39b), and the rest. */
 export type CloudErrorKind = "signed_out" | "quota" | "unavailable" | "no_key" | "other";
 export type CloudError = { kind: CloudErrorKind; message?: string; at: string };
 
-/** The file store a backup goes to: the app's iCloud Drive container. */
+/** The file store a backup goes to: the app's iCloud Drive container, or
+ * its hidden `appDataFolder` in Google Drive. */
 export interface CloudStore {
   exists(name: string): Promise<boolean>;
   read(name: string): Promise<Uint8Array>;
@@ -64,6 +67,8 @@ export type CloudBackupStatus = {
   /** Written but not uploaded yet, with no error (offline, or iOS is slow). */
   waiting: boolean;
   error: CloudError | null;
+  /** The Google account backups go to (Drive only), as last signed in. */
+  account: string | null;
 };
 
 export function cloudBackupStatus(db: DB): CloudBackupStatus {
@@ -76,7 +81,19 @@ export function cloudBackupStatus(db: DB): CloudBackupStatus {
   } catch {
     error = { kind: "other", at: new Date(0).toISOString() };
   }
-  return { on: cloudBackupsOn(db), writtenAt, goodAt, waiting: !error && writtenAt !== null && writtenAt !== goodAt, error };
+  return {
+    on: cloudBackupsOn(db),
+    writtenAt,
+    goodAt,
+    waiting: !error && writtenAt !== null && writtenAt !== goodAt,
+    error,
+    account: getMeta(db, K.account),
+  };
+}
+
+/** The Google account a sign-in returned, for "Where" on the Backups screen. */
+export function recordCloudAccount(db: DB, email: string | null) {
+  if (getMeta(db, K.account) !== email) setMeta(db, K.account, email);
 }
 
 /** Whole or part milliseconds since `iso`, or null when missing, unreadable
@@ -117,7 +134,8 @@ export function recordCloudWritten(db: DB, version: string | null, now: Date = n
   recordEncryptedBackup(db, version, now);
 }
 
-/** iCloud says the written file is uploaded. */
+/** The written file is uploaded: iCloud says so, or the Drive upload
+ * returned. */
 export function recordCloudUploaded(db: DB) {
   const written = getMeta(db, K.writtenAt);
   if (written !== null && getMeta(db, K.goodAt) !== written) setMeta(db, K.goodAt, written);
@@ -163,16 +181,19 @@ export async function findCloudBackup(store: CloudStore): Promise<FoundBackup | 
   return null;
 }
 
-/** The error codes react-native-cloud-storage and the pernce-icloud module
- * give, as the kinds M39b names. */
+/** The error codes react-native-cloud-storage (iCloud and Google Drive) and
+ * the pernce-icloud module give, as the kinds M39b names. A Drive request
+ * without a token, or with one Google refused, is "signed out". */
 export function classifyCloudError(e: unknown): { kind: CloudErrorKind; message?: string } {
   const code = typeof e === "object" && e !== null && "code" in e ? String((e as { code: unknown }).code) : "";
   const message = e instanceof Error ? e.message : String(e);
   if (code === "ERR_QUOTA_EXCEEDED" || code === "quota" || /NSFileWriteOutOfSpaceError|out of space|quota/i.test(message)) {
     return { kind: "quota" };
   }
-  if (code === "ERR_AUTHENTICATION_FAILED" || code === "signed_out") return { kind: "signed_out" };
+  if (code === "ERR_AUTHENTICATION_FAILED" || code === "ERR_ACCESS_TOKEN_MISSING" || code === "signed_out") return { kind: "signed_out" };
   if (code === "no_key") return { kind: "no_key" };
-  if (code === "ERR_NETWORK_ERROR" || code === "ERR_DIRECTORY_NOT_FOUND" || code === "unavailable") return { kind: "unavailable" };
+  if (code === "ERR_NETWORK_ERROR" || code === "ERR_RATE_LIMITED" || code === "ERR_DIRECTORY_NOT_FOUND" || code === "unavailable") {
+    return { kind: "unavailable" };
+  }
   return { kind: "other", message };
 }
