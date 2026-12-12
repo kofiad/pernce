@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Shared sync basics: the kinds of synced rows, and the HLC form every
  * record carries (docs/sync.md). The v2 formats are in syncKeys.ts,
  * syncBatch.ts and syncWire.ts. Also the public FX rates' response shape. */

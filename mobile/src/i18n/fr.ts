@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import type { Messages } from "./en";
 
 /** French UI strings. French uses the singular for 0 and 1, and a
@@ -460,6 +461,7 @@ export const fr: Messages = {
     appLock: "Verrouillage",
     noPasscodeBody: "Définissez d’abord un code (ou Face ID / empreinte) dans les réglages du téléphone.",
     deleteLocal: "Supprimer les données locales",
+    sourceCode: "Code source",
     wipeTitle: `Supprimer toutes les données locales${NB}?`,
     wipeBody: "Les comptes, transactions et budgets de ce téléphone seront effacés. Exportez d’abord vos données si vous voulez les garder.",
     wipeConfirm: "Tout supprimer",

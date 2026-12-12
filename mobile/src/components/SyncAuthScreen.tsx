@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { router, useLocalSearchParams } from "expo-router";
 import { requestSync } from "../lib/syncV2";
 import { SyncAccountFlow, type AccountMode } from "./SyncAccountFlow";

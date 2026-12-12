@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * Times the sync v2 endpoints that check signatures against a running
  * `wrangler dev` (workerd, local D1), as docs/web-deployment.md measures

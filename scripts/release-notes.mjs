@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Prints the CHANGELOG.md section for one version, for the GitHub release body.
 //   node scripts/release-notes.mjs 2026.10.0
 import { readFileSync } from "node:fs";

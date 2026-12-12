@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Pernce color tokens, ported from docs/design/pernce_design.md (and the
  * artboard's `:root` block). Keys are the
  * same token names the database stores (e.g. an account's `color` is

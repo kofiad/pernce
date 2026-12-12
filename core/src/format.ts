@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { amountDecimals } from "./money";
 
 /** "YYYY-MM-DD" for the calendar date `d` falls on in local time. Not

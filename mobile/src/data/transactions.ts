@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { and, count, desc, eq, gte, like, lt, or, type SQL } from "drizzle-orm";
 import {
   fromMinor,

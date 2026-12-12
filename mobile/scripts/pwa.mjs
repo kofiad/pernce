@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Turns the web export into an installable, offline-capable PWA. Run after
 // `expo export -p web` with the export directory (web/public):
 //   node scripts/pwa.mjs ../web/public

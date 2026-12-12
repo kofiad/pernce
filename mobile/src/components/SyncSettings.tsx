@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { router } from "expo-router";
 import { db } from "../db/client";
 import { useData } from "../lib/hooks";

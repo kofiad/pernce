@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import type { DbClient } from "../db/batch";
 import { smtpMailer, type MailEnv, type Mailer } from "./email";
 

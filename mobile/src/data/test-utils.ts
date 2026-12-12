@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Test-only: runs the app's own drizzle-orm/expo-sqlite driver and bundled
 // migrations against Node's built-in SQLite, so data-layer tests exercise
 // the same SQL the phone does without a device or a native test dependency.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { and, asc, desc, eq, lt } from "drizzle-orm";
 import { budgetProgress, fromMinor, monthStart, toLocalISODate } from "@pernce/core";
 import { budgets, type Budget, type Transaction } from "../db/schema";

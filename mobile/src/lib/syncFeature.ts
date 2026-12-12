@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import Constants from "expo-constants";
 import { createElement, type ReactElement } from "react";
 import { Platform, type RefreshControlProps } from "react-native";

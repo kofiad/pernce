@@ -147,11 +147,27 @@ name"), then create a key once with
 
 ## License
 
-Pernce is licensed under the [Apache License 2.0](LICENSE). Unless you say
-otherwise, anything you submit for inclusion is licensed under the same
-terms, as section 5 of the license describes; you don't need to sign
-anything. Make sure you have the right to contribute what you send, and
-mark anything that comes from somewhere else, with its license.
+Pernce is licensed under the [GNU Affero General Public License v3.0
+only](LICENSE) (AGPL-3.0-only). Anything you submit for inclusion is
+licensed under the same terms (inbound = outbound).
+
+Sign off every commit to certify the [Developer Certificate of
+Origin](https://developercertificate.org/): that you wrote the change or
+otherwise have the right to submit it under the project's license. Add the
+line with `git commit -s`:
+
+```
+Signed-off-by: Your Name <you@example.com>
+```
+
+Mark anything that comes from somewhere else, with its license.
+
+New source files start with an SPDX header naming the license, in the
+file's comment style:
+
+```ts
+// SPDX-License-Identifier: AGPL-3.0-only
+```
 
 The Pernce name and icon aren't covered by the code license; see
 [TRADEMARKS.md](TRADEMARKS.md).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { and, asc, count, eq, gt, sql } from "drizzle-orm";
 import type { SyncCollection } from "@pernce/core";
 import { accounts, syncOversized } from "../db/schema";

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Keeps the one Pernce release version in sync everywhere it's recorded:
 // the repo root, the web app, @pernce/core, the Expo app's package.json, and app.json
 // (which becomes the store-facing version). Releases use CalVer:

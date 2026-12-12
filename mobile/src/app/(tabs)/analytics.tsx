@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { colors, mergeMissing, resolveColor, toLocalISODate } from "@pernce/core";
 import { router } from "expo-router";
 import { useState } from "react";

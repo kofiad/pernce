@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { usePathname } from "expo-router";
 import { useEffect, useRef, type ComponentRef } from "react";
 import { Platform, StyleSheet, View } from "react-native";

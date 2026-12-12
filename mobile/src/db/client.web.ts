@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { drizzle } from "drizzle-orm/expo-sqlite/driver";
 import { migrate } from "drizzle-orm/expo-sqlite/migrator";
 import { randomUUID } from "expo-crypto";

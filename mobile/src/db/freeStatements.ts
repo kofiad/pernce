@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import type { SQLiteBindParams, SQLiteDatabase } from "expo-sqlite";
 
 /** The part of expo-sqlite's database that drizzle's driver uses. */

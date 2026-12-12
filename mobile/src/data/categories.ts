@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { and, asc, count, eq, sql } from "drizzle-orm";
 import { ACCOUNT_COLORS, DEFAULT_CATEGORIES, type SpendingType } from "@pernce/core";
 import { categories, type Category } from "../db/schema";

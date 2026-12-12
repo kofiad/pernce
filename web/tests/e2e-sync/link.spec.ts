@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 
 // Linking two devices by QR, driven in two real browser contexts against the

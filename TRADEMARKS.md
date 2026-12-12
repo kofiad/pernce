@@ -1,10 +1,11 @@
 # Trademarks
 
-The Pernce code is open source under the [Apache License 2.0](LICENSE).
+The Pernce code is open source under the [GNU Affero General Public
+License v3.0 only](LICENSE) (AGPL-3.0-only).
 The license covers the code, not the **Pernce name** or the **Pernce logo
 and app icon** (the "P" with a coin, in `docs/design/icons/` and the
-app's icon images). Section 6 of the license says so too: it grants no
-rights to use the licensor's trademarks.
+app's icon images). The license lets a licensor decline to grant
+rights to its trademarks (section 7(e)), and Pernce does.
 
 ## What's fine
 

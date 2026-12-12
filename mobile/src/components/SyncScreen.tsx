@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { router } from "expo-router";
 import { useState } from "react";
 import { Platform, Share, View } from "react-native";

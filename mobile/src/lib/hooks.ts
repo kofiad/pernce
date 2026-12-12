@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { useMemo, useSyncExternalStore } from "react";
 import { listAccounts } from "../data/accounts";
 import { listCategories } from "../data/categories";

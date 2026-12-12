@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { refreshRateHistory } from "../data/rateHistory";

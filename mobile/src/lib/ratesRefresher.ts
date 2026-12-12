@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** The least time between two tries, so being offline doesn't mean a
  * request on every focus. */
 export const RETRY_MS = 15 * 60 * 1000;

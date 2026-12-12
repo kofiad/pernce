@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import type { Handler } from "hono";
 import { eq } from "drizzle-orm";
 import { FX_SOURCE } from "@pernce/core/fx";

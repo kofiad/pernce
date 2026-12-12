@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import type { MiddlewareHandler } from "hono";
 
 /** True for /api and everything under it: the API. Everything else is the

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Bundles the Node entry (src/node-app.ts) into web/server.mjs, the file
 // Vercel's zero-config Hono support runs as the function.
 //

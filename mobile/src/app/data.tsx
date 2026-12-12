@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { useState } from "react";
 import { ActivityIndicator, Platform, View } from "react-native";
 import { BackupSavedPrompt, useBackupExport } from "../components/BackupSaved";

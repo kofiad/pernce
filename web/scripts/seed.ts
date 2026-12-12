@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * Idempotent seed for the server's reference data: the currencies the FX
  * cron tracks and starter FX rates (replaced by the first cron run). Safe to

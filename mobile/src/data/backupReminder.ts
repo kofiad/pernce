@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { eq, min } from "drizzle-orm";
 import { transactions } from "../db/schema";
 import { getV2State } from "../sync/v2/store";
