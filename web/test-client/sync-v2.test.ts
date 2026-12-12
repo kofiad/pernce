@@ -5,7 +5,9 @@
  * node:sqlite). Covers the plan's phase 4 flows end to end: account, both
  * link modes with the join confirmation and Cancel, handoffs, removal and
  * rotation followed in the background, recovery, start over, tampering by
- * the server, and the monthly rotation. Needs mobile's dependencies
+ * the server, the monthly rotation, and the state digest across senders
+ * (#40: divergence, a batch dropped across a rotation, an old-key batch
+ * moved after its rotation). Needs mobile's dependencies
  * installed; run with `pnpm run test:client` (CI: the verify job).
  */
 import assert from "node:assert/strict";
@@ -23,8 +25,9 @@ import { rawSecretStore } from "../../mobile/src/sync/v2/rawDeviceKeys";
 import { webCryptoSecretStore } from "../../mobile/src/lib/webDeviceKeys";
 import * as acct from "../../mobile/src/sync/v2/account";
 import { runSyncV2 } from "../../mobile/src/sync/v2/engine";
-import { getTrust, getV2State, getV2Status } from "../../mobile/src/sync/v2/store";
-import { syncAccounts, syncBatches, syncDevices } from "../src/db/schema";
+import { getCursor, getTrust, getV2State, getV2Status, handoffWanted } from "../../mobile/src/sync/v2/store";
+import { digestAt, getDigest, stateKnown } from "../../mobile/src/sync/v2/digest";
+import { syncAccounts, syncBatches, syncDevices, syncHandoffs } from "../src/db/schema";
 import { testApp, type TestApp } from "../test/helpers";
 
 setRandomSource((n) => webcrypto.getRandomValues(new Uint8Array(n)));
@@ -386,6 +389,146 @@ describe("sync v2 client against the real server", async () => {
     assert.ok(names(S).includes("Kept locally"));
     const r = await runSyncV2(B.ctx, { foreground: true });
     assert.equal(r.ok, false);
+  });
+});
+
+/** A fresh server with the account on `devices[0]` and the others linked
+ * to it (mode 1), everyone synced twice so all are caught up. */
+async function group(t: TestApp, specs: [string, "ios" | "android" | "web"][]): Promise<Device[]> {
+  const email = "digest@example.com";
+  const ds: Device[] = [];
+  for (const [name, platform] of specs) ds.push(await device(t, name, platform));
+  await acct.startCreateAccount(ds[0].ctx, email);
+  await acct.finishCreateAccount(ds[0].ctx, email, t.lastCode(email));
+  await sync(ds[0]);
+  for (const d of ds.slice(1)) {
+    const { qr, pending } = await acct.startLink(d.ctx);
+    await acct.approveLink(ds[0].ctx, await acct.readScannedRequest(ds[0].ctx, qr));
+    await acct.confirmJoin(d.ctx, (await acct.pollLink(d.ctx, pending))!);
+    await sync(ds[0]); // answers the new device's handoff request
+    await sync(d);
+  }
+  for (let round = 0; round < 2; round++) for (const d of ds) await sync(d);
+  return ds;
+}
+
+const deviceId = (d: Device) => getV2Status(d.db).account!.deviceId;
+const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
+
+describe("state digest across senders (#40)", () => {
+  test("devices at the same seq report the same digest; one that saw one more row is found diverged and re-syncs", async () => {
+    const t = await testApp();
+    const [A, B, C] = await group(t, [
+      ["iPhone", "ios"],
+      ["Chrome", "web"],
+      ["Pixel", "android"],
+    ]);
+    for (const d of [A, B, C]) assert.ok(stateKnown(d.db), `${d.name} knows its state (a linked device from its handoff)`);
+    await sync(A);
+    await sync(B);
+    await sync(A);
+    const heads = await t.db.select().from(syncDevices);
+    const [ha, hb] = [A, B].map((d) => heads.find((h) => h.id === deviceId(d))!);
+    assert.equal(ha.headAppliedSeq, hb.headAppliedSeq);
+    assert.equal(ha.headDigest, hb.headDigest, "equal digests at equal seq");
+    assert.notEqual(ha.headDigest, b64(new Uint8Array(128)), "a real digest");
+    assert.equal(ha.headDigest, b64(getDigest(A.db)));
+
+    // C's batch reaches B, then the server drops it: A never sees it.
+    createAccount(C.db, { name: "Hidden from A", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(C);
+    await sync(B);
+    assert.ok(names(B).includes("Hidden from A"));
+    const [hidden] = (await t.db.select().from(syncBatches)).sort((x, y) => y.seq - x.seq);
+    await t.db.delete(syncBatches).where(eq(syncBatches.seq, hidden.seq));
+    createAccount(A.db, { name: "From A", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(A); // pushes
+    await sync(B); // pulls A's batch: B and A are now at the same seq
+    assert.equal(getCursor(A.db) <= getCursor(B.db), true);
+    const ra = await runSyncV2(A.ctx, { foreground: true });
+    const rb = await runSyncV2(B.ctx, { foreground: true });
+    assert.equal(getCursor(A.db), getCursor(B.db));
+    assert.ok(!ra.ok && /differs/.test(ra.error), `A: ${JSON.stringify(ra)}`);
+    assert.ok(!rb.ok && /differs/.test(rb.error), `B: ${JSON.stringify(rb)}`);
+    // Only the device with the higher id asks to re-sync, so they can't swap.
+    const [high, low] = deviceId(A) > deviceId(B) ? [A, B] : [B, A];
+    assert.equal(handoffWanted(high.db), true);
+    assert.equal(handoffWanted(low.db), false);
+    assert.equal(getV2State(high.db), "on", "a divergence isn't keys_untrusted");
+
+    // The other one answers the request, and still reports the divergence
+    // until the re-sync lands.
+    const answered = await runSyncV2(low.ctx, { foreground: true });
+    assert.ok(!answered.ok && /fetching a fresh copy/.test(answered.error));
+    const handoffs = await t.db.select().from(syncHandoffs);
+    assert.deepEqual(
+      handoffs.map((h) => [h.sourceDeviceId, h.targetDeviceId]),
+      [[deviceId(low), deviceId(high)]],
+    );
+    await sync(high); // imports the handoff (and pushes any row the relay never carried)
+    assert.equal(handoffWanted(high.db), false);
+    for (let round = 0; round < 2; round++) for (const d of [high, low]) await sync(d);
+    assert.equal(getCursor(A.db), getCursor(B.db));
+    assert.deepEqual(getDigest(A.db), getDigest(B.db), "converged");
+    for (const d of [A, B]) assert.ok(names(d).includes("Hidden from A") && names(d).includes("From A"), `${d.name}: ${names(d)}`);
+  });
+
+  test("a server that drops one sender's batch across a rotation is caught by the rotation's digest", async () => {
+    const t = await testApp();
+    const [A, B] = await group(t, [
+      ["iPhone", "ios"],
+      ["Chrome", "web"],
+    ]);
+    createAccount(B.db, { name: "Dropped for A", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(B); // pushes
+    await sync(B); // pulls it back: B's state has it
+    const [dropped] = (await t.db.select().from(syncBatches)).sort((x, y) => y.seq - x.seq);
+    await t.db.delete(syncBatches).where(eq(syncBatches.seq, dropped.seq));
+    createAccount(A.db, { name: "Later from A", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(A);
+    const before = getTrust(A.db)!.keyVersion;
+    await acct.rotate(A.ctx); // commits to a state without B's row
+    assert.equal(getTrust(A.db)!.keyVersion, before + 1);
+    assert.ok(!digestAt(B.db, getCursor(B.db), getCursor(B.db))!.every((x) => x === 0));
+
+    const r = await runSyncV2(B.ctx, { foreground: false });
+    assert.equal(r.ok, false);
+    assert.equal(getV2State(B.db), "keys_untrusted");
+    assert.match(getV2Status(B.db).untrusted && "detail" in getV2Status(B.db).untrusted! ? (getV2Status(B.db).untrusted as { detail: string }).detail : "", /renewed key version 1/);
+  });
+
+  test("an old-key batch the server moves after its rotation is refused", async () => {
+    const t = await testApp();
+    const [A, B] = await group(t, [
+      ["iPhone", "ios"],
+      ["Chrome", "web"],
+    ]);
+    createAccount(B.db, { name: "Under key 1", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(B);
+    await sync(A);
+    await acct.rotate(A.ctx);
+    // A device that joins after the rotation never sees its transition:
+    // its handoff's seq bounds the old versions instead.
+    const D = await device(t, "Late tablet", "android");
+    const { qr, pending } = await acct.startLink(D.ctx);
+    await acct.approveLink(A.ctx, await acct.readScannedRequest(A.ctx, qr));
+    await acct.confirmJoin(D.ctx, (await acct.pollLink(D.ctx, pending))!);
+    await sync(A);
+    await sync(D);
+    assert.equal(getTrust(D.db)!.keyVersion, 2);
+    assert.ok(names(D).includes("Under key 1"));
+
+    const [old] = (await t.db.select().from(syncBatches)).filter((b) => b.keyVersion === 1).sort((x, y) => y.seq - x.seq);
+    const [account] = await t.db.select().from(syncAccounts);
+    // Valid ciphertext under key version 1, numbered after the rotation.
+    await t.db.insert(syncBatches).values({ ...old, seq: account.seq + 1 });
+    await t.db.update(syncAccounts).set({ seq: account.seq + 1 });
+    for (const d of [B, D]) {
+      const r = await runSyncV2(d.ctx, { foreground: false });
+      assert.equal(r.ok, false, d.name);
+      assert.equal(getV2State(d.db), "keys_untrusted", d.name);
+      assert.match(JSON.stringify(getV2Status(d.db).untrusted), /after that version was renewed/, d.name);
+    }
   });
 });
 

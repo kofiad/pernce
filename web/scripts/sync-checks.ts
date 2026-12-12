@@ -213,18 +213,29 @@ export async function runSyncChecks(db: DbClient): Promise<number> {
   const head1 = chainStart(1, account.pub);
   check("A device posts its signed head", (await call("POST", "/devices/head", headBody(B, 1, head1), accessB)).status === 200);
   check("A head signed by another device is refused", err(await call("POST", "/devices/head", headBody(A, 1, head1), accessB)) === "invalid_signature");
+  check("A head at a seq the account hasn't reached is refused", (await call("POST", "/devices/head", headBody(B, 1, head1, 99), accessB)).status === 400);
+  const digestB = new Uint8Array(128).fill(7);
+  check("A head with a state digest at a seq is stored", (await call("POST", "/devices/head", headBody(B, 1, head1, 2, digestB), accessB)).status === 200);
   const keys1 = await call("GET", "/keys?from=0", undefined, accessA);
   check("GET /keys returns the head, the list and this device's envelope", keys1.body.heads.length === 1 && keys1.body.heads[0].deviceId === B.id && keys1.body.envelope?.data && keys1.body.transitions.length === 0);
+  const lastPage = await call("GET", "/batches?since=0", undefined, accessA);
+  check(
+    "The last pull page carries every head report with its digest",
+    !lastPage.body.hasMore && lastPage.body.heads.length === 1 && lastPage.body.heads[0].appliedSeq === 2 && lastPage.body.heads[0].stateDigest === toBase64(digestB),
+    JSON.stringify(lastPage.body.heads),
+  );
+  const firstPage = await call("GET", "/batches?since=0&limit=1", undefined, accessA);
+  check("A page with more to come carries none", firstPage.body.hasMore === true && firstPage.body.heads.length === 0, JSON.stringify(firstPage.body));
 
   // ---------------------------------------------------------------------
   console.log("\nTest 7: rotation: transition checks, the seq check, envelopes for every device");
   const account2 = newSigner();
-  const rotateBody = (over: Record<string, unknown> = {}, opts: { signer?: Signer; devices?: DeviceEntry[]; listVersion?: number } = {}) => {
+  const rotateBody = (over: Record<string, unknown> = {}, opts: { signer?: Signer; devices?: DeviceEntry[]; listVersion?: number; seq?: number } = {}) => {
     const lv = opts.listVersion ?? 3;
     return {
       fromVersion: 1,
       pulledSeq: 2,
-      ...transition(opts.signer ?? account, { fromVersion: 1, newPub: account2.pub, listVersion: lv, cutoffHlc: hlc(now) }),
+      ...transition(opts.signer ?? account, { fromVersion: 1, newPub: account2.pub, listVersion: lv, cutoffHlc: hlc(now), seq: opts.seq ?? 2 }),
       accountPublicKey: toBase64(account2.pub),
       ...signedList(account2, list(lv, 2, opts.devices ?? [A.entry, B.entry])),
       envelopes: [A, B].map((d) => ({ deviceId: d.id, ...envelope() })),
@@ -238,8 +249,9 @@ export async function runSyncChecks(db: DbClient): Promise<number> {
   check("A rotation that adds a device is refused", err(await call("POST", "/rotate", rotateBody({}, { devices: [A.entry, B.entry, newDevice("x").entry] }), accessA)) === "invalid_list");
   check("A missing envelope is refused", (await call("POST", "/rotate", rotateBody({ envelopes: [{ deviceId: A.id, ...envelope() }] }), accessA)).status === 400);
   check("A transition whose new key isn't accountPublicKey is refused", (await call("POST", "/rotate", rotateBody({ accountPublicKey: toBase64(newSigner().pub) }), accessA)).status >= 400);
-  const futureCutoff = { ...rotateBody(), ...transition(account, { fromVersion: 1, newPub: account2.pub, listVersion: 3, cutoffHlc: hlc(now + 2 * 3_600_000) }) };
+  const futureCutoff = { ...rotateBody(), ...transition(account, { fromVersion: 1, newPub: account2.pub, listVersion: 3, cutoffHlc: hlc(now + 2 * 3_600_000), seq: 2 }) };
   check("A cutoff more than the drift bound in the future is refused", (await call("POST", "/rotate", futureCutoff, accessA)).status === 400);
+  check("A transition whose seq isn't pulledSeq is refused", (await call("POST", "/rotate", rotateBody({}, { seq: 1 }), accessA)).status === 400);
   const rot = await call("POST", "/rotate", rotateBody({ newRecoveryKey: true }), accessA);
   check("A valid rotation moves to key version 2", rot.status === 200 && rot.body.keyVersion === 2, JSON.stringify(rot.body));
   check("...and the owner hears about the new recovery key", /recovery key was changed/.test(outbox.at(-1)?.message.subject ?? ""));

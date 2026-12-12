@@ -2,6 +2,7 @@ import { bytesEqual } from "./bytes";
 import { enc, EncReader, uuid } from "./enc";
 import { isSyncHlc, SYNC_COLLECTIONS, type SyncCollection } from "./sync";
 import { sha256 } from "./sha256";
+import { compareStateKeys, encodeStateEntry, parseStateEntry, type StateEntry } from "./syncDigest";
 
 /** The relay's formats (docs/sync-v2-plan.md 4.10, 4.11): records inside
  * sealed batches, the per-sender hash chain, the effective cutoff on old
@@ -168,6 +169,11 @@ export type Snapshot = {
   /** the source's per-sender chain state at seq, sorted by device id */
   chains: ChainMapEntry[];
   records: RelayRecord[];
+  /** the source's stream state at seq (syncDigest.ts), sorted by
+   * collection then id; null if the source doesn't hold the whole stream
+   * (it joined by recovery after batches were pruned), in which case the
+   * target can't vouch for its digest either */
+  state: StateEntry[] | null;
 };
 
 /** Snapshots are padded (with the seal) to a power of two from 64 KiB, so
@@ -175,16 +181,27 @@ export type Snapshot = {
 export function encodeSnapshot(s: Snapshot): Uint8Array {
   const chains = [...s.chains].sort((a, b) => (a.deviceId < b.deviceId ? -1 : a.deviceId > b.deviceId ? 1 : 0));
   for (let i = 1; i < chains.length; i++) if (chains[i].deviceId === chains[i - 1].deviceId) throw new Error("Duplicate sender in chain map");
-  const fields = [s.seq, chains.length, ...chains.flatMap((c) => [uuid(c.deviceId), c.deviceSeq, c.hash]), s.records.length, ...s.records.map(encodeRecord)] as const;
-  const bare = enc("pernce-snapshot-v1", ...fields, null).length;
+  const state = s.state ?? [];
+  for (let i = 1; i < state.length; i++) if (compareStateKeys(state[i - 1], state[i]) >= 0) throw new Error("State entries aren't sorted and unique");
+  const fields = [
+    s.seq,
+    chains.length,
+    ...chains.flatMap((c) => [uuid(c.deviceId), c.deviceSeq, c.hash]),
+    s.records.length,
+    ...s.records.map(encodeRecord),
+    s.state !== null,
+    state.length,
+    ...state.map(encodeStateEntry),
+  ] as const;
+  const bare = enc("pernce-snapshot-v2", ...fields, null).length;
   let sealed = 64 * 1024;
   while (sealed < bare + SEAL_OVERHEAD) sealed *= 2;
   const target = sealed - SEAL_OVERHEAD;
-  return enc("pernce-snapshot-v1", ...fields, new Uint8Array(target - bare));
+  return enc("pernce-snapshot-v2", ...fields, new Uint8Array(target - bare));
 }
 
 export function parseSnapshot(bytes: Uint8Array): Snapshot {
-  const r = new EncReader(bytes, "pernce-snapshot-v1");
+  const r = new EncReader(bytes, "pernce-snapshot-v2");
   const seq = r.u64();
   const m = r.count(RELAY_LIMITS.chainSenders);
   const chains: ChainMapEntry[] = [];
@@ -196,9 +213,18 @@ export function parseSnapshot(bytes: Uint8Array): Snapshot {
   const n = r.count(RELAY_LIMITS.snapshotRecords);
   const records: RelayRecord[] = [];
   for (let i = 0; i < n; i++) records.push(parseRecord(r.bytesField()));
+  const complete = r.bool();
+  const k = r.count(RELAY_LIMITS.snapshotRecords);
+  if (!complete && k > 0) throw new Error("An incomplete snapshot carries no state");
+  const state: StateEntry[] = [];
+  for (let i = 0; i < k; i++) {
+    const e = parseStateEntry(r.bytesField());
+    if (i > 0 && compareStateKeys(state[i - 1], e) >= 0) throw new Error("State entries aren't sorted and unique");
+    state.push(e);
+  }
   r.bytesField(); // padding
   r.end();
-  return { seq, chains, records };
+  return { seq, chains, records, state: complete ? state : null };
 }
 
 export const snapshotAad = (handoffId: string) => enc("pernce-snapshot-aad-v1", uuid(handoffId));

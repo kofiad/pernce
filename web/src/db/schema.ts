@@ -99,6 +99,10 @@ export const syncDevices = sqliteTable(
     envelopeSeed: text("envelope_seed").notNull(),
     headKeyVersion: integer("head_key_version"),
     headChain: text("head_chain"),
+    /** the relay seq the head report's state digest is at (4.12) */
+    headAppliedSeq: integer("head_applied_seq"),
+    /** base64 of the 128-byte state digest (core syncDigest.ts) */
+    headDigest: text("head_digest"),
     headSig: text("head_sig"),
     /** ms of the last accepted auth signature; a new one must be higher */
     lastAuthTs: integer("last_auth_ts").notNull().default(0),

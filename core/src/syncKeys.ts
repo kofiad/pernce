@@ -4,6 +4,7 @@ import { ed25519PublicKeyProblem } from "./ed25519Checks";
 import { isSyncHlc } from "./sync";
 import { hkdfSha256, hmacSha256, sha256 } from "./sha256";
 import { RELAY_LIMITS } from "./syncBatch";
+import { STATE_DIGEST_BYTES } from "./syncDigest";
 
 /** Sync v2 key formats (docs/sync-v2-plan.md 4.1 to 4.7): the signed
  * device list, key transitions and the chain head, the bundle and the
@@ -192,6 +193,15 @@ export type KeyTransition = {
   listVersion: number;
   /** every record under fromVersion or older has an HLC at or below it */
   cutoffHlc: string;
+  /** the relay seq the rotating device had applied: the last batch under
+   * fromVersion (the server refuses a rotation unless it is the account's
+   * seq, and any later batch is under toVersion) */
+  seq: number;
+  /** the state digest (syncDigest.ts) of everything up to `seq`, which
+   * every device that applied that prefix recomputes and compares (4.12);
+   * null (an empty field) if the rotating device doesn't hold the whole
+   * stream (it joined by recovery after batches were pruned) */
+  oldStateDigest: Uint8Array | null;
 };
 
 export function encodeTransition(t: KeyTransition): Uint8Array {
@@ -199,12 +209,23 @@ export function encodeTransition(t: KeyTransition): Uint8Array {
   const problem = ed25519PublicKeyProblem(t.newPub);
   if (problem) throw new Error(`Transition key rejected (${problem})`);
   if (!isSyncHlc(t.cutoffHlc)) throw new Error("Bad cutoff HLC");
-  return enc("pernce-rotate-v1", t.fromVersion, t.toVersion, t.newPub, t.listVersion, t.cutoffHlc);
+  if (t.oldStateDigest !== null && t.oldStateDigest.length !== STATE_DIGEST_BYTES) throw new Error("Bad old state digest");
+  return enc("pernce-rotate-v2", t.fromVersion, t.toVersion, t.newPub, t.listVersion, t.cutoffHlc, t.seq, t.oldStateDigest);
 }
 
 export function parseTransition(bytes: Uint8Array): KeyTransition {
-  const r = new EncReader(bytes, "pernce-rotate-v1");
-  const t = { fromVersion: r.u64(), toVersion: r.u64(), newPub: r.fixed(KEY_BYTES), listVersion: r.u64(), cutoffHlc: r.string() };
+  const r = new EncReader(bytes, "pernce-rotate-v2");
+  const t = {
+    fromVersion: r.u64(),
+    toVersion: r.u64(),
+    newPub: r.fixed(KEY_BYTES),
+    listVersion: r.u64(),
+    cutoffHlc: r.string(),
+    seq: r.u64(),
+    oldStateDigest: r.bytesField() as Uint8Array | null,
+  };
+  if (t.oldStateDigest!.length === 0) t.oldStateDigest = null;
+  else if (t.oldStateDigest!.length !== STATE_DIGEST_BYTES) throw new Error("Bad old state digest");
   r.end();
   if (!bytesEqual(encodeTransition(t), bytes)) throw new Error("Transition isn't in canonical form");
   return t;
@@ -480,4 +501,13 @@ export const authMessage = (audience: string, deviceId: string, ts: number) => e
 
 export const deleteAccountMessage = (audience: string, deviceId: string, ts: number) => enc("pernce-delete-account-v1", audience, uuid(deviceId), ts);
 
-export const headReportMessage = (deviceId: string, keyVersion: number, chainHead: Uint8Array) => enc("pernce-head-v1", uuid(deviceId), keyVersion, chainHead);
+/** A head report (4.5, 4.12): the device's chain head for its key version,
+ * and its state digest at the relay seq it had applied. `appliedSeq` 0
+ * with the empty digest claims nothing about the state (a device that
+ * joined without the whole stream, until a handoff gives it one). */
+export type HeadReport = { deviceId: string; keyVersion: number; chainHead: Uint8Array; appliedSeq: number; stateDigest: Uint8Array };
+
+export function headReportMessage(h: HeadReport): Uint8Array {
+  if (h.chainHead.length !== 32 || h.stateDigest.length !== STATE_DIGEST_BYTES) throw new Error("Bad head report sizes");
+  return enc("pernce-head-v2", uuid(h.deviceId), h.keyVersion, h.chainHead, h.appliedSeq, h.stateDigest);
+}
