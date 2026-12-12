@@ -276,6 +276,7 @@ export const en = {
     body: "If you lose every device, this key is the only way back into your synced data and your encrypted backups.",
     keepSafe: "Store it somewhere safe and offline: a password manager or a printed copy. We can’t recover it for you.",
     save: "Save or copy…",
+    download: "Download key",
     continue: "Continue",
     shared: (key: string) => `Pernce recovery key: ${key}`,
   },

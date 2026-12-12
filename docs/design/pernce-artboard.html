@@ -185,6 +185,7 @@ body.hide-dark .fw[data-mode="dark"], body.hide-light .fw[data-mode="light"]{dis
 .btn.danger{background:transparent;color:var(--neg-t);border-color:var(--hair)}
 .btn.danger-p{background:var(--neg);color:#fff}
 .btn.txt{background:transparent;color:var(--text);height:44px}
+.btn.off{opacity:.4}
 .lbl{font-size:12px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--stone);margin:28px 0 8px}
 .fl-l{display:block;font-size:13px;font-weight:600;color:var(--mute);margin:0 0 8px;letter-spacing:0}
 .in{height:56px;border-radius:var(--r-md);background:var(--field);border:1px solid var(--field-b);padding:0 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:16px;color:var(--text)}
@@ -1249,13 +1250,13 @@ ms('Sync', 'M29b', 'Link — matching code (new device)', 'mobile/src/components
   <div class="col" style="gap:12px;margin-top:auto">${btn('Cancel', 'txt')}</div>`, {sheet: 'Link a device'}));
 
 ms('Sync', 'M30', 'Sync — save recovery key', 'mobile/src/components/SyncAuthFlow.tsx',
-  'The one moment the key is shown (account created, new key made, start over). Continue stays secondary until it is saved or copied. It opens sync recovery, and later the encrypted backups.',
+  'The one moment the key is shown (account created, new key made, start over, first encrypted backup). Continue is disabled (.btn.off) until the key is saved: the share sheet on a phone, a pernce-recovery-key.txt download on the web. Leaving before Continue keeps nothing, so no backup is ever sealed to a key nobody saved. It opens sync recovery and the encrypted backups.',
   () => phone(`
   <div class="ib" style="width:64px;height:64px;margin:8px 0 20px">${I('key', 'l')}</div>
   <h1 class="h-lg" style="margin-bottom:8px">Save your recovery key</h1><p class="sm mute" style="margin-bottom:24px">If you lose every device, this key and your email are the only way back in.</p>
   <div class="card" style="margin-bottom:16px"><div class="rkey">${['7KQ2','M9XD','4HTP','WB3R','Z8NC','2FJL','QV6E','R5UA','K1YS','D3MW','8PXH','N4QT','6CRB'].map(k => `<span>${k}</span>`).join('')}</div></div>
   <div class="card inset rs" style="gap:10px;align-items:flex-start">${I('alert', 's')}<span class="cap mute">Store it somewhere safe and offline: a password manager or a printed copy. We can’t recover it for you.</span></div>
-  <div class="col" style="gap:12px;margin-top:auto">${btn('Save or copy…', 'p', 'copy')}${btn('Continue', 'o')}</div>`, {sheet: 'Sync account'}));
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Save or copy…', 'p', 'copy')}${btn('Continue', 'o', '', 'off')}</div>`, {sheet: 'Sync account'}));
 
 ms('Sync', 'M31', 'Sync — status', 'mobile/src/app/sync.tsx',
   'Linked, and a backup already made. Last sync, changes waiting, the linked devices (M34), the recovery key, and leaving. The backup card sits under the status: the server keeps changes only 30 days, so an encrypted backup is the only full copy. Before the first backup it reads as M31a. "Log out this device" keeps local data; on the last device its confirm warns that getting back in needs the recovery key (M34b).',

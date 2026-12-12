@@ -17,7 +17,7 @@ import { shortDate, translateError } from "../i18n";
 import { useData } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 import { pickTextFile, shareTextFile, stampedName } from "../lib/files";
-import { canBackUp, lastEncryptedBackup, newBackupRecoveryKey, pickEncryptedBackup, restoreBackup, shareEncryptedBackup } from "../lib/encryptedBackups";
+import { canBackUp, lastEncryptedBackup, newBackupRecoveryKey, type NewBackupKey, pickEncryptedBackup, restoreBackup, shareEncryptedBackup } from "../lib/encryptedBackups";
 import { useTheme } from "../lib/theme";
 import { showAlert } from "../lib/alert";
 
@@ -81,7 +81,7 @@ export default function DataScreen() {
   const [report, setReport] = useState<ImportReport | null>(null);
   const backup = useBackupExport();
   const backedUpAt = useData(() => lastEncryptedBackup());
-  const [newKey, setNewKey] = useState<string | null>(null);
+  const [newKey, setNewKey] = useState<NewBackupKey | null>(null);
   const [restoring, setRestoring] = useState<{ name: string; bytes: Uint8Array } | null>(null);
   const [restoreKey, setRestoreKey] = useState("");
   const [restoreError, setRestoreError] = useState<string | null>(null);
@@ -146,8 +146,9 @@ export default function DataScreen() {
       <Screen narrow>
         <NavHeader parent={{ label: t.settings.title, href: "/settings" }} title={t.data.title} />
         <RecoveryKeyView
-          recoveryKey={newKey}
+          recoveryKey={newKey.text}
           onDone={() => {
+            newKey.keep();
             setNewKey(null);
             void run("backup", shareEncryptedBackup);
           }}

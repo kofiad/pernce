@@ -1,11 +1,14 @@
 import { useState } from "react";
-import { Share, StyleSheet, Text, View } from "react-native";
+import { Platform, Share, StyleSheet, Text, View } from "react-native";
+import { shareTextFile } from "../lib/files";
 import { useT } from "../lib/i18n";
 import { FONT, radius, useTheme } from "../lib/theme";
 import { Actions, Button, Card, IconButton, InsetNote, T } from "./ui";
 
 /** M30: the recovery key, shown once (sync and encrypted backups, M25d).
- * Continue stays secondary until the key is saved or copied. */
+ * Continue is disabled until the key is saved: the share sheet on a phone
+ * (iOS reports a dismissed sheet; Android counts any open), a .txt download
+ * on the web, where navigator.share is missing or reports nothing. */
 export function RecoveryKeyView({ recoveryKey, onDone }: { recoveryKey: string; onDone: () => void }) {
   const { c } = useTheme();
   const t = useT();
@@ -39,19 +42,28 @@ export function RecoveryKeyView({ recoveryKey, onDone }: { recoveryKey: string; 
       <InsetNote icon="alert">{t.recoveryKey.keepSafe}</InsetNote>
       <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
         <Button
-          label={t.recoveryKey.save}
+          label={Platform.OS === "web" ? t.recoveryKey.download : t.recoveryKey.save}
           variant={saved ? "outline" : "primary"}
-          icon="copy"
-          onPress={() =>
-            Share.share({ message: t.recoveryKey.shared(recoveryKey) })
-              .then((r) => r.action === Share.sharedAction && setSaved(true))
-              .catch(() => {})
-          }
+          icon={Platform.OS === "web" ? "download" : "copy"}
+          onPress={() => void saveRecoveryKey(t.recoveryKey.shared(recoveryKey)).then((ok) => ok && setSaved(true))}
         />
-        <Button label={t.recoveryKey.continue} variant={saved ? "primary" : "outline"} onPress={onDone} />
+        <Button label={t.recoveryKey.continue} variant={saved ? "primary" : "outline"} disabled={!saved} onPress={onDone} />
       </Actions>
     </>
   );
+}
+
+/** True once the key has left the screen somewhere the owner keeps. */
+async function saveRecoveryKey(text: string): Promise<boolean> {
+  try {
+    if (Platform.OS === "web") {
+      await shareTextFile("pernce-recovery-key.txt", `${text}\n`, "text/plain", "public.plain-text");
+      return true;
+    }
+    return (await Share.share({ message: text })).action === Share.sharedAction;
+  } catch {
+    return false;
+  }
 }
 
 const s = StyleSheet.create({
