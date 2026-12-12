@@ -68,6 +68,12 @@ export class EncReader {
     if (utf8Decode(got) !== label) throw new Error(`Expected a "${label}" message`);
   }
 
+  /** True once every field has been read: lets a parser accept a message
+   * written before a trailing field was added. */
+  atEnd(): boolean {
+    return this.o === this.bytes.length;
+  }
+
   bytesField(): Uint8Array {
     if (this.o + 4 > this.bytes.length) throw new Error("Truncated message");
     const n = this.view.getUint32(this.o);
