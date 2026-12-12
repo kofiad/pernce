@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, TextInput, View, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle } from "react-native";
+import { pressedState } from "../../lib/a11y";
 import { FONT, useTheme } from "../../lib/theme";
 import { Icon } from "../Icon";
 import { T } from "./display";
@@ -198,7 +199,7 @@ export function Segmented<V extends string>({
           <Pressable
             key={o.value}
             accessibilityRole="button"
-            accessibilityState={{ selected: active }}
+            {...pressedState(active)}
             onPress={() => onChange?.(o.value)}
             disabled={!onChange}
             style={(state) => [styles.segItem, active ? { backgroundColor: c.chipActive } : hoverTint(c, state)]}
