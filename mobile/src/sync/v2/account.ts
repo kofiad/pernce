@@ -22,6 +22,7 @@ import {
   parseDeviceList,
   parseLinkQr,
   rotateBundle,
+  startOverFinalizeMessage,
   toBase64,
   toBase64Url,
   type Bundle,
@@ -662,11 +663,47 @@ export async function requestStartOver(ctx: V2Context, email: string) {
   await ctx.api.startOver(normalizeEmail(email));
 }
 
+/** A start over either runs now (no server delay, or the delay elapsed) and
+ * hands back the new recovery key, or it is scheduled: the server set a
+ * cancellable delay (D6), and the device finishes it with
+ * continueStartOver once `startOverAt` passes. */
+export type StartOverResult = { scheduled: true; startOverAt: number } | { recoveryKey: string };
+
+/** The state a scheduled start over keeps on this device until it can be
+ * finished (D6). It holds the new-account material, so continueStartOver
+ * can finalize and join without asking for a new email code. Kept in meta;
+ * cleared when the start over completes or is cancelled. */
+const PENDING_KEY = "v2_pending_start_over";
+type PendingStartOver = {
+  email: string;
+  startOverAt: number;
+  keyVersion: number;
+  accountSeed: string;
+  accountPub: string;
+  recoveryKey: string;
+  listBytes: string;
+  listSig: string;
+  bundleBytes: string;
+  sealedSeed: string;
+  chainHead: string;
+  deviceId: string;
+  signPub: string;
+};
+
+/** The pending start over this device is waiting out, if any (D6). */
+export function pendingStartOver(ctx: V2Context): { startOverAt: number; email: string } | null {
+  const raw = getMeta(ctx.db, PENDING_KEY);
+  if (!raw) return null;
+  const p = JSON.parse(raw) as PendingStartOver;
+  return { startOverAt: p.startOverAt, email: p.email };
+}
+
 /** Erases the cloud copy, logs out every device and starts a new key chain
  * with this device alone. Local data stays and is uploaded again. A device
  * that lost everything doesn't know the account's key version: the server
- * names the next one once the code checks out, and this tries again. */
-export async function finishStartOver(ctx: V2Context, emailInput: string, code: string): Promise<{ recoveryKey: string }> {
+ * names the next one once the code checks out, and this tries again. Under
+ * a server delay (D6) it schedules instead, and returns when to come back. */
+export async function finishStartOver(ctx: V2Context, emailInput: string, code: string): Promise<StartOverResult> {
   const email = normalizeEmail(emailInput);
   let keyVersion = (getMeta(ctx.db, "v2_trust") ? JSON.parse(getMeta(ctx.db, "v2_trust")!).keyVersion : 0) + 1;
   for (let attempt = 0; ; attempt++) {
@@ -680,7 +717,7 @@ export async function finishStartOver(ctx: V2Context, emailInput: string, code: 
   }
 }
 
-async function startOverAt(ctx: V2Context, email: string, code: string, keyVersion: number): Promise<{ recoveryKey: string }> {
+async function startOverAt(ctx: V2Context, email: string, code: string, keyVersion: number): Promise<StartOverResult> {
   const { secrets, entry } = await newIdentity(ctx);
   const account = newSignKey();
   const recoveryKey = randomBytes(32);
@@ -699,6 +736,29 @@ async function startOverAt(ctx: V2Context, email: string, code: string, keyVersi
     wrappedRecovery: toBase64(wrapRecoveryBundle(bundle, bundleBytes, account.seed)),
     envelope: { data: toBase64(env.data), seed: toBase64(env.seed) },
   });
+  if ("scheduled" in res) {
+    // The server wants a cancellable delay (D6). Keep this device's keys and
+    // the new-account material so continueStartOver can finish without a new
+    // code, and let the owner's other devices cancel it meanwhile.
+    await secrets.save();
+    const pending: PendingStartOver = {
+      email,
+      startOverAt: res.startOverAt,
+      keyVersion,
+      accountSeed: toBase64(account.seed),
+      accountPub: toBase64(account.pub),
+      recoveryKey: toBase64(recoveryKey),
+      listBytes: signed.listBytes,
+      listSig: signed.listSig,
+      bundleBytes: toBase64(bundleBytes),
+      sealedSeed: toBase64(env.seed),
+      chainHead: toBase64(head),
+      deviceId: entry.id,
+      signPub: toBase64(entry.signPub),
+    };
+    setMeta(ctx.db, PENDING_KEY, JSON.stringify(pending));
+    return { scheduled: true, startOverAt: res.startOverAt };
+  }
   // Linking again after a reset clears the old marks (4.7): join() does.
   setUntrusted(ctx.db, null);
   await join(ctx, {
@@ -712,6 +772,63 @@ async function startOverAt(ctx: V2Context, email: string, code: string, keyVersi
     wantHandoff: false,
   });
   return { recoveryKey: formatRecoveryKey(recoveryKey) };
+}
+
+/** Finishes a scheduled start over (D6) once its delay has elapsed. Proves
+ * this device holds the new account key by signing, then installs and
+ * joins. Still waiting → when to come back; cancelled from a linked device
+ * → throws start_over_cancelled and forgets the pending state. */
+export async function continueStartOver(ctx: V2Context): Promise<StartOverResult> {
+  const raw = getMeta(ctx.db, PENDING_KEY);
+  if (!raw) throw new Error("There's no start over waiting on this device.");
+  const p = JSON.parse(raw) as PendingStartOver;
+  const accountSeed = fromBase64(p.accountSeed);
+  const accountPub = fromBase64(p.accountPub);
+  let res;
+  try {
+    res = await finalizeWithClock(ctx, accountPub, accountSeed);
+  } catch (e) {
+    if (e instanceof SyncV2Error && e.code === "start_over_cancelled") setMeta(ctx.db, PENDING_KEY, null);
+    throw e;
+  }
+  if ("scheduled" in res) return { scheduled: true, startOverAt: res.startOverAt };
+
+  const device = await ctx.secrets.getDevice();
+  if (!device || device.deviceId !== p.deviceId) throw new Error("This device's sync keys are gone. Start over again.");
+  const secrets: NewDevice = { ...device, save: async () => {} };
+  setUntrusted(ctx.db, null);
+  await join(ctx, {
+    secrets,
+    account: { accountId: res.accountId, email: p.email },
+    trust: { accountPub: p.accountPub, keyVersion: p.keyVersion, listVersion: 1, listBytes: p.listBytes, listSig: p.listSig, chainHeads: { [p.keyVersion]: p.chainHead }, seenDevices: { [p.deviceId]: p.signPub } },
+    bundleBytes: fromBase64(p.bundleBytes),
+    sealedSeed: fromBase64(p.sealedSeed),
+    keyVersion: p.keyVersion,
+    cursor: res.cursor,
+    wantHandoff: false,
+  });
+  setMeta(ctx.db, PENDING_KEY, null);
+  return { recoveryKey: formatRecoveryKey(fromBase64(p.recoveryKey)) };
+}
+
+/** Signs and posts a finalize, retrying once on clock skew with the
+ * server's time (the finalize endpoint is public, so it has no access to
+ * the API's single-flight retry). */
+async function finalizeWithClock(ctx: V2Context, accountPub: Uint8Array, accountSeed: Uint8Array) {
+  for (let attempt = 0, offset = 0; ; attempt++) {
+    const ts = nowOf(ctx) + offset;
+    try {
+      return await ctx.api.startOverFinalize({ accountPublicKey: toBase64(accountPub), ts, sig: toBase64(signEd25519(accountSeed, startOverFinalizeMessage(accountPub, ts))) });
+    } catch (e) {
+      if (attempt >= 1 || !(e instanceof SyncV2Error) || e.code !== "clock_skew" || typeof e.body.serverTime !== "number") throw e;
+      offset = e.body.serverTime - nowOf(ctx);
+    }
+  }
+}
+
+/** A linked device cancels a scheduled start over (D6). */
+export async function cancelPendingStartOver(ctx: V2Context) {
+  await ctx.api.cancelStartOver();
 }
 
 /** Deletes the account and its relay data. Local data stays. */

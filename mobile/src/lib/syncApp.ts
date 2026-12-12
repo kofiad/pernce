@@ -1,7 +1,8 @@
 // Everything the app uses from sync, loaded only through syncApp()
-// (lib/syncFeature.ts) in the personal build. Importing this registers the
-// background task, which must happen before the first render.
+// (lib/syncFeature.ts) in the personal build. Importing these registers the
+// background sync and push tasks, which must happen before the first render.
 import "./backgroundSync";
+import "./push";
 
 export { requestSync, syncBackupSource, syncV2, timeAgo } from "./syncV2";
 export { SyncRuntime } from "../components/SyncRuntime";

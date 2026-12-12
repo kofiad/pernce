@@ -960,7 +960,7 @@ Who can do what:
 
 | Attacker has | Result |
 |---|---|
-| Email only | Can't add a device to the account: that needs `accountSign`, which exists only inside bundles. **Can start over** (4.7), which wipes the cloud copy and logs out every device at once. That is an availability risk, as in v1. The data stays on the devices. A cancellable delay is added before sync goes public (D6). |
+| Email only | Can't add a device to the account: that needs `accountSign`, which exists only inside bundles. **Can start over** (4.7), which wipes the cloud copy and logs out every device. That is an availability risk, as in v1. The data stays on the devices. On the public relay it runs only after a 72-hour delay that any linked device can cancel (D6). |
 | Recovery key only | Can't get `wrappedRecovery`: that needs the email code. |
 | Email and recovery key | Gets in and can log out every device. Same as today, and as WhatsApp's backup key plus phone number. |
 | A stolen **locked** phone | Nothing beyond the local data the OS protects: sensitive sync actions need the account key, which only the phone's unlock releases (D10), on the phone and in the server's copy of its envelope. The owner removes it from another device. Background sync keeps it authenticating until then. |
@@ -976,8 +976,9 @@ account key is the only way forward.
 1. `POST /start-over {email}` emails a code.
 2. The device makes a new account key, data key and recovery key, and calls
    `POST /start-over/finish {email, code, accountPublicKey, list (version
-   1, only itself), envelope (both parts), wrappedRecovery}`. It runs at once, with no
-   delay (D6). The server:
+   1, only itself), envelope (both parts), wrappedRecovery}`. Where the
+   server has a start-over delay (D6, step 5) this only schedules it;
+   otherwise, and once the delay has passed, the server:
    - wipes the batches, handoffs, transitions and devices in one
      `runBatch`;
    - sets `keyVersion + 1`, with **no** transition signature: the chain is
@@ -1000,12 +1001,37 @@ account key is the only way forward.
    after 90 days). Local data is untouched everywhere, and the devices can
    link to the new account.
 
-No delay, because sync has one user today: the owner of the personal
-instance. The cost is that whoever controls the email can wipe the cloud
-copy and log out every device at once, as in v1 (the data stays on the
-devices). **Before sync goes public**, add a delay that any linked device
-can cancel (for example 72 hours). That item goes on the owner's checklist
-in `docs/web-deployment.md` (phase 7).
+5. **The delay (D6).** `SYNC_START_OVER_DELAY_MS` sets it: 0 (the default)
+   runs a start over at once, which suits the single-user personal
+   instance; the public relay sets 72 hours (`web/wrangler.jsonc`). With a
+   delay, `start-over/finish` keeps the whole new-account material in a
+   `sync_pending_start_over` row (one per account; a new request replaces
+   it and restarts the timer), answers `{scheduled: true, startOverAt}`,
+   emails the owner when it will run, and silently wakes the linked
+   devices. Until then nothing is erased and every linked device keeps
+   working:
+   - Token and pull responses carry `startOverAt`, so every linked device
+     shows "A start over is scheduled" with **Cancel the start over**
+     (`POST /start-over/cancel`, any linked device). Cancelling drops the
+     row and emails the owner.
+   - The requesting device keeps its new keys and the new-account material
+     on the device, and finishes with `POST /start-over/finalize
+     {accountPublicKey, ts, sig}`, signed with the new account key over
+     `enc("pernce-start-over-finalize-v1", accountPub, ts)` (it is in no
+     account yet, so no token; ±2 minutes, like auth). Before the time it
+     answers `scheduled` again; after it, it runs step 2 with the stored
+     material and answers the joined account; if a linked device
+     cancelled, `start_over_cancelled` (409), and the device forgets it.
+   - The daily cron runs any start over past its time whose device never
+     came back (the stored material is the requester's, so the requester
+     can sign in afterwards; its late finalize answers the joined
+     account). A row that can no longer install (a linked device rotated
+     in the meantime, so the key version moved) is dropped.
+
+So whoever controls the email can still wipe the cloud copy and log out
+every device, as in v1 (the data stays on the devices), but on the public
+relay only after 72 hours in which any linked device can stop it. An owner
+who really lost every device waits the 72 hours.
 
 ### 4.8 Everyday tasks under v2
 
@@ -1069,9 +1095,9 @@ New:
   Mitigations: the approver's confirm screen with the device's name and
   platform, the new device's "Join the account of …?" confirmation, the
   matching code in mode 2, the 3-minute expiry, and the email notice.
-- **Start over by whoever controls the email** wipes the cloud copy at
-  once, as in v1 (4.7). A cancellable delay is added before sync goes
-  public (D6).
+- **Start over by whoever controls the email** wipes the cloud copy, as
+  in v1 (4.7). On the public relay only after a 72-hour delay that any
+  linked device can cancel (D6); the personal instance runs it at once.
 - **A removed device working with the server** can forge a recovery wrap
   until the next "New recovery key" (4.6).
 - **What the server can no longer do on its own:**
@@ -1739,9 +1765,9 @@ bug's cause.
   without a delay whoever controls the email can wipe the cloud copy and
   log out every device at once. *Settled: no delay in v2.* Sync has one
   user (the owner of the personal instance), and the public deployment has
-  no sync users. **Revisit before sync goes public:** a delay (for example
-  72 hours) that any linked device can cancel. It is on the owner's
-  checklist (phase 7).
+  no sync users. **Revised 2026-12-12 (#33): built.** A delay that any
+  linked device can cancel, set by `SYNC_START_OVER_DELAY_MS`: 72 hours on
+  the public relay, none on the personal instance (4.7, step 5).
 - **D7. Linking when neither device has a camera** (web to web).
   *Settled: v3.* In v2, link through a phone or recover. v3 adds a typed
   code protected by a PAKE (CPace over ristretto255, which `@noble/curves`

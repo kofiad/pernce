@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { and, count, eq, gt, lt, sql } from "drizzle-orm";
-import { authMessage, deleteAccountMessage, diffDeviceLists, SYNC_V2_LIMITS, type DeviceEntry } from "@pernce/core/syncKeys";
-import { type RecoverConfirmResponse, type TokenResponse, type VerifyResponse, type JoinedResponse } from "@pernce/core/syncWire";
+import { authMessage, deleteAccountMessage, diffDeviceLists, parseDeviceList, startOverFinalizeMessage, SYNC_V2_LIMITS, type DeviceEntry } from "@pernce/core/syncKeys";
+import { type RecoverConfirmResponse, type TokenResponse, type VerifyResponse, type JoinedResponse, type StartOverFinishResponse } from "@pernce/core/syncWire";
 import {
   emailCodes,
   syncAccounts,
@@ -11,9 +11,11 @@ import {
   syncHandoffs,
   syncKeyTransitions,
   syncLinks,
+  syncPendingStartOver,
   syncResetDevices,
   type EMAIL_CODE_PURPOSES,
   type SyncAccount,
+  type SyncPendingStartOver,
 } from "../db/schema";
 import { runBatch } from "../db/batch";
 import { createRateLimiter } from "../lib/rate-limit";
@@ -32,13 +34,16 @@ import {
   loadAccount,
   notify,
   versionsUnchanged,
+  wakeDevices,
 } from "./common";
 import {
   alreadyRegisteredMessage,
   recoverCodeMessage,
   recoveredMessage,
   startedOverMessage,
+  startOverCancelledMessage,
   startOverCodeMessage,
+  startOverScheduledMessage,
   verifyEmailMessage,
 } from "./email";
 import {
@@ -50,10 +55,13 @@ import {
   invalidCode,
   invalidList,
   invalidSignature,
+  keyChanged,
+  notFound,
   rateLimited,
+  startOverCancelled,
 } from "./errors";
 import { bytes, verifyEd25519 } from "./signatures";
-import { createAccessToken, hashEmailCode, hashOpaqueToken, newEmailCode, newOpaqueToken } from "./tokens";
+import { createAccessToken, hashEmailCode, hashOpaqueToken, newEmailCode, newOpaqueToken, type AccessClaims } from "./tokens";
 
 /** Accounts, device authentication, recovery and start over for sync v2
  * (docs/sync-v2-plan.md 4.2, 4.3, 4.6, 4.7). There are no passwords: a
@@ -351,9 +359,33 @@ export async function startOver(email: string, ip: string, ctx: SyncContext): Pr
 
 export type StartOverInput = VerifyInput;
 
-/** Wipes the relay, the transitions and the devices, and starts a new key
- * chain at keyVersion + 1 with this device alone. Runs at once (D6). */
-export async function startOverFinish(input: StartOverInput, ctx: SyncContext): Promise<JoinedResponse> {
+/** The whole new-account material a start over installs, parsed once from
+ * the request and, under a delay, read back from the pending row. */
+type StartOverMaterial = {
+  accountPublicKey: string;
+  keyVersion: number;
+  listBytes: string;
+  listSig: string;
+  wrappedRecovery: string;
+  envelope: { data: string; seed: string };
+};
+
+const pendingMaterial = (p: SyncPendingStartOver): StartOverMaterial => ({
+  accountPublicKey: p.accountPublicKey,
+  keyVersion: p.keyVersion,
+  listBytes: p.deviceList,
+  listSig: p.deviceListSig,
+  wrappedRecovery: p.wrappedRecovery,
+  envelope: { data: p.envelopeData, seed: p.envelopeSeed },
+});
+
+/** Validates a start over, then either runs it at once (the default, and
+ * right for the single-user personal instance) or, where
+ * SYNC_START_OVER_DELAY_MS is set, schedules it and lets any linked device
+ * cancel it until then (D6, 4.7). The requesting device finishes a
+ * scheduled one with /start-over/finalize once the delay elapses; the
+ * daily cron is the backstop if it never returns. */
+export async function startOverFinish(input: StartOverInput, ctx: SyncContext): Promise<StartOverFinishResponse> {
   const account = await findByEmail(ctx, input.email);
   if (!account) throw invalidCode();
   const pub = accountKey(input.accountPublicKey);
@@ -371,18 +403,56 @@ export async function startOverFinish(input: StartOverInput, ctx: SyncContext): 
   if (!(await deviceIsFree(ctx, device.id))) throw badRequest("That device id is already in use. Make a new one.");
   await consumeCode(input.email, "start_over", input.code, ctx);
 
+  const material: StartOverMaterial = { accountPublicKey: input.accountPublicKey, keyVersion, listBytes, listSig, wrappedRecovery: input.wrappedRecovery, envelope: input.envelope };
+
+  if (ctx.config.startOverDelayMs > 0) {
+    const startOverAt = new Date(ctx.now() + ctx.config.startOverDelayMs);
+    const set = {
+      accountPublicKey: material.accountPublicKey,
+      keyVersion: material.keyVersion,
+      deviceList: material.listBytes,
+      deviceListSig: material.listSig,
+      wrappedRecovery: material.wrappedRecovery,
+      deviceId: device.id,
+      envelopeData: material.envelope.data,
+      envelopeSeed: material.envelope.seed,
+      startOverAt,
+      createdAt: new Date(ctx.now()),
+    };
+    // A fresh request replaces any pending one and resets the timer.
+    await ctx.db
+      .insert(syncPendingStartOver)
+      .values({ accountId: account.id, ...set })
+      .onConflictDoUpdate({ target: syncPendingStartOver.accountId, set });
+    await notify(ctx, account.email, startOverScheduledMessage(startOverAt.getTime()));
+    // The requesting device isn't in the account yet, so every current
+    // (linked) device is woken to surface the cancel prompt.
+    await wakeDevices(ctx, account.id, device.id);
+    return { scheduled: true, startOverAt: startOverAt.getTime() };
+  }
+  return executeStartOver(ctx, account, material);
+}
+
+/** Wipes the relay, the transitions, the devices and any pending row, and
+ * starts a new key chain at keyVersion + 1 with the given device alone.
+ * Shared by the immediate path, /start-over/finalize and the cron. The
+ * caller passes a freshly loaded account; the guard rejects the install if
+ * the key moved since the material was signed (a linked device rotated). */
+async function executeStartOver(ctx: SyncContext, account: SyncAccount, m: StartOverMaterial): Promise<JoinedResponse> {
+  if (account.keyVersion + 1 !== m.keyVersion) throw keyChanged();
+  const device = parseDeviceList(bytes(m.listBytes, "deviceList"), { checkKeys: false }).devices[0];
   const now = new Date(ctx.now());
   const old = await ctx.db.select({ id: syncDevices.id }).from(syncDevices).where(eq(syncDevices.accountId, account.id));
   try {
     await runBatch(ctx.db, [
-      guardedAccountUpdate(ctx, account.id, "key_version", keyVersion, eq(syncAccounts.keyVersion, account.keyVersion), {
-        accountPublicKey: input.accountPublicKey,
+      guardedAccountUpdate(ctx, account.id, "key_version", m.keyVersion, eq(syncAccounts.keyVersion, account.keyVersion), {
+        accountPublicKey: m.accountPublicKey,
         keyCreatedAt: now,
-        deviceList: listBytes,
-        deviceListSig: listSig,
+        deviceList: m.listBytes,
+        deviceListSig: m.listSig,
         listVersion: 1,
         needsRotation: false,
-        wrappedRecovery: input.wrappedRecovery,
+        wrappedRecovery: m.wrappedRecovery,
         prunedSeq: sql`${syncAccounts.seq}`,
         storageBytes: 0,
         recoverTokenHash: null,
@@ -390,20 +460,74 @@ export async function startOverFinish(input: StartOverInput, ctx: SyncContext): 
         resetAt: now,
       }),
       ...wipeAccountData(ctx, account.id),
+      ctx.db.delete(syncPendingStartOver).where(eq(syncPendingStartOver.accountId, account.id)),
       ...old.map((d) =>
         ctx.db
           .insert(syncResetDevices)
           .values({ deviceId: d.id, accountId: account.id, resetAt: now })
           .onConflictDoUpdate({ target: syncResetDevices.deviceId, set: { accountId: account.id, resetAt: now } }),
       ),
-      insertDevice(ctx, account.id, device, input.envelope, now),
+      insertDevice(ctx, account.id, device, m.envelope, now),
     ]);
   } catch (err) {
-    if (isGuardFailure(err, "key_version")) throw invalidCode();
+    if (isGuardFailure(err, "key_version")) throw keyChanged();
     throw err;
   }
   await notify(ctx, account.email, startedOverMessage());
   return { accountId: account.id, cursor: account.seq };
+}
+
+/** The recovering device returns once a scheduled start over's delay has
+ * elapsed (D6). It proves it holds the new account key by signing, since
+ * it is in no account yet. Still waiting → scheduled again; done (or the
+ * cron already ran it) → the joined account; cancelled → an error. */
+export async function startOverFinalize(input: { accountPublicKey: string; ts: number; sig: string }, ctx: SyncContext): Promise<StartOverFinishResponse> {
+  const pub = accountKey(input.accountPublicKey);
+  if (Math.abs(input.ts - ctx.now()) > SYNC_V2_LIMITS.authSkewMs) {
+    throw new SyncHttpError(400, "clock_skew", "This device's clock is off. Retry with the server's time.", { serverTime: ctx.now() });
+  }
+  if (!(await verifyEd25519(bytes(input.sig, "sig", 64), startOverFinalizeMessage(pub, input.ts), pub))) throw invalidSignature("start over");
+  const [pending] = await ctx.db.select().from(syncPendingStartOver).where(eq(syncPendingStartOver.accountPublicKey, input.accountPublicKey)).limit(1);
+  if (pending) {
+    if (pending.startOverAt.getTime() > ctx.now()) return { scheduled: true, startOverAt: pending.startOverAt.getTime() };
+    return executeStartOver(ctx, await loadAccount(ctx, pending.accountId), pendingMaterial(pending));
+  }
+  // No pending row: the cron may already have installed this key, in which
+  // case the device is in the account and can join; otherwise a linked
+  // device cancelled it.
+  const [account] = await ctx.db.select().from(syncAccounts).where(eq(syncAccounts.accountPublicKey, input.accountPublicKey)).limit(1);
+  if (account) return { accountId: account.id, cursor: account.seq };
+  throw startOverCancelled();
+}
+
+/** A linked device cancels a scheduled start over before its delay elapses
+ * (D6): the pending row is dropped and the owner and the other devices are
+ * told. */
+export async function cancelStartOver(claims: AccessClaims, ctx: SyncContext): Promise<void> {
+  const deleted = await ctx.db.delete(syncPendingStartOver).where(eq(syncPendingStartOver.accountId, claims.accountId)).returning({ accountId: syncPendingStartOver.accountId });
+  if (deleted.length === 0) throw notFound("scheduled start over");
+  const account = await loadAccount(ctx, claims.accountId);
+  await notify(ctx, account.email, startOverCancelledMessage());
+  await wakeDevices(ctx, claims.accountId, claims.deviceId);
+}
+
+/** The cron backstop (relay.ts): runs any scheduled start over whose delay
+ * has elapsed, in case the requesting device never returned. A pending row
+ * that can no longer install (the account key moved, or the account is
+ * gone) is dropped so it doesn't wedge the prune. */
+export async function finalizeDueStartOvers(ctx: SyncContext): Promise<number> {
+  const due = await ctx.db.select().from(syncPendingStartOver).where(lt(syncPendingStartOver.startOverAt, new Date(ctx.now())));
+  let done = 0;
+  for (const pending of due) {
+    try {
+      await executeStartOver(ctx, await loadAccount(ctx, pending.accountId), pendingMaterial(pending));
+      done++;
+    } catch (err) {
+      console.error("Couldn't finalize a scheduled start over:", err);
+      await ctx.db.delete(syncPendingStartOver).where(eq(syncPendingStartOver.accountId, pending.accountId));
+    }
+  }
+  return done;
 }
 
 /** Every row an account holds besides itself, children first (there is
@@ -434,6 +558,7 @@ export async function deleteAccountRows(ctx: SyncContext, accountId: string) {
   const account = await loadAccount(ctx, accountId);
   await runBatch(ctx.db, [
     ...wipeAccountData(ctx, accountId),
+    ctx.db.delete(syncPendingStartOver).where(eq(syncPendingStartOver.accountId, accountId)),
     ctx.db.delete(syncResetDevices).where(eq(syncResetDevices.accountId, accountId)),
     ctx.db.delete(emailCodes).where(eq(emailCodes.email, account.email)),
     ctx.db.delete(syncAccounts).where(eq(syncAccounts.id, accountId)),

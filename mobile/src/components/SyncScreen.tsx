@@ -8,8 +8,8 @@ import { useData } from "../lib/hooks";
 import { requestSync, rotationDue, syncV2, timeAgo } from "../lib/syncV2";
 import { useTheme } from "../lib/theme";
 import { countOutbox } from "../sync/outbox";
-import { deleteCloudAccount, forget, leave, newRecoveryKey, removeDevices, rotate } from "../sync/v2/account";
-import { clearV2, getTrust, getV2Status, setUntrusted, setV2State } from "../sync/v2/store";
+import { cancelPendingStartOver, deleteCloudAccount, forget, leave, newRecoveryKey, removeDevices, rotate } from "../sync/v2/account";
+import { clearV2, getScheduledStartOverAt, getTrust, getV2Status, setUntrusted, setV2State } from "../sync/v2/store";
 import { Intro, RecoveryKeyView, syncMessage, WarnCard } from "./SyncParts";
 import { Actions, Button, Card, ConfirmDialog, ErrorCard, Group, GroupLabel, IconButton, Inline, InsetNote, NavHeader, Row, Screen, T } from "./ui";
 
@@ -38,6 +38,7 @@ export function SyncScreen() {
     return t ? parseDeviceList(fromBase64(t.listBytes)).devices.length : 0;
   });
   const backedUpAt = useData(() => lastEncryptedBackup());
+  const startOverAt = useData(() => getScheduledStartOverAt(db));
 
   async function run(label: string, fn: () => Promise<void>) {
     setBusy(label);
@@ -176,6 +177,27 @@ export function SyncScreen() {
   return (
     <Screen narrow>
       {header}
+      {startOverAt ? (
+        <Card style={{ marginTop: 8, marginBottom: 8, borderColor: c.warning }}>
+          <T variant="label" style={{ marginBottom: 4 }}>
+            A start over is scheduled
+          </T>
+          <T variant="caption" color={c.mute} style={{ marginBottom: 12 }}>
+            On {new Date(startOverAt).toLocaleString()}, your cloud copy will be erased and every device logged out. If this wasn’t you, cancel it now.
+          </T>
+          <Button
+            label="Cancel the start over"
+            small
+            loading={busy === "cancel-start-over"}
+            onPress={() =>
+              run("cancel-start-over", async () => {
+                await cancelPendingStartOver(syncV2);
+                await requestSync();
+              })
+            }
+          />
+        </Card>
+      ) : null}
       {renew && !web ? (
         <Card style={{ marginTop: 8, marginBottom: 8 }}>
           <T variant="label" style={{ marginBottom: 4 }}>

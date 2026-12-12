@@ -3,7 +3,7 @@ import { deviceListFreshness, deviceListSigMessage, parseDeviceList, type Device
 import { ed25519PublicKeyProblem } from "@pernce/core/ed25519Checks";
 import { toBase64 } from "@pernce/core/bytes";
 import { type AccountState, type SignedListWire } from "@pernce/core/syncWire";
-import { syncAccounts, syncDevices, syncHandoffs, type SyncAccount } from "../db/schema";
+import { syncAccounts, syncDevices, syncHandoffs, syncPendingStartOver, type SyncAccount } from "../db/schema";
 import type { EmailMessage } from "./email";
 import type { SyncContext } from "./context";
 import { badRequest, invalidList, invalidSignature, unauthorized } from "./errors";
@@ -34,12 +34,18 @@ export async function openHandoffRequests(ctx: SyncContext, accountId: string): 
 }
 
 export async function accountState(ctx: SyncContext, account: SyncAccount): Promise<AccountState> {
+  const [pending] = await ctx.db
+    .select({ at: syncPendingStartOver.startOverAt })
+    .from(syncPendingStartOver)
+    .where(eq(syncPendingStartOver.accountId, account.id))
+    .limit(1);
   return {
     keyVersion: account.keyVersion,
     listVersion: account.listVersion,
     needsRotation: account.needsRotation,
     keyCreatedAt: account.keyCreatedAt.getTime(),
     handoffRequests: await openHandoffRequests(ctx, account.id),
+    startOverAt: pending ? pending.at.getTime() : null,
   };
 }
 
@@ -136,5 +142,28 @@ export async function notify(ctx: SyncContext, to: string, message: EmailMessage
     await ctx.mail(to, message);
   } catch (err) {
     console.error("Couldn't send a sync notice:", err);
+  }
+}
+
+/** Silently wakes the account's other devices after `exceptDeviceId`
+ * stores a batch (#32), so they sync without fast polling. Reads the other
+ * devices' push tokens, pushes to them, and clears any Expo reports as
+ * stale. Best-effort: it never throws, so a push problem can't fail the
+ * batch, and it does nothing (no HTTP call) when no other device has a
+ * token. */
+export async function wakeDevices(ctx: SyncContext, accountId: string, exceptDeviceId: string): Promise<void> {
+  try {
+    const rows = await ctx.db
+      .select({ token: syncDevices.pushToken })
+      .from(syncDevices)
+      .where(and(eq(syncDevices.accountId, accountId), isNotNull(syncDevices.pushToken), sql`${syncDevices.id} <> ${exceptDeviceId}`));
+    const tokens = rows.map((r) => r.token).filter((t): t is string => t !== null);
+    if (tokens.length === 0) return;
+    const { invalidTokens } = await ctx.push(tokens);
+    if (invalidTokens.length > 0) {
+      await ctx.db.update(syncDevices).set({ pushToken: null }).where(and(eq(syncDevices.accountId, accountId), inArray(syncDevices.pushToken, invalidTokens)));
+    }
+  } catch (err) {
+    console.error("Couldn't wake devices:", err);
   }
 }

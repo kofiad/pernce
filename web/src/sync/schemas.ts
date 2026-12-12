@@ -57,6 +57,17 @@ export const signedListSchema = z.object(signedList);
 
 export const headSchema = z.object({ keyVersion: version, chainHead: b64(32), sig: b64(64) });
 
+/** An Expo push token, `ExponentPushToken[...]` or `ExpoPushToken[...]`, or
+ * null to clear it (#32). The server never parses it; it only hands it back
+ * to Expo. */
+export const pushTokenSchema = z.object({
+  token: z
+    .string()
+    .regex(/^Expo(nent)?PushToken\[[A-Za-z0-9._-]+\]$/, "must be an Expo push token")
+    .max(200)
+    .nullable(),
+});
+
 export const rotateSchema = z.object({
   fromVersion: version,
   pulledSeq: z.int().min(0),
@@ -99,6 +110,7 @@ export const startOverFinishSchema = z.object({
   wrappedRecovery,
   envelope,
 });
+export const startOverFinalizeSchema = z.object({ accountPublicKey: key32, ts: ms, sig: b64(64) });
 
 export const postBatchSchema = z.object({ keyVersion: version, ciphertext: b64(RELAY_LIMITS.batchBytes) });
 

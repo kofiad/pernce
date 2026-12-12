@@ -16,7 +16,7 @@ import type { AdminKey, DeviceKeys, V2Context, V2SecretStore } from "../sync/v2/
 import { rawSecretStore } from "../sync/v2/rawDeviceKeys";
 import { webCryptoKeysSupported, webCryptoSecretStore } from "./webDeviceKeys";
 import { runSyncV2, type V2SyncResult } from "../sync/v2/engine";
-import { getCursor, getV2Account, getV2State, getV2Status, setV2State } from "../sync/v2/store";
+import { getCursor, getV2Account, getV2State, getV2Status, setScheduledStartOverAt, setV2State } from "../sync/v2/store";
 import { loadBundle } from "../sync/v2/trust";
 import { SYNC_URL } from "./syncFeature";
 
@@ -187,6 +187,11 @@ export const syncV2: V2Context = {
       setV2State(db, reason === "device_removed" ? "removed" : "account_reset");
       notifyChange();
     },
+    onState: (state) => {
+      // A start over scheduled on the account (D6): surface it so a linked
+      // device can cancel it before its delay elapses.
+      setScheduledStartOverAt(db, state.startOverAt ?? null);
+    },
     lock: signLock(),
   }),
 };
@@ -224,22 +229,25 @@ export function requestSync(opts: { foreground?: boolean } = {}): Promise<V2Sync
 export const rotationDue = (): "needs_rotation" | "monthly" | null => getMeta(db, ROTATION_DUE) as "needs_rotation" | "monthly" | null;
 
 const DEBOUNCE_MS = 1000;
-/** Fast while something is happening, then a slow fallback poll: devices
- * wake each other with silent push later (#32). */
-const pollDelay = (idleMs: number) => (idleMs < 2 * 60_000 ? 10_000 : 60_000);
+/** Devices wake each other with silent push now (#32), and this device
+ * syncs on open, on foreground and after an edit, so the foreground poll is
+ * only a fallback for when push doesn't arrive: a steady 60 s. On the web,
+ * which has no push, this is the only cross-device cadence, and it runs
+ * only while the page is visible (the poll checks AppState below, which
+ * react-native-web drives from the page's visibility). */
+const FALLBACK_POLL_MS = 60_000;
 
-/** Sync on start, on returning to the app, on a timer while it's open, and
- * shortly after local writes. Mounted once at the root (SyncRuntime). */
+/** Sync on start, on returning to the app, shortly after local writes, and
+ * on a 60 s fallback timer while the app is open (a silent push covers the
+ * cross-device case; #32). Mounted once at the root (SyncRuntime). */
 export function useSyncTriggers(state: string) {
   useEffect(() => {
     if (state !== "on" && state !== "keys_expired") return;
     let stopped = false;
-    let lastActivity = Date.now();
     let poll: ReturnType<typeof setTimeout> | undefined;
     const run = async () => {
       try {
-        const result = await requestSync({ foreground: true });
-        if (result?.ok && result.pulled + result.pushed > 0) lastActivity = Date.now();
+        await requestSync({ foreground: true });
       } catch (e) {
         console.warn("Couldn't start a sync", e);
       }
@@ -249,10 +257,9 @@ export function useSyncTriggers(state: string) {
       poll = setTimeout(async () => {
         if (AppState.currentState === "active") await run();
         if (!stopped) schedule();
-      }, pollDelay(Date.now() - lastActivity));
+      }, FALLBACK_POLL_MS);
     };
     const wake = () => {
-      lastActivity = Date.now();
       void run();
       schedule();
     };
@@ -269,7 +276,6 @@ export function useSyncTriggers(state: string) {
       clearTimeout(timer);
       timer = setTimeout(() => {
         if (getV2State(db) !== "on" || (!hasOutbox(db) && getV2Status(db).outbox === 0)) return;
-        lastActivity = Date.now();
         void run();
       }, DEBOUNCE_MS);
     });

@@ -42,7 +42,10 @@
     // service should allow.
     "SYNC_MAX_USERS": "100",
     // The audience devices sign auth requests for (docs/sync-v2-plan.md 4.3).
-    "SYNC_PUBLIC_ORIGIN": "https://api.pernce.com"
+    "SYNC_PUBLIC_ORIGIN": "https://api.pernce.com",
+    // D6: a start over waits 72 hours, cancellable from any linked device,
+    // since the email code alone could otherwise wipe the relay (4.7).
+    "SYNC_START_OVER_DELAY_MS": "259200000"
   }
   // Secrets, set with `wrangler secret put <NAME>` (never in this file):
   // SESSION_SECRET, SMTP_USER, SMTP_PASSWORD. CRON_SECRET only if the

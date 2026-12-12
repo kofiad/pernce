@@ -35,7 +35,9 @@ export type SyncV2ErrorCode =
   | "link_taken"
   /** 410: the cursor is older than the oldest kept batch */
   | "cursor_expired"
-  | "handoff_taken";
+  | "handoff_taken"
+  /** 409: a scheduled start over was cancelled from a linked device (D6) */
+  | "start_over_cancelled";
 
 export type SyncV2Error = { error: SyncV2ErrorCode; message: string; serverTime?: number };
 
@@ -49,6 +51,9 @@ export type AccountState = {
   keyCreatedAt: number;
   /** devices waiting for a handoff that nobody is answering yet */
   handoffRequests: string[];
+  /** ms, when a scheduled start over will run, so every linked device can
+   * surface it and cancel it (D6, 4.7); absent when none is pending */
+  startOverAt?: number | null;
 };
 
 export type EnvelopeWire = { data: B64; seed: B64 };
@@ -179,10 +184,24 @@ export type StartOverFinishRequest = SignedListWire & {
   envelope: EnvelopeWire;
 };
 
+/** A start over either runs at once (no delay, or the delay has elapsed),
+ * returning the joined account, or it is scheduled for `startOverAt` ms,
+ * when any linked device could still cancel it (D6, 4.7). */
+export type StartOverScheduled = { scheduled: true; startOverAt: number };
+export type StartOverFinishResponse = JoinedResponse | StartOverScheduled;
+
+/** POST /start-over/finalize: the recovering device returns once the delay
+ * has elapsed and proves it holds the new account key (D6). */
+export type StartOverFinalizeRequest = { accountPublicKey: B64; ts: number; sig: B64 };
+
 // ---- the relay (4.10, 4.11) ----
 
 export type PostBatchRequest = { keyVersion: number; ciphertext: B64 };
 export type PostBatchResponse = { seq: number };
+
+/** Registers (or clears, with null) this device's Expo push token, so the
+ * server can silently wake it after another device stores a batch (#32). */
+export type PushTokenRequest = { token: string | null };
 
 export type BatchWire = { seq: number; keyVersion: number; deviceId: string; ciphertext: B64 };
 

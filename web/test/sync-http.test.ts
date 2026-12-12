@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { describe, test } from "node:test";
+import { eq } from "drizzle-orm";
 import { toBase64 } from "@pernce/core/bytes";
 import { authBody, b64, envelope, linkRequestOf, newDevice, newLinkId, newSigner, signedList } from "../scripts/sync-client";
+import { syncDevices } from "../src/db/schema";
 import { SYNC_AUDIENCE, testApp } from "./helpers";
 
 /** The sync v2 routes over HTTP: paths, methods, status codes, bodies and
@@ -118,6 +120,76 @@ describe("sync v2 API over HTTP", async () => {
     const after = await t.request("/api/sync/keys", { headers: bearer(access) });
     assert.equal(after.status, 403);
     assert.equal((await after.json()).error, "device_removed");
+  });
+});
+
+/** #32: push-token registration, and the silent wake the server sends to an
+ * account's other devices after a batch is stored. */
+describe("silent push on batch (#32)", async () => {
+  const t = await testApp();
+  const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+  const email = "push@example.com";
+  const account = newSigner();
+  const A = newDevice("iPhone", "ios", t.clock.now);
+  const aToken = "ExponentPushToken[AAAAAAAAAAAAAAAAAAAAAA]";
+  const bToken = "ExponentPushToken[BBBBBBBBBBBBBBBBBBBBBB]";
+  const bId = randomUUID();
+  let accountId = "";
+  let access = "";
+
+  test("set up an account and a token for device A", async () => {
+    await t.json("POST", "/api/sync/signup", { email }, { "x-real-ip": "10.2.2.1" });
+    const verified = await (
+      await t.json("POST", "/api/sync/verify", {
+        email,
+        code: t.lastCode(email),
+        accountPublicKey: toBase64(account.pub),
+        ...signedList(account, { listVersion: 1, keyVersion: 1, issuedAt: t.clock.now, devices: [A.entry] }),
+        wrappedRecovery: b64(300),
+        envelope: envelope(),
+      })
+    ).json();
+    accountId = verified.accountId;
+    access = (await (await t.json("POST", "/api/sync/token", authBody(A, SYNC_AUDIENCE, t.clock.now))).json()).accessToken;
+
+    const res = await t.json("POST", "/api/sync/push-token", { token: aToken }, bearer(access));
+    assert.equal(res.status, 200);
+    const [row] = await t.db.select({ pushToken: syncDevices.pushToken }).from(syncDevices).where(eq(syncDevices.id, A.id));
+    assert.equal(row.pushToken, aToken);
+  });
+
+  test("push-token: a malformed token is a 400, null clears it", async () => {
+    assert.equal((await t.json("POST", "/api/sync/push-token", { token: "nope" }, bearer(access))).status, 400);
+    assert.equal((await t.json("POST", "/api/sync/push-token", { token: null }, bearer(access))).status, 200);
+    const [cleared] = await t.db.select({ pushToken: syncDevices.pushToken }).from(syncDevices).where(eq(syncDevices.id, A.id));
+    assert.equal(cleared.pushToken, null);
+    // Put A's token back for the wake tests.
+    await t.json("POST", "/api/sync/push-token", { token: aToken }, bearer(access));
+  });
+
+  test("a batch wakes the other devices with a token, never the sender", async () => {
+    // A second device B on the same account, with its own token.
+    await t.db.insert(syncDevices).values({ id: bId, accountId, signPublicKey: b64(32), envelopeData: b64(64), envelopeSeed: b64(48), pushToken: bToken });
+    t.pushes.length = 0;
+    assert.equal((await t.json("POST", "/api/sync/batches", { keyVersion: 1, ciphertext: b64(100) }, bearer(access))).status, 200);
+    assert.deepEqual(t.pushes, [{ tokens: [bToken] }]);
+  });
+
+  test("no other device with a token means no push call at all", async () => {
+    await t.db.update(syncDevices).set({ pushToken: null }).where(eq(syncDevices.id, bId));
+    t.pushes.length = 0;
+    assert.equal((await t.json("POST", "/api/sync/batches", { keyVersion: 1, ciphertext: b64(100) }, bearer(access))).status, 200);
+    assert.deepEqual(t.pushes, []);
+  });
+
+  test("a token Expo reports as stale is dropped", async () => {
+    await t.db.update(syncDevices).set({ pushToken: bToken }).where(eq(syncDevices.id, bId));
+    t.staleTokens.add(bToken);
+    t.pushes.length = 0;
+    assert.equal((await t.json("POST", "/api/sync/batches", { keyVersion: 1, ciphertext: b64(100) }, bearer(access))).status, 200);
+    assert.deepEqual(t.pushes, [{ tokens: [bToken] }]);
+    const [b] = await t.db.select({ pushToken: syncDevices.pushToken }).from(syncDevices).where(eq(syncDevices.id, bId));
+    assert.equal(b.pushToken, null, "the stale token should be cleared");
   });
 });
 

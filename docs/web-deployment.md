@@ -156,19 +156,34 @@ curve checks, since it checked them when it accepted the list. This
 settles the CPU blocker for sync; real CPU numbers still come from
 `wrangler tail` after a first deploy.
 
-**Requests a day.** The app polls while it is in the foreground (`pollDelay`
-in `mobile/src/sync/state.ts`): every 5 s for 2 minutes after any activity,
-then every 15 s, then every 30 s after 10 quiet minutes, plus a push 1 s
-after an edit. That is up to 720 requests an hour per open device at the
-fast rate and 120 at the slowest. Against the free plan's 100,000 requests a
-day, that leaves roughly 140 device-hours a day at the fast rate, or about
-830 at the slowest, **across all users**. Fine for the personal instance;
-before sync goes public on the free plan, slow the poll for the public API
-(or move to Workers Paid). Each signed-in request also runs one
-`markTokenUsed` UPDATE the first time an instance sees an access token
-(cached per isolate after that; `web/src/sync/accounts.ts`). It writes one
-row after each refresh and none after that, but it is always a write
-statement, so it would go to the primary under D1 read replication.
+**Requests a day (silent push, #32).** Devices wake each other instead of
+fast polling. After a device stores a batch the server sends a **silent
+push** through Expo's free push service to the account's other devices
+(`web/src/sync/push.ts`, `wakeDevices` in `common.ts`), which then sync. A
+device syncs on open, on foreground, after an edit (debounced), on a push,
+and on a **60 s foreground fallback poll** (`FALLBACK_POLL_MS` in
+`mobile/src/lib/syncV2.ts`); the web, which has no push, polls every 60 s
+only while the page is visible. Push is best-effort — iOS throttles
+background `content-available` pushes and never delivers them to a
+force-quit app, Android may defer them under Doze — so correctness never
+depends on it; when it doesn't arrive, the 60 s poll catches up.
+
+Budget: roughly **20 to 40 requests per active device per day**, so about
+**2,500 to 5,000 active devices a day** within the free plan's 100,000
+requests. If push is mostly undelivered the 60 s poll dominates: a device
+open 30 minutes a day polls ~30 times, which stays in that range. **D1 rows
+written** binds at about the same point: ~6 rows a batch (insert plus two
+index entries, and the same again when the daily prune deletes it), so
+100,000 ÷ ~30 ≈ 3,300 devices each sending ~5 batches a day. Pulls write
+nothing (devices keep their own cursors); each signed-in request writes
+`last_seen_at` at most hourly (`requireDevice` in `web/src/sync/http.ts`).
+Fine for the personal instance; **measure both after the public API
+deploys** (`wrangler tail` / the dashboard). The known cliff past the free
+plan is **Workers Paid (about $5 a month)**: 10M requests and 50M D1 rows
+written a day (research §7.5, §8). The push itself is one Expo HTTP call per
+batch, awaited best-effort inside the request (it never fails the batch, and
+it makes no call when no other device has a token); on Workers that is one
+of the 50 allowed subrequests.
 
 ## Rate limiting on Workers
 
@@ -293,6 +308,8 @@ currencies like JPY keep their cents.
 - Environment variables: `DATABASE_URL`,
   `DATABASE_AUTH_TOKEN`, `SESSION_SECRET`, `CRON_SECRET`, `SMTP_USER`,
   `SMTP_PASSWORD`, `SYNC_MAX_USERS`; `NODE_ENV=production` is set by Vercel.
+  Optional `EXPO_ACCESS_TOKEN` only if the Expo project turns on push
+  security (#32; the silent wake push works without it by default).
   The CORS allow-list is `ALLOWED_ORIGINS` (the older name `WEB_APP_ORIGINS`
   still works); neither is set on Vercel.
 - HTTP behaviour worth knowing: a trailing-slash path doesn't redirect
@@ -436,10 +453,12 @@ Frozen; only if sync goes public:
      `link/:id/join` and `token` (the in-memory limiters are per isolate);
    - **email from workerd**: test sending (codes and the new-device,
      removal, recovery and idle notices);
-   - **start-over delay** (D6): a cancellable delay (e.g. 72 hours) before
-     a start over runs, since the email code alone can wipe the relay;
-   - **device testing**: the camera scanner, the OS unlock prompts, and an
-     Android biometrics change on a real phone.
+   - **device testing**: the camera scanner, the OS unlock prompts, an
+     Android biometrics change on a real phone, and the silent wake push
+     (#32) actually reaching another phone after a batch (it needs the EAS
+     push credentials and a native build; iOS delivery is best-effort);
+   - **privacy notice**: list Expo's push service as a third party the
+     relay talks to (research §9), alongside the exchange-rate services.
 8. **Create the database**: `pnpm exec wrangler d1 create pernce` (after
    step 3). Put the printed id in `database_id` in `web/wrangler.jsonc`
    (replace the all-zero placeholder) and commit it.
@@ -452,12 +471,16 @@ Frozen; only if sync goes public:
 10. **Set the secrets** (`pnpm exec wrangler secret put <NAME>`, each prompts
     for the value): `SESSION_SECRET` (`openssl rand -base64 32`),
     `SMTP_USER`, `SMTP_PASSWORD` (a Gmail app password, or the keys of
-    whatever mailer replaces it), and optionally `CRON_SECRET` (only needed
-    to call `/api/cron/*` by hand; Cron Triggers don't use it). Variables
+    whatever mailer replaces it), optionally `CRON_SECRET` (only needed
+    to call `/api/cron/*` by hand; Cron Triggers don't use it), and
+    optionally `EXPO_ACCESS_TOKEN` (only if the Expo project turns on push
+    security; #32). Variables
     in `wrangler.jsonc` `vars`: `ALLOWED_ORIGINS=https://pernce.com`,
     `SYNC_MAX_USERS`, `SYNC_PUBLIC_ORIGIN=https://api.pernce.com` (the
-    audience devices sign for; already set); also optional
-    `SYNC_QUOTA_BYTES`. On Vercel, set `SYNC_PUBLIC_ORIGIN` to
+    audience devices sign for; already set),
+    `SYNC_START_OVER_DELAY_MS=259200000` (the 72-hour start-over delay, D6;
+    already set; leave it unset on the personal Vercel instance); also
+    optional `SYNC_QUOTA_BYTES`. On Vercel, set `SYNC_PUBLIC_ORIGIN` to
     `https://pernce.vercel.app` too.
 11. **Deploy the API**: `pnpm --filter @pernce/web deploy:worker`
     (`wrangler deploy`, the default config), then attach

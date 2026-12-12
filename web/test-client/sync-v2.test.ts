@@ -23,12 +23,13 @@ import { rawSecretStore } from "../../mobile/src/sync/v2/rawDeviceKeys";
 import { webCryptoSecretStore } from "../../mobile/src/lib/webDeviceKeys";
 import * as acct from "../../mobile/src/sync/v2/account";
 import { runSyncV2 } from "../../mobile/src/sync/v2/engine";
-import { getTrust, getV2State, getV2Status } from "../../mobile/src/sync/v2/store";
+import { getScheduledStartOverAt, getTrust, getV2State, getV2Status, setScheduledStartOverAt } from "../../mobile/src/sync/v2/store";
 import { syncAccounts, syncBatches, syncDevices } from "../src/db/schema";
 import { testApp, type TestApp } from "../test/helpers";
 
 setRandomSource((n) => webcrypto.getRandomValues(new Uint8Array(n)));
-const DAY = 24 * 3_600_000;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 
 /** A phone's admin key: a separate X25519 key; `declined` stands in for the
  * user cancelling the OS unlock. The web's is its box key, opened without
@@ -143,6 +144,8 @@ async function device(t: TestApp, name: string, platform: "ios" | "android" | "w
     },
     fetch: ((url: string, init?: RequestInit) => t.app.request(url, init, { SESSION_SECRET: "test-session-secret" })) as typeof fetch,
     now: () => t.clock.now,
+    // As the app wires it (src/lib/syncV2.ts): a scheduled start over (D6).
+    onState: (state) => setScheduledStartOverAt(db, state.startOverAt ?? null),
   });
   const ctx: V2Context = { db, api, platform, deviceName: name, now: () => t.clock.now, secrets };
   return { name, ctx, db, admin: secrets.admin };
@@ -358,6 +361,7 @@ describe("sync v2 client against the real server", async () => {
     await assert.rejects(acct.finishRecovery(X.ctx, email, t.lastCode(email), "0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000"), /doesn't open/);
   });
 
+  let webDevice: Device | null = null;
   test("monthly rotation: a web device renews 30-day-old keys in the foreground", async () => {
     const W = await device(t, "Firefox", "web");
     // Link W from the recovered device.
@@ -373,19 +377,96 @@ describe("sync v2 client against the real server", async () => {
     t.clock.now += 31 * DAY;
     await sync(W, true);
     assert.equal(getTrust(W.db)!.keyVersion, before + 1);
+    webDevice = W;
   });
 
+  let started: Device | null = null;
   test("start over: the old devices get account_reset; the new one syncs its local data", async () => {
     const S = await device(t, "Fresh phone", "ios");
     createAccount(S.db, { name: "Kept locally", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
     await acct.requestStartOver(S.ctx, email);
     // S knows nothing about the account: the server names the key version.
-    const { recoveryKey: fresh } = await acct.finishStartOver(S.ctx, email, lastStartOverCode(t, email));
-    assert.ok(fresh);
+    const res = await acct.finishStartOver(S.ctx, email, lastStartOverCode(t, email));
+    assert.ok("recoveryKey" in res && res.recoveryKey, "no delay on this server: it runs at once");
     await sync(S);
     assert.ok(names(S).includes("Kept locally"));
     const r = await runSyncV2(B.ctx, { foreground: true });
     assert.equal(r.ok, false);
+    const W = webDevice!;
+    assert.equal((await runSyncV2(W.ctx, { foreground: true })).ok, false);
+    assert.equal(getV2State(W.db), "account_reset");
+    started = S;
+  });
+
+  test("after a start over, a reset device links again and gets the new account's data", async () => {
+    const S = started!;
+    const W = webDevice!;
+    // What "Link again" does on the reset device: forget the old account's
+    // marks (its trust is for the old key chain), then link.
+    await acct.forget(W.ctx);
+    const { qr, pending } = await acct.startLink(W.ctx);
+    await acct.approveLink(S.ctx, await acct.readScannedRequest(S.ctx, qr));
+    await acct.confirmJoin(W.ctx, (await acct.pollLink(W.ctx, pending))!);
+    await sync(W);
+    assert.equal(getV2State(W.db), "on");
+    assert.equal(getTrust(W.db)!.accountPub, getTrust(S.db)!.accountPub);
+    assert.ok(names(W).includes("Kept locally"));
+    createAccount(W.db, { name: "After relink", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(W);
+    await sync(S);
+    assert.ok(names(S).includes("After relink"));
+  });
+
+  test("with a start-over delay (D6): a linked device sees it and cancels; otherwise the requester finishes it later", async () => {
+    t.ctx.config.startOverDelayMs = 72 * HOUR;
+    try {
+      const owner = "dora@example.com";
+      const P = await device(t, "Dora's phone", "ios");
+      await acct.startCreateAccount(P.ctx, owner);
+      await acct.finishCreateAccount(P.ctx, owner, t.lastCode(owner));
+      await sync(P);
+
+      // Someone with only the email schedules a start over.
+      const X = await device(t, "Thief", "android");
+      await acct.requestStartOver(X.ctx, owner);
+      const scheduled = await acct.finishStartOver(X.ctx, owner, lastStartOverCode(t, owner));
+      assert.ok("scheduled" in scheduled && scheduled.startOverAt === t.clock.now + 72 * HOUR);
+      assert.equal(acct.pendingStartOver(X.ctx)?.startOverAt, scheduled.startOverAt);
+      assert.equal(getV2State(X.db), null, "the requester isn't in any account yet");
+
+      // The owner's phone learns of it on its next sync, and cancels it.
+      await sync(P);
+      assert.equal(getScheduledStartOverAt(P.db), scheduled.startOverAt);
+      await acct.cancelPendingStartOver(P.ctx);
+      await sync(P);
+      assert.equal(getScheduledStartOverAt(P.db), null);
+      t.clock.now += 73 * HOUR;
+      await assert.rejects(acct.continueStartOver(X.ctx), (e: Error & { code?: string }) => e.code === "start_over_cancelled");
+      assert.equal(acct.pendingStartOver(X.ctx), null, "the cancelled start over is forgotten");
+      await sync(P);
+      assert.equal(getV2State(P.db), "on");
+
+      // The real owner, who lost everything, waits it out on a new phone.
+      const N = await device(t, "Dora's new phone", "ios");
+      createAccount(N.db, { name: "On the new phone", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+      await acct.requestStartOver(N.ctx, owner);
+      const later = await acct.finishStartOver(N.ctx, owner, lastStartOverCode(t, owner));
+      assert.ok("scheduled" in later);
+      const early = await acct.continueStartOver(N.ctx);
+      assert.ok("scheduled" in early, "too early: still waiting");
+      t.clock.now += 72 * HOUR + 1;
+      const done = await acct.continueStartOver(N.ctx);
+      assert.ok("recoveryKey" in done && /^[0-9A-Z]{4}(-[0-9A-Z]{4}){12}$/.test(done.recoveryKey));
+      assert.equal(acct.pendingStartOver(N.ctx), null);
+      assert.equal(getV2State(N.db), "on");
+      await sync(N);
+      assert.ok(names(N).includes("On the new phone"));
+      const r = await runSyncV2(P.ctx, { foreground: true });
+      assert.equal(r.ok, false);
+      assert.equal(getV2State(P.db), "account_reset");
+    } finally {
+      t.ctx.config.startOverDelayMs = 0;
+    }
   });
 });
 
