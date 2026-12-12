@@ -539,6 +539,7 @@ All buttons are 48px pills with 28px sides (`button-sm`: 36px, 16px sides), an o
 - **`button-danger`**: transparent, `--neg-t` label, 1px `--hair` border. The entry point to a destructive action ("Archive account", "Delete transaction", "Remove budget"), always last in a group.
 - **`button-danger-primary`**: `--neg` fill, white label. The confirm step of a destructive flow (M04), where the destructive action is the main one and must win the squint test over Cancel. Never outside a confirm step.
 - Text buttons (`variant="text"`) for low-weight actions in headers.
+- **Disabled** (`.btn.off`): any variant at 40% opacity, with no hover or press feedback. Used only where going on would lose something, such as Continue on the recovery key screen (M30) until the key is saved.
 
 ### Selection
 - **`chip`** / **`chip-selected`**: 36px pills for filters and choices; selected chips invert (`--chip-on`). Horizontal chip rows scroll on phones and wrap on wide screens.

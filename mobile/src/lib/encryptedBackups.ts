@@ -33,13 +33,19 @@ async function source(): Promise<Source | null> {
   return { values: { recoveryPub: fromBase64(v.pub), recoveryAuth: fromBase64(v.auth) }, syncMeta: null };
 }
 
-/** Makes this device's own recovery key (no sync account) and keeps only
- * its public values. Returns the key to show once. */
-export function newBackupRecoveryKey(): string {
+/** A new recovery key for this device (no sync account), not yet kept:
+ * `text` is shown once (M30) and `keep()` stores only its public values,
+ * called on Continue once the key is saved. Leaving before that keeps
+ * nothing, so no backup is sealed to a key nobody saved. */
+export type NewBackupKey = { text: string; keep: () => void };
+
+export function newBackupRecoveryKey(): NewBackupKey {
   const key = ExpoCrypto.getRandomBytes(32);
   const v = recoveryValuesOf(key);
-  setMeta(db, OWN_VALUES, JSON.stringify({ pub: toBase64(v.recoveryPub), auth: toBase64(v.recoveryAuth) }));
-  return formatRecoveryKey(key);
+  return {
+    text: formatRecoveryKey(key),
+    keep: () => setMeta(db, OWN_VALUES, JSON.stringify({ pub: toBase64(v.recoveryPub), auth: toBase64(v.recoveryAuth) })),
+  };
 }
 
 /** True if a backup can be made now, without making a key first. */

@@ -6,6 +6,8 @@ import { deflateSync, inflateSync } from "fflate";
 import { setRandomSource } from "../sync/keys";
 import { formatRecoveryKey } from "../sync/recoveryKey";
 import { createAccount, listAccounts } from "./accounts";
+import { exportBackup } from "./backup";
+import { listCategories } from "./categories";
 import { encryptBackupContent, makeEncryptedBackup, openEncryptedBackup, recoveryValuesOf, restoreEncryptedBackup } from "./encryptedBackup";
 import { setupProfile } from "./profile";
 import { createTestDb } from "./test-utils";
@@ -19,16 +21,54 @@ test("an encrypted backup restores into a fresh device with the recovery key", a
   const a = await createTestDb();
   setupProfile(a, { name: "Ama", baseCurrency: "GHS" });
   const acc = createAccount(a, { name: "Wave", type: "mobile_money", currency: "XOF", color: "primary", openingBalance: 5000_00 });
-  createTransaction(a, { type: "income", accountId: acc, amount: 1250_00, note: "Salary", occurredAt: "2026-10-01" });
+  const salary = listCategories(a).find((x) => x.kind === "income")!.id;
+  createTransaction(a, { type: "income", accountId: acc, amount: 1250_00, note: "Salary", occurredAt: "2026-10-01", categoryId: salary });
   const key = keyBytes();
   const file = makeEncryptedBackup(a, recoveryValuesOf(key), { syncMeta: '{"cursor":42}' });
   assert.ok(!new TextDecoder("latin1").decode(file).includes("Salary"), "nothing readable in the file");
 
+  // Restore is reached from Your data, after setup: the device has a
+  // profile of its own, which the backup's replaces.
   const b = await createTestDb();
+  setupProfile(b, { name: "New phone", baseCurrency: "USD" });
   const report = restoreEncryptedBackup(b, file, formatRecoveryKey(key));
   assert.equal(report.syncMeta, '{"cursor":42}');
   assert.deepEqual(listAccounts(b).map((x) => x.name), ["Wave"]);
   assert.equal(listTransactions(b)[0].note, "Salary");
+  // Every row the backup holds comes back identical, and so does the
+  // profile. Restore adds and updates, never deletes, so the new device's
+  // own setup rows stay alongside; categories are matched onto its own by
+  // name and kind, so they and the rows pointing at them are compared by
+  // name. Not compared: createdAt/updatedAt, which the import stamps afresh.
+  type Row = Record<string, unknown> & { id: string };
+  const data = (db: typeof a) => {
+    const x = exportBackup(db);
+    const catName = new Map(x.categories.map((c) => [c.id, `${c.kind}:${c.name}`]));
+    const clean = (rows: object[], byName = false) =>
+      (rows as Row[]).map(({ createdAt: _c, updatedAt: _u, ...r }) => {
+        const out: Row = { ...r, id: r.id };
+        if (byName) delete (out as Partial<Row>).id;
+        if (typeof r.categoryId === "string") out.categoryId = catName.get(r.categoryId);
+        return out;
+      });
+    return {
+      profile: x.profile,
+      accounts: clean(x.accounts),
+      categories: clean(x.categories, true),
+      transactions: clean(x.transactions),
+      budgets: clean(x.budgets),
+      rateOverrides: x.rateOverrides,
+    };
+  };
+  const before = data(a);
+  const after = data(b);
+  assert.deepEqual(after.profile, before.profile);
+  assert.deepEqual(after.rateOverrides, before.rateOverrides);
+  for (const c of before.categories) assert.ok(after.categories.some((r) => JSON.stringify(r) === JSON.stringify(c)), `category ${String(c.name)}`);
+  for (const table of ["accounts", "transactions", "budgets"] as const) {
+    const restored = new Map(after[table].map((r) => [r.id, r]));
+    for (const row of before[table]) assert.deepEqual(restored.get(row.id), row, `${table} ${row.id}`);
+  }
 });
 
 test("the wrong key, a damaged or cut file, swapped chunks and other files are all refused", async () => {
@@ -62,6 +102,17 @@ test("the wrong key, a damaged or cut file, swapped chunks and other files are a
   tampered[createdAtOffset] ^= 1;
   assert.throws(() => openEncryptedBackup(tampered, formatRecoveryKey(key)), /damaged/);
 
+  // One flipped bit anywhere in a chunk's ciphertext or tag: first, middle
+  // and last chunk.
+  for (const offset of [start - chunks[0].length, start + 1000, file.length - 1]) {
+    const flipped = Uint8Array.from(file);
+    flipped[offset] ^= 0x01;
+    assert.throws(() => openEncryptedBackup(flipped, formatRecoveryKey(key)), /damaged/);
+  }
+
+  // The last chunk dropped, with the header left as is: cut short.
+  const lastDropped = file.subarray(0, file.length - chunks[2].length);
+  assert.throws(() => openEncryptedBackup(lastDropped, formatRecoveryKey(key)), /cut short/);
 });
 
 test("compressible content is deflated and restores identically", async () => {

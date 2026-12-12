@@ -272,6 +272,7 @@ export const fr: Messages = {
     body: "Si vous perdez tous vos appareils, cette clé est le seul moyen de retrouver vos données synchronisées et vos sauvegardes chiffrées.",
     keepSafe: "Conservez-la en lieu sûr, hors ligne : un gestionnaire de mots de passe ou une copie imprimée. Nous ne pouvons pas la retrouver pour vous.",
     save: "Enregistrer ou copier…",
+    download: "Télécharger la clé",
     continue: "Continuer",
     shared: (key: string) => `Clé de récupération Pernce : ${key}`,
   },

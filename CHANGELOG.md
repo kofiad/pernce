@@ -37,8 +37,10 @@ release pages are not public.
   Restore encrypted backup, every build): everything in one `.pernce` file
   that only the recovery key opens (the same key as sync recovery; a device
   without sync makes one the first time). Compressed, then chunked
-  XChaCha20-Poly1305, so a cut or rearranged file is refused. Automatic
-  backups to iCloud and Google Drive come next.
+  XChaCha20-Poly1305, so a cut or rearranged file is refused. Continue on
+  the recovery key screen stays disabled until the key is saved (a
+  `pernce-recovery-key.txt` download on the web), and a new key is kept
+  only then. Automatic backups to iCloud and Google Drive come next.
 
 ### Added
 
