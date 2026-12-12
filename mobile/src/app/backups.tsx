@@ -1,19 +1,23 @@
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
+import { CloudRestore } from "../components/CloudRestore";
 import { RecoveryKeyView } from "../components/RecoveryKeyView";
-import { Actions, Button, Card, Group, GroupLabel, IconButton, Inline, NavHeader, Note, Row, Screen, T, Toggle } from "../components/ui";
-import { cloudBackupStatus, cloudBackupsSetUp, type CloudBackupStatus } from "../data/cloudBackup";
+import { Actions, Button, Card, Group, GroupLabel, IconButton, Inline, InsetNote, NavHeader, Note, Row, Screen, T, Toggle } from "../components/ui";
+import { cloudBackupStatus, cloudBackupsSetUp, type CloudBackupStatus, type FoundBackup } from "../data/cloudBackup";
 import { dateTimeLabel } from "../i18n";
 import { showAlert } from "../lib/alert";
 import {
   backUpToCloud,
   cloudBackupsSupported,
   cloudProvider,
+  existingBackupForTurnOn,
   refreshCloudStatus,
   setAutomaticBackups,
   signInForBackups,
   switchGoogleAccount,
+  clearExistingOffer,
+  existingOfferNow,
 } from "../lib/cloudBackups";
 import { canBackUp, newBackupRecoveryKey, type NewBackupKey } from "../lib/encryptedBackups";
 import { isSignInCancelled } from "../lib/googleAuthShared";
@@ -24,7 +28,7 @@ import { useTheme } from "../lib/theme";
 /** How often the screen asks iCloud whether the backup has uploaded. */
 const POLL_MS = 10_000;
 
-/** M39 / M39a / M39b / M39c: automatic encrypted backups to iCloud Drive on
+/** M39 / M39a / M39b / M39c / M39h: automatic encrypted backups to iCloud Drive on
  * iOS (#35) and Google Drive on Android and the web (#36). Where neither is
  * available (a build without Google's client ID) the entry points are
  * hidden elsewhere. First time: M39a, making a recovery key first if there
@@ -37,6 +41,14 @@ export default function BackupsScreen() {
   const setUp = useData(cloudBackupsSetUp);
   const [newKey, setNewKey] = useState<NewBackupKey | null>(null);
   const [busy, setBusy] = useState(false);
+  // M39h: a backup this device didn't write, found on turning on; restoring
+  // is M40's form.
+  const [existing, setExisting] = useState<{ found: FoundBackup; restoring: boolean } | null>(null);
+  /** M39h was asked (or nothing was there) for this turn-on. */
+  const checked = useRef(false);
+  // Back from Google's sign-in on the web with a backup already in Drive.
+  const offer = useData(existingOfferNow);
+  const shown = existing ?? (offer ? { found: offer, restoring: false } : null);
 
   useEffect(() => {
     if (cloudProvider !== "icloud") return;
@@ -87,11 +99,40 @@ export default function BackupsScreen() {
     } finally {
       setBusy(false);
     }
+    // Google Drive can only be looked in once signed in (M39h).
+    if (drive && !(await noBackupInTheWay())) return;
     await setAutomaticBackups(true);
     await backUpNow();
   }
 
+  /** M39h: true to go on, false when a backup already in the cloud is
+   * shown first. Asked once per turn-on. */
+  async function noBackupInTheWay(): Promise<boolean> {
+    if (checked.current) return true;
+    setBusy(true);
+    let found: FoundBackup | null;
+    try {
+      found = await existingBackupForTurnOn();
+    } finally {
+      setBusy(false);
+    }
+    checked.current = true;
+    if (!found) return true;
+    setExisting({ found, restoring: false });
+    return false;
+  }
+
+  /** M39a's Turn on. A device that has never backed up checks the cloud
+   * first: a backup already there would be replaced (M39h). iCloud is
+   * looked in now; Google Drive after its sign-in (firstBackup). */
   async function turnOn() {
+    checked.current = false;
+    if (!drive && !(await noBackupInTheWay())) return;
+    await replaceAndTurnOn();
+  }
+
+  async function replaceAndTurnOn() {
+    setExisting(null);
     try {
       if (!(await canBackUp())) return setNewKey(newBackupRecoveryKey());
       await firstBackup();
@@ -123,6 +164,64 @@ export default function BackupsScreen() {
             void firstBackup().catch((e: unknown) => showAlert(t.common.somethingWentWrong, e instanceof Error ? e.message : String(e)));
           }}
         />
+      </Screen>
+    );
+  }
+
+  if (shown?.restoring) {
+    // M40's form; restoring keeps its key and turns backups on.
+    return (
+      <CloudRestore
+        found={shown.found}
+        header={header}
+        skipLabel={t.common.cancel}
+        onSkip={() => setExisting(null)}
+        onRestored={() => setExisting(null)}
+      />
+    );
+  }
+
+  if (shown) {
+    // M39h.
+    return (
+      <Screen narrow>
+        {header}
+        <View style={{ marginTop: 8, marginBottom: 20 }}>
+          <IconButton icon="alert" label={t.backups.existingTitle} px={64} iconVariant="l" iconColor={c.warning} />
+        </View>
+        <T variant="title" style={{ marginBottom: 8 }}>
+          {t.backups.existingTitle}
+        </T>
+        <T variant="bodySm" color={c.mute} style={{ marginBottom: 24 }}>
+          {t.backups.existingBody(dateTimeLabel(new Date(shown.found.createdAt).toISOString(), t), where)}
+        </T>
+        <InsetNote icon="info">{t.backups.existingNote}</InsetNote>
+        <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
+          <Button
+            label={t.backups.restoreIt}
+            onPress={() => {
+              setExisting({ found: shown.found, restoring: true });
+              clearExistingOffer();
+            }}
+          />
+          <Button
+            label={t.backups.replaceIt}
+            variant="outline"
+            onPress={() => {
+              checked.current = true;
+              clearExistingOffer();
+              void replaceAndTurnOn();
+            }}
+          />
+          <Button
+            label={t.common.cancel}
+            variant="text"
+            onPress={() => {
+              setExisting(null);
+              clearExistingOffer();
+            }}
+          />
+        </Actions>
       </Screen>
     );
   }

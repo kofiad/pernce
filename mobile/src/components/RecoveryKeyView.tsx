@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Platform, Share, StyleSheet, Text, View } from "react-native";
+import { translateError } from "../i18n";
+import { showAlert } from "../lib/alert";
 import { shareTextFile } from "../lib/files";
 import { useT } from "../lib/i18n";
 import { FONT, radius, useTheme } from "../lib/theme";
@@ -45,7 +47,12 @@ export function RecoveryKeyView({ recoveryKey, onDone }: { recoveryKey: string; 
           label={Platform.OS === "web" ? t.recoveryKey.download : t.recoveryKey.save}
           variant={saved ? "outline" : "primary"}
           icon={Platform.OS === "web" ? "download" : "copy"}
-          onPress={() => void saveRecoveryKey(t.recoveryKey.shared(recoveryKey)).then((ok) => ok && setSaved(true))}
+          onPress={() =>
+            void saveRecoveryKey(t.recoveryKey.shared(recoveryKey)).then(
+              (ok) => ok && setSaved(true),
+              (e: unknown) => showAlert(t.common.somethingWentWrong, translateError(e, t)),
+            )
+          }
         />
         <Button label={t.recoveryKey.continue} variant={saved ? "primary" : "outline"} disabled={!saved} onPress={onDone} />
       </Actions>
@@ -53,17 +60,15 @@ export function RecoveryKeyView({ recoveryKey, onDone }: { recoveryKey: string; 
   );
 }
 
-/** True once the key has left the screen somewhere the owner keeps. */
+/** True once the key has left the screen somewhere the owner keeps; false
+ * if the share sheet was dismissed. A failure throws, so it's shown rather
+ * than leaving Continue disabled with no reason. */
 async function saveRecoveryKey(text: string): Promise<boolean> {
-  try {
-    if (Platform.OS === "web") {
-      await shareTextFile("pernce-recovery-key.txt", `${text}\n`, "text/plain", "public.plain-text");
-      return true;
-    }
-    return (await Share.share({ message: text })).action === Share.sharedAction;
-  } catch {
-    return false;
+  if (Platform.OS === "web") {
+    await shareTextFile("pernce-recovery-key.txt", `${text}\n`, "text/plain", "public.plain-text");
+    return true;
   }
+  return (await Share.share({ message: text })).action === Share.sharedAction;
 }
 
 const s = StyleSheet.create({
