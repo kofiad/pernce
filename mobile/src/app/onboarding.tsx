@@ -6,7 +6,7 @@ import { ChoiceSheet, CurrencyPicker } from "../components/inputs";
 import { Actions, Between, BrandMark, Button, Field, FieldMessage, Group, IconButton, ListRow, Logo, NavHeader, Note, Row, Screen, T, Toggle } from "../components/ui";
 import type { FoundBackup } from "../data/cloudBackup";
 import type { BackupProfile } from "../data/encryptedBackup";
-import { setupProfile } from "../data/profile";
+import { setupProfile, setupRestoredProfile } from "../data/profile";
 import { db } from "../db/client";
 import { translateError } from "../i18n";
 import { cloudProvider, findBackupInDrive } from "../lib/cloudBackups";
@@ -46,7 +46,8 @@ export default function Onboarding() {
    * backup had (else what the welcome form holds). */
   function finishRestore(profile: BackupProfile | null) {
     try {
-      setupProfile(db, profile ?? { name, baseCurrency: currency }, t.defaultCategories);
+      if (profile) setupRestoredProfile(db, profile, t.defaultCategories);
+      else setupProfile(db, { name, baseCurrency: currency }, t.defaultCategories);
     } catch (e) {
       showAlert(t.onboarding.couldntSetUp, translateError(e, t));
     }

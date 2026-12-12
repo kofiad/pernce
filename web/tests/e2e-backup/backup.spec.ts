@@ -134,3 +134,53 @@ test("an empty Drive: told so, still on the welcome screen", async ({ browser })
   expect(b.errors, b.errors.join("\n")).toEqual([]);
   await b.ctx.close();
 });
+
+test("turning on where Drive already holds a backup asks first (M39h)", async ({ browser }) => {
+  const drive = fakeDrive();
+
+  /** A fresh browser: set up, open Backups, turn on, save the new key. */
+  async function turnOnFresh(name: string) {
+    const p = await googlePage(browser, drive);
+    await p.page.goto("/");
+    await p.page.getByRole("textbox", { name: "Your name (optional)" }).fill(name);
+    await p.page.getByRole("button", { name: "Get started" }).click();
+    await expect(p.page.getByRole("button", { name: "Add", exact: true })).toBeVisible();
+    await persistWrites(p.page);
+    await p.page.goto("/backups");
+    await p.page.getByRole("button", { name: "Turn on backups" }).click();
+    const download = p.page.waitForEvent("download");
+    await p.page.getByRole("button", { name: "Download key" }).click();
+    await download;
+    await p.page.getByRole("button", { name: "Continue" }).click();
+    await expect(p.page).toHaveURL(/\/backups$/, { timeout: 15_000 });
+    return p;
+  }
+
+  // A backs up first: nothing was there, so no question.
+  const a = await turnOnFresh("Ama");
+  await expect(a.page.getByText("Backed up", { exact: true })).toBeVisible({ timeout: 15_000 });
+  expect(a.errors, a.errors.join("\n")).toEqual([]);
+  await a.ctx.close();
+  const fromA = Buffer.from(drive.byName("pernce-backup.bin")!.bytes);
+
+  // C started fresh. Back from Google's sign-in, it names A's backup
+  // before anything is written.
+  const c = await turnOnFresh("Kofi");
+  await expect(c.page.getByText("There’s already a backup")).toBeVisible({ timeout: 15_000 });
+  await expect(c.page.getByText(/Your Google Drive holds an encrypted backup made/)).toBeVisible();
+  expect(drive.byName("pernce-backup.bin")!.bytes.equals(fromA)).toBe(true);
+
+  // Cancel leaves it, and backups off.
+  await c.page.getByRole("button", { name: "Cancel" }).click();
+  await expect(c.page.getByRole("button", { name: "Turn on backups" })).toBeVisible();
+  expect(drive.byName("pernce-backup.bin")!.bytes.equals(fromA)).toBe(true);
+
+  // Asked again, Replace it backs up: A's file becomes the previous one.
+  await c.page.getByRole("button", { name: "Turn on backups" }).click();
+  await expect(c.page.getByText("There’s already a backup")).toBeVisible({ timeout: 15_000 });
+  await c.page.getByRole("button", { name: "Replace it" }).click();
+  await expect(c.page.getByText("Backed up", { exact: true })).toBeVisible({ timeout: 15_000 });
+  expect(drive.byName("pernce-backup.prev.bin")!.bytes.equals(fromA)).toBe(true);
+  expect(c.errors, c.errors.join("\n")).toEqual([]);
+  await c.ctx.close();
+});
