@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect } from "react";
 import { AppState, Platform } from "react-native";
 import { toLocalISODate } from "@pernce/core";

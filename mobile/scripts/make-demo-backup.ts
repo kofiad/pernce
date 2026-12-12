@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Synthetic demo data for the README screenshots: writes
 // docs/demo/pernce-demo-backup.json, a normal Pernce backup of an invented
 // person ("Demo"). Everything goes through the app's own data layer

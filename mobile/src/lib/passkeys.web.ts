@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import Constants from "expo-constants";
 import { addBackupPasskey, passkeyFailure, passkeyRpId, passkeyUser, unlockBackupPasskey, type PasskeyDriver } from "./passkeysShared";
 

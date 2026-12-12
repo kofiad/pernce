@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { eq } from "drizzle-orm";
 import { formatHlc, hlcTooFarAhead, RELAY_LIMITS, tickHlc } from "@pernce/core";
 import { meta } from "../db/schema";

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test, type Page } from "@playwright/test";
 
 // Amounts with no exchange rate (rate-note, M05g, M05h, M09b): left out and

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { useState } from "react";
 import { db } from "../db/client";
 import { serverUrl, syncV2, DEFAULT_SYNC_SERVER } from "../lib/syncV2";

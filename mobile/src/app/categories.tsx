@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { router } from "expo-router";
 import { Avatar, Button, Group, GroupLabel, IconButton, NavHeader, Row, Screen } from "../components/ui";
 import { listCategories, setCategoryArchived } from "../data/categories";

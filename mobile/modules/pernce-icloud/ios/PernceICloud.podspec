@@ -5,7 +5,7 @@ Pod::Spec.new do |s|
   s.version        = '1.0.0'
   s.summary        = 'iCloud upload state and device-backup exclusion for Pernce'
   s.description    = s.summary
-  s.license        = 'Apache-2.0'
+  s.license        = 'AGPL-3.0-only'
   s.author         = 'Pernce'
   s.homepage       = 'https://pernce.com'
   s.platforms      = { :ios => '15.1' }

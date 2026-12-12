@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { fromBase64Url, toBase64Url } from "@pernce/core";
 import * as ExpoCrypto from "expo-crypto";
 import { Platform } from "react-native";

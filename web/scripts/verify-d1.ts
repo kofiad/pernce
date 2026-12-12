@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * The same sync server checks as `pnpm run db:verify` (scripts/sync-checks.ts),
  * run against a local Cloudflare D1 in workerd through wrangler's platform

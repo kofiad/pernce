@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // FIXTURE: mobile/scripts/pwa.mjs as of 2026.11.2, the generator of the
 // root-scoped service worker that returning visitors of pernce.com have
 // installed. tests/site/migration.spec.ts builds the app with it to play the

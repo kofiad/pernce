@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { createApp } from "./create-app";
 import { libsqlFromEnv } from "./db/libsql";
 import { dirname, join } from "node:path";

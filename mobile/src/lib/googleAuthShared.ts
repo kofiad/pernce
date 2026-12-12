@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** What the Google sign-in modules share (lib/googleAuth*.ts, #36). */
 
 /** The one scope Drive backups use: the app's own hidden folder in the

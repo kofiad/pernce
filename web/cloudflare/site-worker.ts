@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // pernce.com's Worker (wrangler.app.jsonc): it runs only when no static asset
 // matches the request (assets win first, so hits cost nothing), and decides
 // what a miss means. Layout, from web/public-store/:

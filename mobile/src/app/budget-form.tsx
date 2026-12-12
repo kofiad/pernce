@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { budgetProgress, fromMinor, minorToInput, parseAmountInput, resolveColor } from "@pernce/core";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";

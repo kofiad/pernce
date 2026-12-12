@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** A tiny change feed: every write in the data layer bumps the version,
  * and the app's hooks re-run their queries when it changes. All queries
  * are synchronous SQLite reads on a small personal ledger, so re-reading

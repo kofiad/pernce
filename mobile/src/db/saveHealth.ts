@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** How saving the web app's in-memory database is going (client.web.ts).
  * Always fine on phones, where SQLite writes to its own file. */
 let stopped = false;

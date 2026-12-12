@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { createHash, createHmac, randomBytes, randomInt } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 

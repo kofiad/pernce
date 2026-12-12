@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Android's own device backup (Auto Backup to the user's Google account,
 // and device-to-device transfer) never holds Pernce's database: it would be
 // an unencrypted copy of the user's money outside the encrypted backup

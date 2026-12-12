@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { refreshAllRates } from "./lib/fx";
 import { pruneSyncData } from "./sync/relay";
 import type { SyncContext } from "./sync/context";

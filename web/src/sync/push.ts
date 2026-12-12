@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Silent push through Expo's push service (#32, docs/sync-v2-plan.md).
  * After a device stores a batch, the server wakes the account's other
  * devices so they sync without fast polling. It's a `content-available`

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { BUNDLE_AT_REST_AAD, concatBytes, sealToKey, uuidFromRandom } from "@pernce/core";
 import { openWithKey, randomBytes } from "../sync/keys";
 import type { AdminKey, DeviceKeys, NewDevice, V2SecretStore } from "../sync/v2/context";

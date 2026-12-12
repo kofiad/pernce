@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { router, type Href } from "expo-router";
 import { useEffect, useRef, type ComponentRef } from "react";
 import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";

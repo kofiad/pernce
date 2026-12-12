@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { CloudRestore, LookingForBackup, RelinkOffer, useFoundBackup } from "../components/CloudRestore";

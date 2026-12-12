@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
 import { googleWebClientId } from "./cloudProvider";
 import { DRIVE_APPDATA, googleAuthError, type GoogleResume, type GoogleReturn, type GoogleSession } from "./googleAuthShared";

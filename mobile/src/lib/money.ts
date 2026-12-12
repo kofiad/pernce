@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { amountDecimals, formatMoneyCompact, fromMinor } from "@pernce/core";
 
 /** One-character symbols the artboard writes before the number ("$18,444.82");

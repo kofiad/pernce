@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { defaultDatabaseDirectory } from "expo-sqlite";
 import { router } from "expo-router";
 import { useEffect } from "react";

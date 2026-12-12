@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { bytesEqual } from "@pernce/core/bytes";
 import { STATE_DIGEST_BYTES } from "@pernce/core/syncDigest";

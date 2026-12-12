@@ -49,6 +49,7 @@ jobs:
         if: inputs.tag
         run: node scripts/release-notes.mjs "${{ inputs.tag }}" > /dev/null
       - run: pnpm audit
+      - run: pnpm run spdx
       - run: pnpm test
       - run: pnpm run lint
       - run: pnpm --filter @pernce/web run typecheck

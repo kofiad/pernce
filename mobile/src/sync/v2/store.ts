@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { asc, count, eq } from "drizzle-orm";
 import { fromBase64, toBase64 } from "@pernce/core";
 import type { DB } from "../../data/db";

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * A minimal sync v2 client for the server's checks and tests: device and
  * account keys from node:crypto (Ed25519), signed lists, transitions and

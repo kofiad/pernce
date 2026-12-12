@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { compareBytes, utf8Encode } from "./bytes";
 import { enc, EncReader } from "./enc";
 import { isSyncHlc, SYNC_COLLECTIONS, type SyncCollection } from "./sync";

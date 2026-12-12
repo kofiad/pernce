@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Hybrid logical clock for last-writer-wins sync (docs/sync.md).
  *
  * A timestamp is a string that sorts in time order with a plain string

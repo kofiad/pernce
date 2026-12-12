@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test, type Page } from "@playwright/test";
 
 // Encrypted backups in the store build (issue #34; M25d, M25e, M30). The

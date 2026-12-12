@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { and, asc, eq, or, sql } from "drizzle-orm";
 import { ACCOUNT_TYPES, balanceDeltas } from "@pernce/core";
 import { accounts, transactions, type Account } from "../db/schema";

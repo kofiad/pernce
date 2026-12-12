@@ -2,10 +2,12 @@
   "name": "pernce",
   "version": "2026.11.2",
   "private": true,
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-only",
   "packageManager": "pnpm@12.15.0",
   "scripts": {
     "dev": "pnpm --filter @pernce/web run dev",
+    "spdx": "node scripts/check-spdx.mjs",
+    "spdx:fix": "node scripts/check-spdx.mjs --fix",
     "dev:worker": "pnpm --filter @pernce/web run dev:worker",
     "build": "pnpm --filter @pernce/web run build",
     "start": "pnpm --filter @pernce/web run start",

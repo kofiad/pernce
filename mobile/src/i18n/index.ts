@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { CURRENCIES, FEATURED_CURRENCIES, toLocalISODate } from "@pernce/core";
 import type { Language } from "../data/preferences";
 import { en, type Messages } from "./en";

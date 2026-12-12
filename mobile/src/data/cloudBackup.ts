@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { splitBackupFile } from "@pernce/core";
 import { dataVersion, recordEncryptedBackup } from "./backupReminder";
 import type { DB } from "./db";

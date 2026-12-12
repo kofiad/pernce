@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test } from "@playwright/test";
 
 // The URL table of docs/landing-page-plan.md / docs/web-deployment.md, against

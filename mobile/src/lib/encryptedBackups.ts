@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import * as ExpoCrypto from "expo-crypto";
 import { fromBase64, toBase64 } from "@pernce/core";
 import { dataVersion, lastEncryptedBackup as lastEncryptedBackupRow, recordEncryptedBackup } from "../data/backupReminder";

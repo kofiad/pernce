@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect, type Page } from "@playwright/test";
 import { fakeDrive, googlePage, persistWrites } from "./google";
 

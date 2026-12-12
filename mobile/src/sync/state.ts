@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import type { DB } from "../data/db";
 import { getMeta, setMeta } from "../data/meta";
 import { syncQuarantine } from "../db/schema";

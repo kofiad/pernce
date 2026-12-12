@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 // Home's "Rates today" (M05j): today's market rates are downloaded per device

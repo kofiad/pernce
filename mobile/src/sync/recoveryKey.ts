@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** The recovery key's text form (docs/sync-v2-plan.md 4.1): 32 random
  * bytes as 52 Crockford base32 characters in groups of four. It opens sync
  * recovery, and later the encrypted backups. Pure, tested in Node. */

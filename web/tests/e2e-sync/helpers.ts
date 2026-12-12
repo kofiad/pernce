@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { expect, type BrowserContext, type Page } from "@playwright/test";
 
 // Shared by the sync end-to-end specs (tests/e2e-sync). The web build can't

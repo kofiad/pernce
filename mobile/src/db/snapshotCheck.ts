@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { sqliteImage } from "./legacyPool";
 
 /** Web only (client.web.ts): deciding whether a database image is safe to

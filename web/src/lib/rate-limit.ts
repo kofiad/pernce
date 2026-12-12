@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 type Bucket = { count: number; resetAt: number };
 
 declare global {

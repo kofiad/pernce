@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -65,3 +66,18 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
   }
 }
+
+// The AGPL asks that people using the app over a network be offered its
+// source: Settings ends with the link (design about-caption, M23/W12).
+test("the app's Settings offers its source code", async ({ page, context }) => {
+  await context.route("https://github.com/**", (route) => route.fulfill({ body: "source" }));
+  await page.goto("/app/");
+  await page.getByRole("textbox", { name: "Your name (optional)" }).fill("Ama");
+  await page.getByRole("button", { name: "Get started" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).first().click();
+  const link = page.getByRole("link", { name: /Source code · AGPL-3\.0/ });
+  await expect(link).toBeVisible();
+  const opened = context.waitForEvent("page");
+  await link.click();
+  expect((await opened).url()).toBe("https://github.com/kofiad/pernce");
+});

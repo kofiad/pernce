@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { Platform, StyleSheet, type PressableStateCallbackType, type ViewStyle } from "react-native";
 import { FONT, GUTTER, radius, type Palette } from "../../lib/theme";
 

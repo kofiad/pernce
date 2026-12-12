@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import type { MiddlewareHandler } from "hono";
 import { readEnv } from "../env";
 import { errorResponse, type ClientIp } from "../sync/http";

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Passkey-protected backups (#37): what the native (passkeys.ts) and web
  * (passkeys.web.ts) sides share. No server takes part: the passkey is made
  * for the pernce.com relying party only so that its PRF output (32 bytes,

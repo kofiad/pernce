@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { googleAuthError, type GoogleResume, type GoogleReturn, type GoogleSession } from "./googleAuthShared";
 
 /** Google sign-in for Drive backups (#36). Android and the web have their

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Web only (client.web.ts): saving the in-memory database. No expo
  * imports, so it's tested in Node. */
 export type SaverOptions = {

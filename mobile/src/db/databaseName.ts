@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Which file the phones' database lives in (client.ts). The app was
  * renamed from Perance to Pernce while keeping its native bundle ID (until
  * the ID itself changed in 2026.11; see mobile/README.md), so copies

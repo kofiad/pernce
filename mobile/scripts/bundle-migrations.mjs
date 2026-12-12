@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Inlines drizzle/*.sql and the journal into src/db/migrations.ts, the
 // shape drizzle-orm/expo-sqlite's migrate() expects. Run by
 // `pnpm run db:generate`; commit the result.

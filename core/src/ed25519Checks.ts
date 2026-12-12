@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Checks on Ed25519 public keys and signatures that every sync verifier
  * applies before it trusts one (docs/sync-v2-plan.md 4.1, "Ed25519: agree
  * where it matters"). Verifiers (OpenSSL in Node, Workers, browsers,

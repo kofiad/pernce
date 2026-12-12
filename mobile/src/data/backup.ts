@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { and, asc, eq, gt } from "drizzle-orm";
 import {
   ACCOUNT_TYPES,

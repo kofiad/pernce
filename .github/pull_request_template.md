@@ -15,6 +15,7 @@
 - [ ] New UI text is in both `en.ts` and `fr.ts`.
 - [ ] Schema changes: migrations generated (`pnpm run db:generate`) and committed.
 - [ ] No version bumps, secrets or real personal financial data.
+- [ ] Every commit is signed off (`git commit -s`, DCO), and new source files start with `SPDX-License-Identifier: AGPL-3.0-only`.
 
 ## Screenshots
 

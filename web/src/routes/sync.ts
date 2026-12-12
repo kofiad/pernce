@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { Hono, type Context } from "hono";
 import { audienceFor, cancelStartOver, deleteAccount, recover, recoverConfirm, recoverFinish, signup, startOver, startOverFinalize, startOverFinish, token, verify } from "../sync/accounts";
 import { changeDevices, getDevices, getKeys, postHead, rotate, setPushToken } from "../sync/devices";

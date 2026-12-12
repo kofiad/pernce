@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * The sync v2 server checks (docs/sync-v2-plan.md, section 5): the whole app
  * over HTTP with a test SyncContext, against whatever database the runner

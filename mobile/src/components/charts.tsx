@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import * as Haptics from "expo-haptics";
 import { useEffect, useId, useMemo, useRef, useState, type ComponentRef } from "react";
 import { PanResponder, Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";

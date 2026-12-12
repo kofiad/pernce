@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { convertAmount, type RateSource } from "./currency";
 import type { TransactionType } from "./transactions";
 

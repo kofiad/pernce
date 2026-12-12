@@ -3,7 +3,7 @@
   "version": "2026.11.2",
   "type": "module",
   "private": true,
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-only",
   "scripts": {
     "dev": "NODE_ENV=development tsx watch src/node.ts",
     "start": "NODE_ENV=production tsx src/node.ts",

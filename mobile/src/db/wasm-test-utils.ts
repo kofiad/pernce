@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Test-only: expo-sqlite's own WebAssembly SQLite in Node, through the same
 // patched API the web worker gets (patches/expo-sqlite/sqlite-api.ts).
 import { readFileSync } from "node:fs";

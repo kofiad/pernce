@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { resolveColor } from "@pernce/core";
 import { router, type Href } from "expo-router";
 import { Fragment } from "react";

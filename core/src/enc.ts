@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { bytesToUuid, utf8Decode, utf8Encode, uuidToBytes } from "./bytes";
 
 /** The one encoding for everything sync v2 signs, MACs, seals or hashes

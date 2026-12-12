@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { requireOptionalNativeModule } from "expo";
 
 /** The local `pernce-icloud` module (ios/PernceICloudModule.swift): iCloud

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Fails a Vercel production build while the database is missing a migration
 // from drizzle/: the server reads columns and tables they add, so deploying
 // first would break sync. Read-only; applying them stays a manual step

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Features: tabs (WAI-ARIA tablist, roving tabindex) over panels that each
 // hold an accordion (one item open at a time). Without this script the first
 // tab and its first item are already open; nothing else here is needed.

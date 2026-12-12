@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { Platform } from "react-native";
 import { exportBackup } from "../data/backup";
 import { dataVersion, recordExportStarted } from "../data/backupReminder";

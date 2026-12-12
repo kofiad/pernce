@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import type { SyncV2ErrorCode } from "@pernce/core/syncWire";
 
 /** An error the client is meant to see: route handlers turn it into

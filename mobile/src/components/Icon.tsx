@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { ICON_PATHS, type IconName } from "@pernce/core";
 import { memo } from "react";
 import { SvgXml } from "react-native-svg";

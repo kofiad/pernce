@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { convertAmount, fromMinor, resolveColor } from "@pernce/core";
 import { router } from "expo-router";
 import { Pressable, StyleSheet, View } from "react-native";

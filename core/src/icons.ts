@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Stroke icon set (24x24 viewBox, drawn with stroke="currentColor",
  * fill="none", round caps/joins), ported 1:1 from pernce-artboard.html.
  * Each value is the inner SVG markup of one icon. The web app renders

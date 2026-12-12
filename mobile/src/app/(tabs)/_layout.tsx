@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { Tabs, type BottomTabBarProps } from "expo-router/js-tabs";
 import * as QuickActions from "expo-quick-actions";
 import { router, type Href } from "expo-router";

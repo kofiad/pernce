@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** The path the web export is served under, without a trailing slash: ""
  * at the site root, "/app" on pernce.com (WEB_BASE_URL at build time, which
  * Expo inlines as `process.env.EXPO_BASE_URL`; app.config.ts). Pure so it

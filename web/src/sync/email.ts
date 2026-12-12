@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { SyncHttpError } from "./errors";
 
 export type EmailMessage = { subject: string; text: string };

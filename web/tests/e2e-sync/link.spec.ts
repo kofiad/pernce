@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect } from "@playwright/test";
 import { createSyncAccount, e2ePage, freshEmail, onboard, persistWrites, readOfferQr, webDeviceName } from "./helpers";
 

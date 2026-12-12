@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { Platform } from "react-native";
 import { serviceWorkerPaths, webBase } from "./webBase";
 

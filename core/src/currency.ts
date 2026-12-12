@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Every active ISO 4217 national currency (no metals, funds or crypto). The
  * first block is the app's long-standing set plus ZAR, which the pickers pin
  * on top (FEATURED_CURRENCIES); the rest follow by code. */

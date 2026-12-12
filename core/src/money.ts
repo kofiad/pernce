@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Currencies with no minor unit in ISO 4217 (SIX list one, 2026-09-17),
  * other than the CFA francs (XOF, XAF): people track fractional francs
  * (fees, interest, conversions), so those keep 2 decimals throughout. */

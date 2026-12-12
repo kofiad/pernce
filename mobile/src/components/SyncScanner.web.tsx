@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { View } from "react-native";
 import { Button, T } from "./ui";
 

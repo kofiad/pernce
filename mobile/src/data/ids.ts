@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** UUIDs for new rows, generated on the device (sync-ready primary keys).
  * Node and modern browsers have crypto.randomUUID; Hermes may not, so the
  * app installs expo-crypto's generator at startup (src/db/client.ts). */

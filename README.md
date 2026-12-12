@@ -1,6 +1,6 @@
 # Pernce
 
-A multi-currency, offline-first personal finance tracker. Free and open source (Apache-2.0).
+A multi-currency, offline-first personal finance tracker. Free and open source (AGPL-3.0).
 
 [![CI](https://github.com/kofiad/pernce/actions/workflows/ci.yml/badge.svg)](https://github.com/kofiad/pernce/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/kofiad/pernce)](LICENSE)
@@ -143,7 +143,9 @@ Please don't open a public issue for a vulnerability. Report security problems p
 
 Copyright 2026 Gilbert A. Henyo and Pernce contributors.
 
-Pernce is licensed under the [Apache License 2.0](LICENSE); see also
-[NOTICE](NOTICE). The Pernce name, logo and app icon are not covered by the
+Pernce is licensed under the [GNU Affero General Public License v3.0
+only](LICENSE) (AGPL-3.0-only); see also [NOTICE](NOTICE). If you run a
+modified version as a service others use over a network, the license asks
+you to offer them its source code. The Pernce name, logo and app icon are not covered by the
 license: if you publish your own build, give it a different name and icon
 (see [TRADEMARKS.md](TRADEMARKS.md)).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Retires the service worker that pernce.com's app used to install at the
 // root (scope "/", cache names "pernce-<hash>"), which answered every page
 // load with the cached app. The app now lives at /app with its own worker

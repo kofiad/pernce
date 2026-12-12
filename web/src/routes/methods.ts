@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import type { Handler, Hono } from "hono";
 import type { HonoEnv } from "../types";
 

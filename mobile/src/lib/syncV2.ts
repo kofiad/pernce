@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import Constants from "expo-constants";
 import * as ExpoCrypto from "expo-crypto";
 import * as LocalAuthentication from "expo-local-authentication";

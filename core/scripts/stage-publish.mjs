@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // Writes dist/package.json so `npm publish dist` ships the built JS instead of
 // the raw TypeScript the workspace consumes. The in-repo name (@pernce/core)
 // stays as is; GitHub Packages requires the owner's scope, so the published
@@ -36,6 +37,6 @@ const published = {
 
 writeFileSync(join(dist, "package.json"), `${JSON.stringify(published, null, 2)}\n`);
 copyFileSync(join(root, "README.md"), join(dist, "README.md"));
-// Apache-2.0 asks that redistributions carry the license and NOTICE.
+// Redistributions carry the license (AGPL-3.0-only) and NOTICE.
 for (const f of ["LICENSE", "NOTICE"]) copyFileSync(join(root, "..", f), join(dist, f));
 console.log(`Staged ${published.name}@${published.version} in dist/`);

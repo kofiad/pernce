@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 import { FX_SOURCE, daysBetween, fxApiUrlsFor, parseDatedUsdQuotes, rateDates } from "@pernce/core";
 import { fxHistory } from "../db/schema";
 import { notifyChange } from "./changes";

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /** Free, keyless exchange rate API (updated daily), CDN hosted, with a
  * mirror. https://github.com/fawazahmed0/exchange-api
  * The app fetches these itself. The server's daily cron does too, for

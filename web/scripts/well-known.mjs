@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 // pernce.com's /.well-known/ files for passkey-protected backups (#37),
 // written into public-store/.well-known/ by build-store-app.mjs:
 //
