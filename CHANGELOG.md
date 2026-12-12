@@ -35,6 +35,22 @@ release pages are not public.
   database out (`plugins/withBackupRules.js`). Needs `GOOGLE_WEB_CLIENT_ID`
   and the owner's Google Cloud setup (mobile/README.md, "Backups");
   without it, Android and the web have no automatic backups, as before.
+- **Passkey-protected backups** (every build; #37). Backups → "Passkey"
+  (or "Also protect with a passkey" when turning backups on) adds a
+  passkey for pernce.com; every backup after that, cloud or shared file,
+  also opens with it, and a new device signed in to the same iCloud
+  Keychain or Google Password Manager restores with "Use a passkey
+  instead", no recovery key needed. The key comes from the passkey's
+  WebAuthn PRF output alone, with no server; the device keeps only a
+  public key, so automatic backups never ask for Face ID. The recovery key
+  stays mandatory. Needs iOS 18, Android 14 or a browser with WebAuthn
+  PRF; elsewhere the passkey options are hidden. pernce.com now serves
+  `/.well-known/apple-app-site-association`, `assetlinks.json` (once
+  `ANDROID_CERT_SHA256` is set) and `webauthn` (so the personal app on
+  pernce.vercel.app can use the same passkeys); owner's steps in
+  mobile/README.md, "Backups". The backup format gains the `passkey` method
+  and a `recovery` field in the content (still version 1: no release has
+  written backups yet).
 
 ### Changed
 

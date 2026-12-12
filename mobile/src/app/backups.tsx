@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import { CloudRestore } from "../components/CloudRestore";
 import { RecoveryKeyView } from "../components/RecoveryKeyView";
-import { Actions, Button, Card, Group, GroupLabel, IconButton, Inline, InsetNote, NavHeader, Note, Row, Screen, T, Toggle } from "../components/ui";
+import { Actions, Button, Card, ErrorCard, Group, GroupLabel, IconButton, Inline, InsetNote, NavHeader, Note, Row, Screen, T, Toggle } from "../components/ui";
 import { cloudBackupStatus, cloudBackupsSetUp, type CloudBackupStatus, type FoundBackup } from "../data/cloudBackup";
 import { dateTimeLabel } from "../i18n";
 import { showAlert } from "../lib/alert";
@@ -19,9 +19,10 @@ import {
   clearExistingOffer,
   existingOfferNow,
 } from "../lib/cloudBackups";
-import { canBackUp, newBackupRecoveryKey, type NewBackupKey } from "../lib/encryptedBackups";
+import { backupPasskey, canBackUp, newBackupRecoveryKey, passkeysAvailable, turnOffPasskey, turnOnPasskey, type NewBackupKey } from "../lib/encryptedBackups";
 import { isSignInCancelled } from "../lib/googleAuthShared";
 import { useData } from "../lib/hooks";
+import { isPasskeyCancelled } from "../lib/passkeysShared";
 import { useT } from "../lib/i18n";
 import { useTheme } from "../lib/theme";
 
@@ -32,8 +33,10 @@ const POLL_MS = 10_000;
  * iOS (#35) and Google Drive on Android and the web (#36). Where neither is
  * available (a build without Google's client ID) the entry points are
  * hidden elsewhere. First time: M39a, making a recovery key first if there
- * isn't one (M30), then the first backup, which signs in to Google for
- * Drive. */
+ * isn't one (M30), then the passkey if asked for (#37), then the first
+ * backup, which signs in to Google for Drive. "Protected by": the recovery
+ * key, always on, and a passkey toggle (M39e, M39f) where passkeys can
+ * protect backups; elsewhere no passkey control at all (M39g). */
 export default function BackupsScreen() {
   const { c } = useTheme();
   const t = useT();
@@ -41,6 +44,19 @@ export default function BackupsScreen() {
   const setUp = useData(cloudBackupsSetUp);
   const [newKey, setNewKey] = useState<NewBackupKey | null>(null);
   const [busy, setBusy] = useState(false);
+  const passkeyOn = useData(() => backupPasskey() !== null);
+  const [passkeyOk, setPasskeyOk] = useState(false);
+  const [wantPasskey, setWantPasskey] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyError, setPasskeyError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void passkeysAvailable().then((ok) => live && setPasskeyOk(ok));
+    return () => {
+      live = false;
+    };
+  }, []);
   // M39h: a backup this device didn't write, found on turning on; restoring
   // is M40's form.
   const [existing, setExisting] = useState<{ found: FoundBackup; restoring: boolean } | null>(null);
@@ -105,6 +121,39 @@ export default function BackupsScreen() {
     await backUpNow();
   }
 
+  /** Adds the passkey (M39e). Closing the system sheet just leaves it off;
+   * any other failure shows M39f's card. True when it was added. */
+  async function addPasskey(): Promise<boolean> {
+    setPasskeyBusy(true);
+    setPasskeyError(null);
+    try {
+      await turnOnPasskey();
+      return true;
+    } catch (e) {
+      if (!isPasskeyCancelled(e)) setPasskeyError(e instanceof Error ? e.message : String(e));
+      return false;
+    } finally {
+      setPasskeyBusy(false);
+    }
+  }
+
+  async function setPasskey(on: boolean) {
+    if (passkeyBusy) return;
+    if (on) {
+      if (await addPasskey()) void backUpNow();
+    } else {
+      setPasskeyError(null);
+      turnOffPasskey();
+    }
+  }
+
+  /** M39a after the recovery key: the passkey when asked for (a failure
+   * leaves backups on with the recovery key), then the first backup. */
+  async function setUpAndBackUp() {
+    if (wantPasskey && passkeyOk) await addPasskey();
+    await firstBackup();
+  }
+
   /** M39h: true to go on, false when a backup already in the cloud is
    * shown first. Asked once per turn-on. */
   async function noBackupInTheWay(): Promise<boolean> {
@@ -135,7 +184,7 @@ export default function BackupsScreen() {
     setExisting(null);
     try {
       if (!(await canBackUp())) return setNewKey(newBackupRecoveryKey());
-      await firstBackup();
+      await setUpAndBackUp();
     } catch (e) {
       showAlert(t.common.somethingWentWrong, e instanceof Error ? e.message : String(e));
     }
@@ -161,7 +210,7 @@ export default function BackupsScreen() {
           onDone={() => {
             newKey.keep();
             setNewKey(null);
-            void firstBackup().catch((e: unknown) => showAlert(t.common.somethingWentWrong, e instanceof Error ? e.message : String(e)));
+            void setUpAndBackUp().catch((e: unknown) => showAlert(t.common.somethingWentWrong, e instanceof Error ? e.message : String(e)));
           }}
         />
       </Screen>
@@ -248,8 +297,17 @@ export default function BackupsScreen() {
             <Row icon="cloud" title={t.backups.iCloudDrive} value={t.backups.onThisIPhone} chevron={false} />
           )}
         </Group>
+        {passkeyOk ? (
+          <Group style={{ marginTop: 16 }}>
+            <Row
+              title={t.backups.alsoPasskey}
+              sub={t.backups.alsoPasskeyBody}
+              right={<Toggle value={wantPasskey} onChange={setWantPasskey} label={t.backups.alsoPasskey} />}
+            />
+          </Group>
+        ) : null}
         <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
-          <Button label={t.backups.turnOn} onPress={turnOn} loading={busy} />
+          <Button label={t.backups.turnOn} onPress={turnOn} loading={busy || passkeyBusy} />
           <Button label={t.backups.notNow} variant="text" onPress={() => (router.canGoBack() ? router.back() : router.replace("/settings"))} />
         </Actions>
       </Screen>
@@ -270,11 +328,26 @@ export default function BackupsScreen() {
         />
         <Row icon="cloud" title={t.backups.where} value={where} chevron={false} />
         {drive ? <Row icon="user" title={t.backups.account} value={status.account ?? "—"} chevron={false} /> : null}
-        <Row icon="key" title={t.backups.protectedBy} value={t.backups.recoveryKey} chevron={false} />
         {drive ? <Row icon="swap" title={t.backups.switchAccount} onPress={busy ? undefined : () => void switchAccount()} /> : null}
       </Group>
+      <GroupLabel>{t.backups.protectedBy}</GroupLabel>
+      <Group>
+        <Row icon="key" title={t.backups.recoveryKey} value={t.backups.alwaysOn} chevron={false} />
+        {passkeyOk ? (
+          <Row
+            title={t.backups.passkey}
+            sub={Platform.OS === "ios" ? t.backups.passkeyBodyIos : t.backups.passkeyBody}
+            right={<Toggle value={passkeyOn} onChange={(on) => void setPasskey(on)} label={t.backups.passkey} />}
+          />
+        ) : null}
+      </Group>
+      {passkeyError ? (
+        <ErrorCard title={t.backups.passkeyFailed} style={{ marginTop: 16 }}>
+          {passkeyError}
+        </ErrorCard>
+      ) : null}
       <Note icon="shield" style={{ marginTop: 16 }}>
-        {t.backups.note}
+        {passkeyOn ? t.backups.passkeyNote : t.backups.note}
       </Note>
       {deviceNote ? (
         <Note icon="info" style={{ marginTop: 8 }}>
