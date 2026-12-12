@@ -80,6 +80,18 @@ async function createSyncAccount(page: Page, email: string) {
   await persistWrites(page);
 }
 
+/** The device name the web app derives from the browser — "Chrome on Mac"
+ * locally, "Chrome on Linux" on the CI runner. Mirrors deviceName() in
+ * mobile/src/lib/syncV2.ts so the device-list assertion holds on any host. */
+async function webDeviceName(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const ua = navigator.userAgent;
+    const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
+    const os = /iPhone|iPad/.test(ua) ? "iPhone" : /Mac OS X/.test(ua) ? "Mac" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "the web";
+    return `${browser} on ${os}`;
+  });
+}
+
 /** The offer screen publishes the QR on the bridge; read it back. */
 async function readOfferQr(page: Page): Promise<string> {
   let qr = "";
@@ -136,7 +148,8 @@ test("links a second browser through the QR fallback and syncs data to it", asyn
   await b.page.goto("/sync-devices");
   await expect(b.page.getByText("Linked devices").first()).toBeVisible();
   await expect(b.page.getByText("This device's sync keys are gone. Link it again.")).toHaveCount(0);
-  await expect(b.page.getByText("Chrome on Mac")).toHaveCount(2);
+  // Both A and B are this browser, so both rows carry the same derived name.
+  await expect(b.page.getByText(await webDeviceName(b.page))).toHaveCount(2);
 
   await a.ctx.close();
   await b.ctx.close();
