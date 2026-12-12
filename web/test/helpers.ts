@@ -46,11 +46,19 @@ export async function testApp(
 ) {
   const db = options.db ?? (await memoryDb());
   const outbox: { to: string; message: EmailMessage }[] = [];
+  // Silent pushes the server sent (#32), plus the tokens the fake Expo
+  // reports as stale on the next push, set by the test.
+  const pushes: { tokens: string[] }[] = [];
+  const staleTokens = new Set<string>();
   const clock = { now: Date.now() };
   const ctx: SyncContext = {
     db,
     mail: async (to, message) => {
       outbox.push({ to, message });
+    },
+    push: async (tokens) => {
+      pushes.push({ tokens });
+      return { invalidTokens: tokens.filter((t) => staleTokens.has(t)) };
     },
     now: () => clock.now,
     config: { maxUsers: 50, quotaBytes: 1_000_000, sessionSecret: SESSION_SECRET, publicOrigin: SYNC_AUDIENCE },
@@ -67,5 +75,5 @@ export async function testApp(
     });
   const lastCode = (to: string) =>
     /\b(\d{6})\b/.exec(outbox.filter((m) => m.to === to).at(-1)?.message.text ?? "")?.[1] ?? "";
-  return { app, ctx, db, outbox, clock, request, json, lastCode };
+  return { app, ctx, db, outbox, pushes, staleTokens, clock, request, json, lastCode };
 }

@@ -97,6 +97,12 @@ export const syncDevices = sqliteTable(
     /** the current two-part envelope (4.1) */
     envelopeData: text("envelope_data").notNull(),
     envelopeSeed: text("envelope_seed").notNull(),
+    /** Expo push token (#32): used to silently wake this device after
+     * another device stores a batch. Null if the device hasn't registered
+     * one (the web, or push not granted); cleared when Expo reports it
+     * stale. Not part of the signed device list: it's mutable per-device
+     * metadata the server keeps on its own. */
+    pushToken: text("push_token"),
     headKeyVersion: integer("head_key_version"),
     headChain: text("head_chain"),
     headSig: text("head_sig"),

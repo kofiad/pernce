@@ -6,7 +6,7 @@ import { type HandoffsResponse, type PullBatchesResponse } from "@pernce/core/sy
 import { emailCodes, syncAccounts, syncBatches, syncDevices, syncHandoffChunks, syncHandoffs, syncResetDevices } from "../db/schema";
 import { runBatch } from "../db/batch";
 import type { SyncContext } from "./context";
-import { accountState, guardedAccountUpdate, isGuardFailure, loadAccount, notify } from "./common";
+import { accountState, guardedAccountUpdate, isGuardFailure, loadAccount, notify, wakeDevices } from "./common";
 import { idleDeviceMessage } from "./email";
 import { SyncHttpError, badRequest, keyChanged, notFound, quotaExceeded } from "./errors";
 import { pruneLinks } from "./links";
@@ -55,6 +55,7 @@ export async function postBatch(claims: AccessClaims, input: { keyVersion: numbe
           createdAt: new Date(ctx.now()),
         }),
       ]);
+      await wakeDevices(ctx, account.id, claims.deviceId);
       return { seq };
     } catch (err) {
       if (!isGuardFailure(err, "seq")) throw err;

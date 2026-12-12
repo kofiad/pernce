@@ -184,6 +184,10 @@ export type StartOverFinishRequest = SignedListWire & {
 export type PostBatchRequest = { keyVersion: number; ciphertext: B64 };
 export type PostBatchResponse = { seq: number };
 
+/** Registers (or clears, with null) this device's Expo push token, so the
+ * server can silently wake it after another device stores a batch (#32). */
+export type PushTokenRequest = { token: string | null };
+
 export type BatchWire = { seq: number; keyVersion: number; deviceId: string; ciphertext: B64 };
 
 export type PullBatchesResponse = AccountState & {
