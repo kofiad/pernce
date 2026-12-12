@@ -206,6 +206,26 @@ export const syncRelayQuarantine = sqliteTable("sync_relay_quarantine", {
   reason: text("reason").notNull(),
 });
 
+/** Sync v2: the stream state (docs/sync-v2-plan.md 4.12), the last-writer-
+ * wins winner of every row in the relay's batch stream up to the pull
+ * cursor, kept apart from the rows themselves (local edits and collision
+ * settling change those first). Its digest (core syncDigest.ts) is what
+ * head reports and rotations commit to. Device-local; never synced or
+ * backed up. */
+export const syncStreamState = sqliteTable(
+  "sync_stream_state",
+  {
+    collection: text("collection").notNull(),
+    id: text("id").notNull(),
+    hlc: text("hlc").notNull(),
+    keyVersion: integer("key_version").notNull(),
+    deleted: integer("deleted", { mode: "boolean" }).notNull(),
+    /** base64 SHA-256 of the record's payload */
+    payloadHash: text("payload_hash").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.collection, t.id] })],
+);
+
 /** Device-local key/value settings that never sync: this device's HLC node
  * id and last timestamp, app lock preference, onboarding state. */
 export const meta = sqliteTable("meta", {

@@ -73,7 +73,8 @@ How it works, in short:
   records keep the key they were written with (a **keyring**), so nothing
   is re-encrypted. Old keys can't be used to write records dated after a
   removal: each rotation fixes a cutoff that records under older keys must
-  stay below (a backdated gap remains until phase 6, 4.5).
+  stay below, and commits to a digest of the synced state, which closes
+  the backdated gap (4.5, 4.12).
 - **The server is a relay.** Devices send sealed **batches** of records
   (4.10). The server numbers them, keeps them for 30 days and never sees
   record ids, HLCs or tombstones. A newly linked or long-offline device
@@ -152,7 +153,7 @@ load-bearing for this design.
 | App-state keys shared device to device, rotated on removal | **Copy, without re-encryption** (keyring) | Re-encrypting old records protects nothing against a removed device that already had them. |
 | History bundle sent by the primary | **Don't copy** | Pernce's server keeps every encrypted record, so a new device just pulls. |
 | Primary phone + companions | **Don't copy. All devices are peers** (D1) | Pernce has no phone-number identity, and the web app should work while the phone is away. |
-| LTHash integrity over state | **Later** (phase 6) | Valuable hardening, not needed to fix sign-in. |
+| LTHash integrity over state | **Built** (phase 6, #40, 4.12) | Valuable hardening, not needed to fix sign-in. |
 | Backup password / 64-digit key | **Keep the recovery key** (D2) | Used only to recover, never to sign in. |
 
 ## 4. Proposed design
@@ -304,9 +305,10 @@ Rules that the rest of the design depends on:
   cutoff is dropped, not applied. It doesn't stop sync: an honest device
   produces one only if its clock ran more than `maxHlcDriftMs` ahead,
   beyond what the cutoff covers.
-  The backdated case (a record dated before the cutoff) stays open until
-  phase 6, when each rotation commits to the digest of the old version's
-  state and closes it (4.12).
+  The backdated case (a record dated before the cutoff) is closed by the
+  state digest (#40, 4.12): each rotation commits to the digest of the
+  state at its seq, and no batch under the old version is accepted after
+  that seq.
 - **HLCs from the future are ignored.** Core's HLC gets a drift bound:
   `observeHlc` (today `mobile/src/data/meta.ts:38`, which takes any remote
   HLC) ignores a remote HLC whose wall time is beyond `now +
@@ -874,8 +876,8 @@ What rotation protects, stated plainly:
   row nobody has changed since before the cutoff, a backdated record (HLC
   between the row's last change and the cutoff) still wins LWW, if the
   server colludes and serves it. Closing that needs the rotating device to
-  commit to the set of records under the old version (a digest, phase 6).
-  Until then it is a residual risk, listed in 4.9.
+  commit to the set of records under the old version: the state digest,
+  built in #40 (4.12).
 - Re-encrypting old records would add nothing, so the plan doesn't do it.
 
 **Monthly rotation and list expiry** (D12). Keys also rotate when the
@@ -966,7 +968,7 @@ Who can do what:
 | A stolen **locked** phone | Nothing beyond the local data the OS protects: sensitive sync actions need the account key, which only the phone's unlock releases (D10), on the phone and in the server's copy of its envelope. The owner removes it from another device. Background sync keeps it authenticating until then. |
 | A copy of a phone's keychain items and database (a forensic tool, a backup extracted from a jailbroken phone) | The data keys, so every record it can get, and the device's identity until the owner removes it. **Not** the account key: that needs the admin key, which the OS only releases on unlock. So it can't approve, remove, rotate or change the recovery key. |
 | A stolen **unlocked** phone, or a web app left open | Can remove the other devices, rotate, and **make a new recovery key**, which makes the owner's saved key useless. The owner gets "Device removed" and "Recovery key changed" emails. If the recovery key still works, the owner recovers with "Log out all other devices", which removes the thief. If the thief changed it, only start over is left (4.7), which also removes the thief. Either way, the thief keeps the data it already had. |
-| A removed device working with the server | Knows the old `recoveryAuth`, so it could forge a `wrappedRecovery` for a later recovery. "Also make a new recovery key" (checked by default when removing) closes this. It also holds the old `accountSign`, so it can fork the key chain for devices that were offline during the removal; fork detection reports this (4.5, D9). It holds the old data keys: records it makes under them are rejected if dated after the removal (the cutoff), but a backdated change to a row untouched since before the removal can still win until phase 6 (4.5). |
+| A removed device working with the server | Knows the old `recoveryAuth`, so it could forge a `wrappedRecovery` for a later recovery. "Also make a new recovery key" (checked by default when removing) closes this. It also holds the old `accountSign`, so it can fork the key chain for devices that were offline during the removal; fork detection reports this (4.5, D9). It holds the old data keys: records it makes under them are rejected if dated after the removal (the cutoff), and a backdated change to a row untouched since before the removal is caught by the state digest and the old-version seq rule (4.12). |
 
 ### 4.7 Start over (no keys anywhere)
 
@@ -1057,7 +1059,9 @@ New:
   server can still change a row nobody has touched since before the
   removal, with a record dated before the cutoff (4.5). Anything dated
   after the removal is rejected, even if an earlier cutoff was inflated
-  (effective cutoff, 4.1). Closed by the phase 6 digest.
+  (effective cutoff, 4.1). Closed by the state digest (#40, 4.12), except
+  for a device that joined by recovery after the relay pruned batches: it
+  doesn't hold the whole stream, so it checks nothing until a handoff.
 - **A clock far in the future** on one device used to drag every device's
   HLC along with it. HLCs beyond `now + maxHlcDriftMs` are now ignored by
   the clock (4.1), so a fast clock can't inflate later cutoffs.
@@ -1094,8 +1098,8 @@ New:
     (detected, closed by default, or limited by the cutoff, as above);
   - drop, reorder or replay batches: the per-sender hash chains (4.10)
     detect it once a later batch from the same sender arrives; holding
-    back a sender's newest batches goes unnoticed until the phase 6
-    digest;
+    back or dropping one, from some devices only, is caught by the state
+    digest in head reports (a divergence) and rotations (4.12);
   - delete everything.
 
 Fixed by v2:
@@ -1128,7 +1132,8 @@ POST /batches {keyVersion, ciphertext}          → {seq}
 GET  /batches?since=<cursor>                    → {batches: [{seq, keyVersion,
                                                    deviceId, ciphertext}…], cursor,
                                                    hasMore, keyVersion, listVersion,
-                                                   needsRotation, keyCreatedAt}
+                                                   needsRotation, keyCreatedAt,
+                                                   heads (last page only, 4.12)}
 ```
 
 - **The server sees** only the account, the sending device, the key
@@ -1137,12 +1142,11 @@ GET  /batches?since=<cursor>                    → {batches: [{seq, keyVersion,
   batch's ciphertext is 1, 2, 4, 8, 16, 32 or 64 KiB (a trailing field of
   zeros inside the seal and the hash; non-zero padding is refused), and a
   handoff snapshot a power of two from 64 KiB.
-- **Not yet: a state digest across devices** (#40, phase 6). The per-sender
+- **A state digest across devices** (#40, built, 4.12). The per-sender
   chain above catches drops and reorders within one sender; a digest over
-  the resolved state, committed at a named sync point in the head report and
-  at the old version in each rotation, catches drops, rollbacks and
-  divergence across senders and closes the backdated-record gap. Designed in
-  4.12; it needs that review before it's built.
+  the stream state, committed at a seq in each head report and in each
+  rotation, catches drops, rollbacks and divergence across senders and
+  closes the backdated-record gap.
 - **Limits.** One batch is at most 64 KiB of ciphertext (`batchBytes`) and
   200 records (`batchRecords`); a device splits a bigger outbox into
   several batches. A pull page returns at most 200 batches.
@@ -1252,117 +1256,129 @@ sealedDesc  = nonce || XChaCha20-Poly1305(keyring[keyVersion], nonce, descriptor
 
 ### 4.12 State digest across senders (#40, phase 6)
 
-> **Status: design for review, not built.** The per-sender hash chain
-> (4.10) catches drops and reorders *within one sender's* stream. It can't
-> catch a server that drops a whole sender's batches from a receiver, a
-> rollback across senders, or a device that has silently diverged. It also
-> leaves the **backdated-record gap** open (4.5): a record under an old key
-> dated *before* that key's cutoff can't be checked. This section closes
-> both with an LtHash-style state digest, adapting WhatsApp's SnapshotMAC
-> (research 3.6, 6). It changes signed-message formats (head reports and key
-> transitions), so it must land before public sync, or as an explicit v2
-> format bump; the migration (section 8) wipes the server, so there is no
-> stored data to migrate.
+> **Status: built** (#40). The per-sender hash chain (4.10) catches drops
+> and reorders *within one sender's* stream. It can't catch a server that
+> drops a whole sender's batches from some devices, a rollback across
+> senders, or a device that has silently diverged, and it leaves the
+> **backdated-record gap** open (4.5): a record under an old key dated
+> *before* that key's cutoff. This section closes both with an LtHash state
+> digest, adapting WhatsApp's SnapshotMAC (research 3.6, 6). It changed
+> the signed formats (head reports, key transitions) and the snapshot, with
+> no v1 kept: server migration 0008 erases every sync account (each device
+> is remembered in `sync_reset_devices`, so it gets `account_reset` and
+> links again; local data stays).
 
-**The digest is a function of the resolved state, not the batch stream.**
-Every live `(collection, id)` resolves under last-writer-wins (`merge.ts`)
-to exactly one winning `(hlc, keyVersion, deleted, payload)`, the same on
-every honest device regardless of the order batches arrived. The digest is
-over that resolved set, so it is **order-independent** — which answers the
-open question in 4.10 (a digest compared at arbitrary times is noisy only
-because devices are at different *sync points*, not because merge order
-differs).
+**The digest is over the stream state.** The *stream state* at seq S is
+the last-writer-wins winner of every `(collection, id)` among the records
+of the batches the relay delivered up to S (every record of an accepted
+batch, this device's own included, whether or not the cutoff later drops
+it from the local rows). It depends only on which batches are in that
+prefix, never on the order records arrived, so two honest devices that
+applied the same prefix hold the same digest. It is kept apart from the
+local rows (`sync_stream_state` on the device, updated in the transaction
+that moves the cursor), because local edits not yet pushed and collision
+settling (merge.ts) change those first.
 
-- **Element.** Each resolved record contributes
-  `elem = shake256(enc("pernce-state-elem-v1", collection, id, hlc, keyVersion, deleted, payloadHash), 128)`,
-  where `payloadHash = SHA-256(payload)` (empty payload for a tombstone, so
-  a deleted row is still an element and both sides agree it is deleted).
-  128 bytes = 64 lanes of 16 bits.
-- **Digest (LtHash16).** 1024-bit homomorphic set hash: the digest is the
-  per-lane sum mod 2¹⁶ of every element. It is **incremental**: when a
-  record overwrites an existing `(collection, id)`,
-  `digest += elem(new) − elem(old)` (lane-wise mod 2¹⁶); applying the first
-  value for an id adds its element; nothing is ever recomputed from
-  scratch. The empty state is all zeros.
-- **Core vs. mobile split.** Core defines the element encoding and the
-  pure lane arithmetic (`core/src/syncDigest.ts`, no runtime deps); the
-  caller supplies `shake256` (mobile already has `@noble/hashes`), mirroring
-  how core builds signed-message bytes while mobile holds the crypto.
+- **Element.** `entry = enc("pernce-state-elem-v1", collection, id, hlc,
+  keyVersion, deleted, SHA-256(payload))` (an empty payload for a
+  tombstone, which stays an element forever), and `elem =
+  HKDF-SHA256(entry, salt empty, info "pernce-state-elem-v1", 128 bytes)`:
+  core's own SHA-256, so every platform computes it with no dependency
+  (the review's `shake256` would have needed one in core).
+- **Digest (LtHash16).** 64 big-endian 16-bit lanes (1024 bits, WhatsApp's
+  width). The digest is the lane-wise sum mod 2^16 of every winner's
+  element, updated incrementally (`digest += elem(new) − elem(old)`);
+  the empty state is all zeros. An equal HLC (which honest devices never
+  make) is settled by the larger entry encoding, the same everywhere.
+- **Code.** `core/src/syncDigest.ts` (encoding, element, lanes, the
+  winner rule, `batchBeforeRotation`); `mobile/src/sync/v2/digest.ts`
+  (the table, checkpoints, the checks).
 
-**When two devices compare (head reports).** Extend the signed head report
-to commit to the digest at a named sync point:
-
-```text
-headReportMessage(deviceId, keyVersion, chainHead, appliedSeq, stateDigest)
-  = enc("pernce-head-v2", uuid(deviceId), keyVersion, chainHead,
-        appliedSeq, stateDigest)
-```
-
-`appliedSeq` is the highest server `seq` the device has fully applied, and
-`stateDigest` is its resolved-state digest at that `seq`. Two honest
-devices that have applied the same prefix `[1..appliedSeq]` of the one
-server-ordered batch stream hold the same resolved state, so their digests
-are equal. A device keeps a small ring of `(appliedSeq, digest)`
-checkpoints (cheap: the digest is 128 bytes, stamped each time it reports);
-when it sees a peer's head report at an `appliedSeq` it has a checkpoint
-for, it compares. **Equal `appliedSeq`, different digest ⇒ divergence**: a
-fork, a batch the two saw differently, or a bug. The device surfaces it,
-files a handoff request (4.11) and re-pulls — it never silently keeps a
-diverged state. Head reports are already signed and already ride in each
-device's status (`DeviceStatusWire`), so this adds two fields, not a round
-trip.
-
-**Rotation commits to the old key's state (closes the backdated gap).**
-The device that rotates has, by the rules in 4.5, pulled everything under
-the old version `w` before it signs the transition. It adds to
-`transitionBytes` the digest of the resolved sub-state of records written
-under versions `≤ w` at that moment:
+**Head reports.** Signed over
 
 ```text
-transitionBytes = enc("pernce-rotate-v2", fromVersion, toVersion,
-                      newPub, cutoffHlc, seq, oldStateDigest, …)
+enc("pernce-head-v2", uuid(deviceId), keyVersion, chainHead, appliedSeq, stateDigest)
 ```
 
-Any device, after it has applied every batch under versions `≤ w`,
-recomputes that sub-state digest and checks it equals `oldStateDigest`. A
-backdated record injected under `w` *after* the rotation (the case 4.5
-leaves open) was not in the rotating device's view, so it changes the
-recomputed digest and is rejected — `keys_untrusted`, like an over-cutoff
-record today. A server that drops one sender's batch under `w` from a
-receiver fails the same check, because the receiver's `≤ w` sub-state is
-then missing that sender's records. This is checked against the chain head
-the transition already commits to, so a removed device's forged transition
-(4.1, forks are detectable not preventable) is no more powerful than
-before.
+where `appliedSeq` is the device's cursor and `stateDigest` its digest
+there. A device posts one after every sync in which either changed. The
+server checks the signature and that `appliedSeq` isn't beyond the
+account's seq, and returns every head report on the **last page of each
+pull** (and from `/keys` and `/devices`), so each sync both checks forks
+(the chain head, D9) and compares digests. A device keeps the last 64
+`(seq, digest)` checkpoints (one per pull page). **Equal `appliedSeq`,
+different digest ⇒ divergence**: the device shows an error naming the
+other device and, if its own id is the higher of the two, asks for a
+handoff (4.11). Only one side re-syncs, and a device waiting for a handoff
+doesn't answer others', so two diverged devices can't swap states. A
+divergence isn't `keys_untrusted`: sync goes on.
 
-**Metadata.** Size padding is **already built** (4.10): batch ciphertext
-is padded to a power-of-two KiB bucket (1–64 KiB) and a handoff snapshot to
-a power of two from 64 KiB, with non-zero padding refused. The remaining,
-optional idea — batching pushes on a short timer to blur *when* a change
-was made — stays out unless timing analysis proves worth the added sync
-latency; note it and leave it.
+**Rotations.** The transition commits to the state at the seq it rotates
+at:
 
-**Done when (tests, matching #40).** In core and the mobile v2 suite:
-- two devices apply the same stream to `seq` S and report equal digests at
-  S; one extra unsynced row on one device makes the digests differ at equal
-  `appliedSeq`, and the divergence is detected;
-- a server that drops one sender's batch across a rotation is detected, as
-  is a backdated record injected under the old key after the rotation
-  (`oldStateDigest` mismatch);
-- LtHash incrementality: `add` then `remove` of the same element returns to
-  the prior digest; applying records in any order yields the same digest;
-- the `pernce-head-v2` and `pernce-rotate-v2` test vectors
-  (`core/src/syncVectors.ts`).
+```text
+transitionBytes = enc("pernce-rotate-v2", fromVersion, toVersion, newPub,
+                      listVersion, cutoffHlc, seq, oldStateDigest)
+```
 
-**Open choices for review.**
-- Digest width: LtHash16 at 1024 bits (WhatsApp's) vs. 256 bits — 1024 is
-  the safe default; 256 halves head-report size at a weaker (but still
-  ample for this threat) collision margin.
-- Whether to define the v2 formats now (so public sync launches with them,
-  recommended) or ship head reports/transitions at v1 and bump at phase 6.
-- Whether tombstones stay elements forever or are dropped from the digest
-  once every device has seen them (keeping them is simpler and agreed-upon;
-  dropping them needs a garbage-collection rule devices consent to).
+`seq` must equal `pulledSeq` (the server refuses it otherwise, and the
+rotating device's cursor must be there too), and `oldStateDigest` is the
+rotating device's digest at it. A device that adopts the transition
+compares its own digest at `seq`: at once if it has a checkpoint there,
+or when its pull passes `seq` (just before the first later batch, or at
+the end of the pull). A mismatch stops sync in `keys_untrusted`: the
+server dropped a batch below `seq` from one side, or added one. Then the
+**old-version seq rule**: once version `v` was rotated away at seq S, the
+relay takes nothing more under `v` (posts need the current key version),
+so a batch under `v` numbered after S was made up or moved, and is refused
+(`keys_untrusted`). Together they close the backdated gap: a record under
+an old key is either in the prefix the rotation committed to, or refused.
+A device that joined by a handoff never saw the earlier transitions; for
+the versions below the handoff's key version, the handoff's seq stands in
+for S (its source answered under the current key, caught up past every
+earlier rotation).
+
+**Devices that don't hold the whole stream** claim nothing: a linked
+device until its handoff arrives, and a device that joined by recovery
+after the relay pruned batches. Their head reports carry `appliedSeq` 0
+and the empty digest, which nobody compares; they check no rotation
+digests; and if one rotates, its transition carries an empty
+`oldStateDigest` (no claim). A new account, a start over and a recovery
+before anything was pruned start with an empty, known state.
+
+**Handoffs.** The snapshot (`pernce-snapshot-v2`) carries the source's
+stream state (its entries, sorted by collection then id), or a flag that
+the source doesn't know it. The target takes it with the cursor, and then
+pushes again every local row that state doesn't hold, or holds at an
+older HLC: writes the relay never carried to the source (after a
+divergence, the device holding the extra row may be the one that
+re-syncs).
+
+**Metadata.** Size padding was already built (4.10): batch ciphertext is
+padded to a power-of-two KiB bucket (1–64 KiB) and a handoff snapshot to
+a power of two from 64 KiB, with non-zero padding refused. Batching pushes
+on a timer to blur *when* a change was made stays out: it would add sync
+latency for little gain.
+
+**Tests.** Core (`syncDigest.test.ts`): the element against
+node:crypto's HKDF; add then remove returns the prior digest; any order of
+the same records gives the same digest; one row more or one row changed
+gives another digest; the winner rule; the seq rule; the head, transition
+and snapshot vectors (`syncVectors.ts`). Server (`db:verify`, both
+drivers): a head beyond the account's seq refused, heads on the last pull
+page only, a transition whose `seq` isn't `pulledSeq` refused; migration
+0008 erases the accounts and marks their devices reset. Client against
+the real server (`web/test-client`): devices at the same seq report the
+same digest; a batch the server hides from one device is found as a
+divergence, the higher id re-syncs and both converge with every row; a
+batch dropped across a rotation stops the other device
+(`keys_untrusted`); an old-key batch moved after its rotation is refused,
+also by a device that joined after the rotation.
+
+**Settled choices.** 1024 bits (the safe default; 128 bytes per head
+report is cheap). The v2 formats replace v1 before public sync, with a
+wipe instead of a migration path. Tombstones stay elements forever (no
+garbage-collection rule for devices to agree on).
 
 ## 5. Server changes (`web/`)
 
@@ -1386,7 +1402,7 @@ Endpoints (`web/src/routes/sync.ts`, `web/src/sync/`):
 
 | Remove | Add or keep |
 |---|---|
-| `prelogin`, `login`, `refresh`, `logout`, `reset`, `reset/confirm`, `PUT keys` | `signup` (email only), `verify` (creates the account and first device), `token`, `link` (POST: a request from a new device, or an offer with an access token), `link/:id` (GET: by the new device with its poll token, by the approver with an access token), `link/:id/join`, `link/:id/approve`, `devices` (GET, with head reports), `devices/remove`, `devices/leave`, `devices/head` (POST: this device's head report), `rotate`, `keys` (GET: own envelope, transitions since `?from=`, list and signature, account public key, head reports, `needs_rotation`), `recover`, `recover/confirm`, `recover/finish`, `start-over`, `start-over/finish`, `batches` (POST a batch, GET after a cursor; 4.10), `handoffs` (GET own; POST from a source), `handoffs/request`, `handoffs/:id/chunks/:n` (PUT, GET), `handoffs/:id/complete`, `handoffs/:id` (DELETE). Removed with the records: `push`, `pull`, `records` (DELETE: a start over or account deletion clears the relay). Kept: `account` (DELETE now needs a fresh device signature in the body, `Ed25519(deviceSign, enc("pernce-delete-account-v1", audience, deviceId, ts))`, checked with the same audience, ±2-minute and `last_auth_ts` rules as `/token`, instead of the auth key). |
+| `prelogin`, `login`, `refresh`, `logout`, `reset`, `reset/confirm`, `PUT keys` | `signup` (email only), `verify` (creates the account and first device), `token`, `link` (POST: a request from a new device, or an offer with an access token), `link/:id` (GET: by the new device with its poll token, by the approver with an access token), `link/:id/join`, `link/:id/approve`, `devices` (GET, with head reports), `devices/remove`, `devices/leave`, `devices/head` (POST: this device's head report, with its state digest at a seq, 4.12), `rotate`, `keys` (GET: own envelope, transitions since `?from=`, list and signature, account public key, head reports, `needs_rotation`), `recover`, `recover/confirm`, `recover/finish`, `start-over`, `start-over/finish`, `batches` (POST a batch, GET after a cursor, with every head report on the last page; 4.10, 4.12), `handoffs` (GET own; POST from a source), `handoffs/request`, `handoffs/:id/chunks/:n` (PUT, GET), `handoffs/:id/complete`, `handoffs/:id` (DELETE). Removed with the records: `push`, `pull`, `records` (DELETE: a start over or account deletion clears the relay). Kept: `account` (DELETE now needs a fresh device signature in the body, `Ed25519(deviceSign, enc("pernce-delete-account-v1", audience, deviceId, ts))`, checked with the same audience, ±2-minute and `last_auth_ts` rules as `/token`, instead of the auth key). |
 
 - **As built (#28, 2026-12-11).** Table names: `sync_users` is replaced by
   `sync_accounts` and `email_tokens` by `email_codes`, both created fresh,
@@ -1706,7 +1722,7 @@ not the bundle.
 | 3 | Server (#28): schema, endpoints, list rules, `devices/remove`, the recovery endpoints, batches with the 30-day prune and `cursor_expired`, handoffs in database chunks, two-part envelopes, transition-field checks, the `seq` check on `rotate`, one approval per link, head reports, `account_reset`, `SYNC_PUBLIC_ORIGIN`, rate limits, prune, the new emails, hourly `last_seen_at`, checks on libSQL and D1, HTTP tests, Worker dry run and the CPU measurement. | Full CI set green (`db:verify`, `db:verify:d1`, `test:web`, `build:worker`), CPU within the free plan. |
 | 4 | Client (#29, #30, #31, #33): account, linking, the batch outbox and pull with hash chains, handoffs (answering and importing), list expiry and monthly rotation, (both modes, account confirmation, matching code, Cancel as leave), devices, two-step removal, rotation with pull-then-cutoff, keyring with effective cutoffs, fork detection against every device ever seen, the bundle sealed at rest, two-part envelopes with the seed kept sealed to the admin key, recovery with remove, read-only pull and rotation, the automatic-rotation rules, the v2 record format, engine changes, v2 fake server plus one real-server suite. | Mobile tests cover: link in both modes; remove and rotate (with and without a new recovery key); a device that keeps pushing still gets removed (remove first, then the rotation succeeds); recovery with "Log out all other devices" pulling with the `recoverToken` across a token renewal, then rotating; an inflated earlier cutoff not widening the effective cutoff; a remote HLC beyond the drift bound ignored by the clock; a transition with a far-future `cutoffHlc` rejected; adopting a rotation in the background without opening the seed; a forged data part paired with a genuine seed part rejected (`bundleSig`); an opened seed whose public key doesn't match; an offline device catching up across **two** rotations; two rotations racing; a push racing a rotation (`seq_changed`, then success); two token requests racing; recover with and without logging out the others; start over (`account_reset`, then linking again clears the marks); a device removed mid-sync; a crash between approve and rotate; Cancel at "Join the account of …?" uploads nothing and takes B out of the list; a record with a `keyVersion` above the device's own; a newly linked device checking head reports with the `chainHead` from its bundle; and rejection of: a forged envelope at link time (bad tag), a forged bundle whose seed doesn't match the account public key, a bundle whose `chainHead` doesn't match the transitions, a forged recovery wrap (bad MAC), a server re-adding a removed device, an unsigned key transition, a transition with mismatched fields, a rolled-back list, the Ed25519 edge cases, a forked chain from a removed device whose list leaves out the honest devices (caught on the honest side), a record under an old key dated after its effective cutoff (`keys_untrusted`), a tombstone or HLC changed by the server, and a second join in mode 2 (`link_taken`). |
 | 5 | UI: screens, QR code and camera, the admin key behind the OS unlock (personal build only), non-extractable WebCrypto keys and the AES-GCM bundle key on the web, Playwright on the web build, device test on iOS and Android (including a biometrics change on Android invalidating the admin key). | Link phone→web (mode 1), web→phone (mode 2, matching codes), phone→phone. Remove a device, and the others keep syncing. Sensitive actions on phones can't run without the unlock, and the server's copy of a phone's envelope can't be opened into the account key with the device keys alone. Removing a device doesn't by itself cause a Face ID prompt on another phone when a web device is active. |
-| 6 | Hardening (#40): an LtHash-style state digest over the resolved records, committed at a named sync point in signed head reports (`pernce-head-v2`) and at the old version in each rotation (`pernce-rotate-v2`), to detect drops, rollbacks and divergence across senders and close the backdated-record gap (4.5). Size padding is already built (4.10). Designed in 4.12. | Two devices differing by one row detect it; a server dropping a sender's batch across a rotation is detected. Separately reviewable. |
+| 6 | **Built.** Hardening (#40): an LtHash16 state digest over the stream state, committed at a seq in signed head reports (`pernce-head-v2`) and at the rotation's seq in each transition (`pernce-rotate-v2`), the old-version seq rule, snapshots that carry the stream state (`pernce-snapshot-v2`), to detect drops, rollbacks and divergence across senders and close the backdated-record gap (4.5). Size padding was already built (4.10). As built in 4.12. | Two devices differing by one row detect it; a server dropping a sender's batch across a rotation is detected. Separately reviewable. |
 | 7 | Migration (section 8, in its order), rewrite `docs/sync.md`, update `mobile/README.md` "Sync", `docs/web-deployment.md` (owner's checklist before sync goes public: durable rate limiter, start-over delay), `CHANGELOG.md`. | Old code and tables gone, docs match the code. |
 
 ## 10. Decisions
@@ -1810,7 +1826,7 @@ bug's cause.
   device holds real power until every device has caught up. Fork detection
   (D9), the OS unlock (D10), the cutoff on old keys, the notice emails and
   "Also make a new recovery key" reduce the risk; they don't remove it.
-  Backdated records under old keys stay possible until phase 6.
+  Backdated records under old keys are caught by the state digest (4.12).
 - **The `seq` check can make rotation retry.** A busy account (several
   devices pushing) can make `/rotate` lose to pushes a few times. The
   client retries with a fresh pull; with one user this shouldn't matter,
@@ -1908,7 +1924,7 @@ bug's cause.
   and `/rotate` fails if anything was pushed after that pull (`seq`
   check). Clients reject records under an older key dated after its
   cutoff. A backdated change to a row untouched since before the removal
-  remains possible until phase 6; the plan says so.
+  is caught by the state digest (#40, 4.12).
 - **`chainHead` is in the bundle**, so newly linked and recovered devices
   have one, authenticated by the link tag or the recovery MAC. The chain
   start is defined for a start over too.

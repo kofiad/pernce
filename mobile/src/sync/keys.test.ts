@@ -210,7 +210,7 @@ test("keys: handoffs: the descriptor opens under the current key for the named d
   const { bundle } = makeBundle(2);
   const key = keyFor(bundle, 2)!;
   const handoffId = "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c";
-  const snapshot = encodeSnapshot({ seq: 7, chains: [], records: [] });
+  const snapshot = encodeSnapshot({ seq: 7, chains: [], records: [], state: [] });
   const blobKey = randomBytes(32);
   const blob = sealSnapshot(blobKey, handoffId, snapshot);
   const d = { handoffId, targetDeviceId: DEVICE, sourceDeviceId: OTHER, seq: 7, blobHash: new Uint8Array(createHash("sha256").update(blob).digest()), size: blob.length, blobKey };

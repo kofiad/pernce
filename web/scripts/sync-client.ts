@@ -70,12 +70,13 @@ export function deleteBody(d: TestDevice, audience: string, nowMs: number) {
   return { ts, sig: toBase64(signWith(d.signer, deleteAccountMessage(audience, d.id, ts))) };
 }
 
-export function headBody(d: TestDevice, keyVersion: number, chainHead: Uint8Array) {
-  return { keyVersion, chainHead: toBase64(chainHead), sig: toBase64(signWith(d.signer, headReportMessage(d.id, keyVersion, chainHead))) };
+export function headBody(d: TestDevice, keyVersion: number, chainHead: Uint8Array, appliedSeq = 0, stateDigest = new Uint8Array(128)) {
+  const message = headReportMessage({ deviceId: d.id, keyVersion, chainHead, appliedSeq, stateDigest });
+  return { keyVersion, chainHead: toBase64(chainHead), appliedSeq, stateDigest: toBase64(stateDigest), sig: toBase64(signWith(d.signer, message)) };
 }
 
-export function transition(oldAccount: Signer, t: { fromVersion: number; newPub: Uint8Array; listVersion: number; cutoffHlc: string }) {
-  const bytes = encodeTransition({ ...t, toVersion: t.fromVersion + 1 });
+export function transition(oldAccount: Signer, t: { fromVersion: number; newPub: Uint8Array; listVersion: number; cutoffHlc: string; seq: number; oldStateDigest?: Uint8Array }) {
+  const bytes = encodeTransition({ ...t, oldStateDigest: t.oldStateDigest ?? new Uint8Array(128), toVersion: t.fromVersion + 1 });
   return { transitionBytes: toBase64(bytes), transition: toBase64(signWith(oldAccount, bytes)) };
 }
 
