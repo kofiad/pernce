@@ -1,12 +1,13 @@
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
+import { CloudRestore } from "../components/CloudRestore";
 import { RecoveryKeyView } from "../components/RecoveryKeyView";
-import { Actions, Button, Card, Group, GroupLabel, IconButton, Inline, NavHeader, Note, Row, Screen, T, Toggle } from "../components/ui";
-import { cloudBackupStatus, cloudBackupsSetUp, type CloudBackupStatus } from "../data/cloudBackup";
+import { Actions, Button, Card, Group, GroupLabel, IconButton, Inline, InsetNote, NavHeader, Note, Row, Screen, T, Toggle } from "../components/ui";
+import { cloudBackupStatus, cloudBackupsSetUp, type CloudBackupStatus, type FoundBackup } from "../data/cloudBackup";
 import { dateTimeLabel } from "../i18n";
 import { showAlert } from "../lib/alert";
-import { backUpToCloud, cloudBackupsSupported, refreshCloudStatus, setAutomaticBackups } from "../lib/cloudBackups";
+import { backUpToCloud, cloudBackupsSupported, findBackupInCloud, refreshCloudStatus, setAutomaticBackups } from "../lib/cloudBackups";
 import { canBackUp, newBackupRecoveryKey, type NewBackupKey } from "../lib/encryptedBackups";
 import { useData } from "../lib/hooks";
 import { useT } from "../lib/i18n";
@@ -26,6 +27,9 @@ export default function BackupsScreen() {
   const setUp = useData(cloudBackupsSetUp);
   const [newKey, setNewKey] = useState<NewBackupKey | null>(null);
   const [busy, setBusy] = useState(false);
+  // M39c: a backup this device didn't write, found on turning on; restoring
+  // is M40's form.
+  const [existing, setExisting] = useState<{ found: FoundBackup; restoring: boolean } | null>(null);
 
   useEffect(() => {
     if (!cloudBackupsSupported) return;
@@ -58,7 +62,22 @@ export default function BackupsScreen() {
     }
   }
 
+  /** M39a's Turn on. A device that has never backed up checks the cloud
+   * first: a backup already there would be replaced (M39c). */
   async function turnOn() {
+    setBusy(true);
+    let found: FoundBackup | null;
+    try {
+      found = await findBackupInCloud();
+    } finally {
+      setBusy(false);
+    }
+    if (found) return setExisting({ found, restoring: false });
+    await replaceAndTurnOn();
+  }
+
+  async function replaceAndTurnOn() {
+    setExisting(null);
     try {
       if (!(await canBackUp())) return setNewKey(newBackupRecoveryKey());
       await setAutomaticBackups(true);
@@ -80,6 +99,43 @@ export default function BackupsScreen() {
             void setAutomaticBackups(true).then(backUpNow);
           }}
         />
+      </Screen>
+    );
+  }
+
+  if (existing?.restoring) {
+    // M40's form; restoring keeps its key and turns backups on.
+    return (
+      <CloudRestore
+        found={existing.found}
+        header={header}
+        skipLabel={t.common.cancel}
+        onSkip={() => setExisting(null)}
+        onRestored={() => setExisting(null)}
+      />
+    );
+  }
+
+  if (existing) {
+    // M39c.
+    return (
+      <Screen narrow>
+        {header}
+        <View style={{ marginTop: 8, marginBottom: 20 }}>
+          <IconButton icon="alert" label={t.backups.existingTitle} px={64} iconVariant="l" iconColor={c.warning} />
+        </View>
+        <T variant="title" style={{ marginBottom: 8 }}>
+          {t.backups.existingTitle}
+        </T>
+        <T variant="bodySm" color={c.mute} style={{ marginBottom: 24 }}>
+          {t.backups.existingBody(dateTimeLabel(new Date(existing.found.createdAt).toISOString(), t))}
+        </T>
+        <InsetNote icon="info">{t.backups.existingNote}</InsetNote>
+        <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
+          <Button label={t.backups.restoreIt} onPress={() => setExisting({ ...existing, restoring: true })} />
+          <Button label={t.backups.replaceIt} variant="outline" onPress={() => void replaceAndTurnOn()} />
+          <Button label={t.common.cancel} variant="text" onPress={() => setExisting(null)} />
+        </Actions>
       </Screen>
     );
   }

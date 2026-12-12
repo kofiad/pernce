@@ -1,5 +1,6 @@
 import {
   BACKUP_CHUNK_BYTES,
+  isColorValue,
   BACKUP_FILE_VERSION,
   backupChunkAad,
   backupChunkNonce,
@@ -23,6 +24,7 @@ import { openFrom, openWithKey, randomBytes, recoveryKeys, sealTo, sealWithKey }
 import { parseRecoveryKey } from "../sync/recoveryKey";
 import { exportBackup, importBackup, type ImportReport } from "./backup";
 import type { DB } from "./db";
+import { isIcon } from "./look";
 
 /** Encrypted backups (issue #34, core backupFormat.ts): the app's export,
  * encrypted so that only the recovery key opens it. Made from the recovery
@@ -115,9 +117,9 @@ export function openEncryptedBackup(file: Uint8Array, recoveryKeyText: string): 
   };
 }
 
-/** The name and base currency a backup holds, to set up a fresh install
- * with (the import only updates a profile that exists). */
-export type BackupProfile = { name: string; baseCurrency: string };
+/** The profile a backup holds, to set up a fresh install with (the import
+ * only updates a profile that exists). */
+export type BackupProfile = { name: string; baseCurrency: string; color?: string; icon?: string | null };
 
 /** Restores a backup into this device's data (the JSON import's rules:
  * rows are added or updated, nothing here is deleted). */
@@ -129,8 +131,16 @@ export function restoreEncryptedBackup(
   const opened = openEncryptedBackup(file, recoveryKeyText);
   const json: unknown = JSON.parse(opened.json);
   const report = importBackup(db, json);
-  const p = (json as { profile?: { name?: unknown; baseCurrency?: unknown } | null }).profile;
-  const profile = p && typeof p.baseCurrency === "string" ? { name: typeof p.name === "string" ? p.name : "", baseCurrency: p.baseCurrency } : null;
+  const p = (json as { profile?: { name?: unknown; baseCurrency?: unknown; color?: unknown; icon?: unknown } | null }).profile;
+  const profile: BackupProfile | null =
+    p && typeof p.baseCurrency === "string"
+      ? {
+          name: typeof p.name === "string" ? p.name : "",
+          baseCurrency: p.baseCurrency,
+          ...(isColorValue(p.color) ? { color: p.color } : {}),
+          ...(p.icon === null || isIcon(p.icon) ? { icon: p.icon } : {}),
+        }
+      : null;
   return { ...report, createdAt: opened.createdAt, syncMeta: opened.syncMeta, profile };
 }
 

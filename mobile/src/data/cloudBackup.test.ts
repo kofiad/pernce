@@ -26,7 +26,7 @@ import {
   type CloudStore,
 } from "./cloudBackup";
 import { makeEncryptedBackup, recoveryValuesOf, restoreEncryptedBackup } from "./encryptedBackup";
-import { getProfile, setupProfile } from "./profile";
+import { getProfile, setupProfile, setupRestoredProfile, updateProfile } from "./profile";
 import { createTestDb } from "./test-utils";
 import { createTransaction } from "./transactions";
 
@@ -158,6 +158,7 @@ test("two generations: the previous backup is kept, and a failed write never lea
 
 test("restore on a fresh install: the backup found in the cloud brings the data and the profile", async () => {
   const { db: a, acc } = await ledger();
+  updateProfile(a, { color: "#3366aa", icon: "user" });
   const salary = listCategories(a).find((x) => x.kind === "income")!.id;
   createTransaction(a, { type: "income", accountId: acc, amount: 1250_00, note: "Salary", occurredAt: "2026-10-01", categoryId: salary });
   const { store } = memoryStore();
@@ -167,12 +168,13 @@ test("restore on a fresh install: the backup found in the cloud brings the data 
   const found = await findCloudBackup(store);
   assert.equal(found?.createdAt, T0.getTime());
   const restored = restoreEncryptedBackup(b, found!.bytes, formatRecoveryKey(key));
-  assert.deepEqual(restored.profile, { name: "Ama", baseCurrency: "GHS" });
+  assert.deepEqual(restored.profile, { name: "Ama", baseCurrency: "GHS", color: "#3366aa", icon: "user" });
   assert.equal(getProfile(b), null, "the app opens once the profile is set up, after the link offer");
-  setupProfile(b, restored.profile!);
+  setupRestoredProfile(b, restored.profile!);
   assert.deepEqual(listAccounts(b).map((x) => x.name), ["Wave"]);
   assert.equal(listCategories(b).length, listCategories(a).length, "setup seeds no second set of categories");
-  assert.equal(getProfile(b)?.baseCurrency, "GHS");
+  const p = getProfile(b);
+  assert.deepEqual([p?.name, p?.baseCurrency, p?.color, p?.icon], ["Ama", "GHS", "#3366aa", "user"], "the backup's look comes back too");
 });
 
 test("an empty cloud folder has no backup", async () => {
