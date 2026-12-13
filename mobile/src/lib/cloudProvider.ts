@@ -11,16 +11,20 @@ import { Platform } from "react-native";
  * app.config.ts; mobile/README.md, "Backups"). A build without one, such as
  * a fork that hasn't set up Google, has no automatic backups off iOS: the
  * Backups screen and its entry points stay hidden, and the encrypted file on
- * Your data is the way to back up. */
+ * Your data is the way to back up. So has an iOS build signed with a free
+ * Apple ID (IOS_FREE_TEAM), which can't use iCloud. */
 
 const clientId: unknown = Constants.expoConfig?.extra?.googleWebClientId;
 
 /** The Google OAuth "Web application" client ID, or null when not set. */
 export const googleWebClientId: string | null = typeof clientId === "string" && clientId ? clientId : null;
 
+/** An iOS build signed with a free Apple ID: no iCloud, push or passkeys. */
+export const iosFreeTeam: boolean = Platform.OS === "ios" && Constants.expoConfig?.extra?.iosFreeTeam === true;
+
 export type CloudProvider = "icloud" | "gdrive";
 
 export const cloudProvider: CloudProvider | null =
-  Platform.OS === "ios" ? "icloud" : (Platform.OS === "android" || Platform.OS === "web") && googleWebClientId ? "gdrive" : null;
+  Platform.OS === "ios" ? (iosFreeTeam ? null : "icloud") : (Platform.OS === "android" || Platform.OS === "web") && googleWebClientId ? "gdrive" : null;
 
 export const cloudBackupsSupported = cloudProvider !== null;

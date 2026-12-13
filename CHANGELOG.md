@@ -51,6 +51,11 @@ release pages are not public.
   mobile/README.md, "Backups". The backup format gains the `passkey` method
   and a `recovery` field in the content (still version 1: no release has
   written backups yet).
+- **iPhone builds signed with a free Apple ID work again**:
+  `pnpm run ios:device` sets `IOS_FREE_TEAM=1`, which leaves out the iCloud,
+  push and associated-domain entitlements a free team can't sign. Those
+  builds have no iCloud backups, passkeys or silent push; sync and exported
+  backups still work. `IOS_FREE_TEAM=0` keeps them, for a paid team.
 
 ### Changed
 

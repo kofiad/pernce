@@ -80,6 +80,13 @@ copy in place and keeps its data. The team ID is the suffix shown by
 `xcrun devicectl device info apps --device <udid>`. A free signature
 lasts 7 days; rerun the script to refresh it.
 
+Apple doesn't let a free Apple ID sign iCloud, push or associated domains,
+so the script sets `IOS_FREE_TEAM=1` (`app.config.ts`), which leaves those
+entitlements out. That build has no automatic iCloud backups and no passkeys
+(both are hidden) and no silent push; it still syncs on open, after an edit
+and in the background task, and Your data → Export backup still works. With
+a paid team, set `IOS_FREE_TEAM=0` to keep them.
+
 ## Sync
 
 Sync is free and in every build (#38). The design is in `../docs/sync.md`

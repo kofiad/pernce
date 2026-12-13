@@ -64,6 +64,24 @@ const GOOGLE_WEB_CLIENT_ID = checked("GOOGLE_WEB_CLIENT_ID", /^[0-9]+-[a-z0-9]+\
  * recovery key is the only way to open its backups. */
 const PASSKEY_RP_ID = checked("PASSKEY_RP_ID", /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/, "money.example.com") ?? "pernce.com";
 
+/** An on/off env var: 1 or 0, off when unset. Fails the build on anything
+ * else, so a typo doesn't ship. */
+function flag(name: string): boolean {
+  const value = process.env[name]?.trim();
+  if (!value || value === "0") return false;
+  if (value === "1") return true;
+  throw new Error(`${name} must be 1 or 0, got "${value}".`);
+}
+
+/** IOS_FREE_TEAM=1: an iOS build signed with a free Apple ID (a "personal
+ * team"), which Apple doesn't let use iCloud, push or associated domains:
+ * with any of those entitlements, signing fails. The build leaves them out,
+ * so it has no iCloud backups and no passkeys (both hidden:
+ * src/lib/cloudProvider.ts, passkeys.ts) and no silent push (src/lib/push.ts
+ * falls back to syncing on open and in the background task).
+ * scripts/ios-device-install.sh sets it; EAS builds don't. */
+const IOS_FREE_TEAM = flag("IOS_FREE_TEAM");
+
 /** One build, with sync (#38). SYNC_URL is the server new sign-ins start
  * with: https://api.pernce.com unless set; `same-origin` for a web build
  * served by its own sync server (the personal instance on Vercel:
@@ -93,13 +111,17 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ...config.ios,
     ...(APP_ID ? { bundleIdentifier: APP_ID } : {}),
     // Passkeys for backups (#37): the app may use pernce.com's passkeys.
-    associatedDomains: [...(config.ios?.associatedDomains ?? []), `webcredentials:${PASSKEY_RP_ID}`],
+    ...(IOS_FREE_TEAM ? {} : { associatedDomains: [...(config.ios?.associatedDomains ?? []), `webcredentials:${PASSKEY_RP_ID}`] }),
     // Silent sync wake-ups arrive as content-available pushes (#32), which
     // iOS delivers only to an app that declares this background mode.
-    infoPlist: { ...config.ios?.infoPlist, UIBackgroundModes: [...((config.ios?.infoPlist?.UIBackgroundModes as string[] | undefined) ?? []), "remote-notification"] },
+    ...(IOS_FREE_TEAM
+      ? {}
+      : { infoPlist: { ...config.ios?.infoPlist, UIBackgroundModes: [...((config.ios?.infoPlist?.UIBackgroundModes as string[] | undefined) ?? []), "remote-notification"] } }),
   },
   android: { ...config.android, ...(APP_ID ? { package: APP_ID } : {}) },
   plugins: [
+    // First, so it runs after expo-notifications' plugin (see the file).
+    ...(IOS_FREE_TEAM ? ["./plugins/withoutPushEntitlement"] : []),
     ...(config.plugins ?? []),
     // One background task syncs and makes automatic iCloud backups
     // (src/lib/backgroundTask.ts).
@@ -110,7 +132,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // portal (mobile/README.md, "Backups"). Google Drive (#36) needs no
     // plugin: Google sign-in has no Firebase here, and package.json keeps it
     // out of the iOS build.
-    "react-native-cloud-storage",
+    ...(IOS_FREE_TEAM ? [] : ["react-native-cloud-storage"]),
     // Android's own device backup leaves the database out, in every build (#36).
     "./plugins/withBackupRules",
     [
@@ -125,7 +147,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ],
     // Silent push to wake other devices after a sync batch (#32). No
     // visible notifications, so no icon/sound/permission copy here.
-    "expo-notifications",
+    ...(IOS_FREE_TEAM ? [] : ["expo-notifications"]),
   ],
   extra: {
     ...config.extra,
@@ -133,5 +155,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     syncUrl: SYNC_URL,
     ...(GOOGLE_WEB_CLIENT_ID ? { googleWebClientId: GOOGLE_WEB_CLIENT_ID } : {}),
     passkeyRpId: PASSKEY_RP_ID,
+    ...(IOS_FREE_TEAM ? { iosFreeTeam: true } : {}),
   },
 });
