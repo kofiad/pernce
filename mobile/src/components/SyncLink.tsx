@@ -26,7 +26,7 @@ import { getV2Account } from "../sync/v2/store";
 import { db } from "../db/client";
 import { SyncScanner } from "./SyncScanner";
 import { Intro, MatchingCode, syncMessage, WarnCard } from "./SyncParts";
-import { Actions, Button, ErrorCard, Group, Row, T } from "./ui";
+import { Actions, Button, ErrorCard, Group, Link, Row, T } from "./ui";
 
 /** Linking (docs/design M29, M29a, M29b, M33, M33a, M33b, W29, W29a,
  * W33). `role`:
@@ -109,7 +109,7 @@ function usePoll<T>(fn: (() => Promise<T | null>) | null, onValue: (v: T) => voi
 
 type NewStep = { kind: "start" } | { kind: "show"; qr: string; pending: PendingLink; startedAt: number } | { kind: "scan" } | { kind: "match"; pending: PendingLink } | { kind: "join"; approved: LinkApproved };
 
-export function JoinLink({ onDone, onCancel, replaces = null }: { onDone: () => void; onCancel: () => void; replaces?: string | null }) {
+export function JoinLink({ onDone, onCancel, onRecoveryKey, replaces = null }: { onDone: () => void; onCancel: () => void; onRecoveryKey: () => void; replaces?: string | null }) {
   const { c } = useTheme();
   const [step, setStep] = useState<NewStep>({ kind: "start" });
   const [error, setError] = useState<string | null>(null);
@@ -232,6 +232,12 @@ export function JoinLink({ onDone, onCancel, replaces = null }: { onDone: () => 
         On a device that already syncs, open Sync → Linked devices → Link a device{Platform.OS === "web" ? " on your phone" : ""}, and scan this code.
       </Intro>
       {step.kind === "show" ? <LinkCode qr={step.qr} startedAt={step.startedAt} onExpired={() => setStep({ kind: "start" })} /> : null}
+      {Platform.OS === "web" ? (
+        // A browser can't scan, so with no phone this is the way in (#77).
+        <T variant="caption" color={c.mute} style={{ textAlign: "center", marginTop: 20 }}>
+          No phone? <Link small label="Use your recovery key" onPress={onRecoveryKey} />
+        </T>
+      ) : null}
       {error ? <ErrorCard title="That didn’t work" style={{ marginTop: 16 }}>{error}</ErrorCard> : null}
       <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
         {Platform.OS !== "web" ? (

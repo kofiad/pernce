@@ -24,6 +24,7 @@ import {
   parseLinkQr,
   rotateBundle,
   startOverFinalizeMessage,
+  SYNC_V2_LIMITS,
   toBase64,
   toBase64Url,
   type Bundle,
@@ -52,12 +53,13 @@ import {
   verifyEd25519,
   wrapRecoveryBundle,
 } from "../keys";
-import { answerHandoff, pullAll } from "./relay";
+import { answerHandoff, pullAll, stopWaitingIfAlone } from "./relay";
 import { checkpoint, getDigest, headClaim, noteOwnRotation, resetStream, stateKnown } from "./digest";
 import {
   clearV2,
   getSealedSeed,
   getCursor,
+  setAwaitingHistory,
   setCursor,
   setFirstCatchUp,
   setHandoffWanted,
@@ -150,6 +152,8 @@ async function join(
     wantHandoff: boolean;
     /** joined without a snapshot of the relay's history (recovery) */
     firstCatchUp?: boolean;
+    /** the rest of the history is to come from another device (#77) */
+    awaitingHistory?: boolean;
   },
 ) {
   const { db } = ctx;
@@ -162,6 +166,7 @@ async function join(
     setCursor(tx, input.cursor);
     setHandoffWanted(tx, input.wantHandoff);
     setFirstCatchUp(tx, !!input.firstCatchUp);
+    setAwaitingHistory(tx, !!input.awaitingHistory);
     // The device knows the whole stream only if it starts at its beginning
     // (a new account, a start over, a recovery before anything was pruned);
     // a linked device learns it from its handoff (4.12).
@@ -496,6 +501,13 @@ export async function listDevices(ctx: V2Context): Promise<LinkedDevice[]> {
 export async function removeDevices(ctx: V2Context, ids: string[], opts: { newRecoveryKey?: boolean } = {}): Promise<{ recoveryKey: string | null }> {
   const secrets = await requireSecrets(ctx);
   const seed = await requireSeed(ctx, secrets, "Log out a device");
+  await removeFromList(ctx, secrets, seed, ids);
+  return rotateWithSeed(ctx, secrets, seed, { newRecoveryKey: opts.newRecoveryKey ?? true });
+}
+
+/** Signs and sends the list without `ids` (never without this device). The
+ * caller rotates the keys right after. */
+async function removeFromList(ctx: V2Context, secrets: DeviceKeys, seed: Uint8Array, ids: string[]) {
   for (let attempt = 0; ; attempt++) {
     await adoptKeys(ctx, secrets, await ctx.api.keys(requireTrust(ctx).keyVersion));
     const trust = requireTrust(ctx);
@@ -509,9 +521,8 @@ export async function removeDevices(ctx: V2Context, ids: string[], opts: { newRe
       throw e;
     }
     setTrust(ctx.db, withList(trust, signed, list));
-    break;
+    return;
   }
-  return rotateWithSeed(ctx, secrets, seed, { newRecoveryKey: opts.newRecoveryKey ?? true });
 }
 
 /** "Log out this device": takes itself out of the list (the next
@@ -609,6 +620,7 @@ async function rotateWithSeed(ctx: V2Context, secrets: DeviceKeys, seed: Uint8Ar
     setTrust(ctx.db, {
       ...withList({ ...trust, accountPub: toBase64(nextAccount.pub), keyVersion: nextBundle.keyVersion, chainHeads: { ...trust.chainHeads, [nextBundle.keyVersion]: toBase64(head) } }, signed, list),
     });
+    stopWaitingIfAlone(ctx.db);
     await postHead(ctx, secrets);
     notifyChange();
     return { recoveryKey: recoveryKey ? formatRecoveryKey(recoveryKey) : null };
@@ -635,8 +647,18 @@ export async function startRecovery(ctx: V2Context, email: string) {
 
 /** Email code plus recovery key: checks the wrap's MAC before opening it,
  * the seed against the account key, then joins (by default logging every
- * other device out) and, in that case, rotates once caught up. */
-export async function finishRecovery(ctx: V2Context, emailInput: string, code: string, recoveryKeyText: string, opts: { logOutOthers?: boolean } = {}) {
+ * other device out) and, in that case, rotates once caught up. With the
+ * others kept, one of them is asked for whatever the relay has already
+ * deleted: this is also how a second browser is added without a phone (#77).
+ * `replaces`: this device's old id, if it lost its keys. That entry goes
+ * even when the others are kept: nobody can answer for it. */
+export async function finishRecovery(
+  ctx: V2Context,
+  emailInput: string,
+  code: string,
+  recoveryKeyText: string,
+  opts: { logOutOthers?: boolean; replaces?: string | null } = {},
+) {
   const email = normalizeEmail(emailInput);
   const recoveryKey = parseRecoveryKey(recoveryKeyText);
   if (!recoveryKey) throw new Error("That doesn't look like a recovery key. Check it and try again.");
@@ -647,15 +669,23 @@ export async function finishRecovery(ctx: V2Context, emailInput: string, code: s
   const listBytes = fromBase64(conf.listBytes);
   if (!verifyEd25519(fromBase64(conf.listSig), deviceListSigMessage(listBytes), accountPub)) throw new Error("The account's device list doesn't check out.");
   const current = parseDeviceList(listBytes);
+  const kept = (opts.logOutOthers ?? true) ? [] : current.devices.filter((d) => d.id !== opts.replaces);
+  // The server takes a recovery that removes every other device or none, so
+  // an old entry beside kept devices goes in a second step, below.
+  const alone = kept.length === 0;
+  if (!alone && current.devices.length >= SYNC_V2_LIMITS.maxDevices) {
+    throw new Error(`This account already has ${SYNC_V2_LIMITS.maxDevices} devices. Log one out in Linked devices first.`);
+  }
   const { secrets, entry } = await newIdentity(ctx);
-  const logOutOthers = opts.logOutOthers ?? true;
-  const list: DeviceList = { listVersion: current.listVersion + 1, keyVersion: conf.keyVersion, issuedAt: nowOf(ctx), devices: logOutOthers ? [entry] : [...current.devices, entry] };
+  const list: DeviceList = { listVersion: current.listVersion + 1, keyVersion: conf.keyVersion, issuedAt: nowOf(ctx), devices: alone ? [entry] : [...current.devices, entry] };
   const signed = signList(opened.seed, list);
   const bundleSig = signEd25519(opened.seed, bundleSigMessage(opened.bundleBytes));
   const env = makeEnvelope(entry, conf.keyVersion, opened.bundleBytes, bundleSig, opened.seed);
   const res = await ctx.api.recoverFinish({ recoverToken: conf.recoverToken, ...signed, envelope: { data: toBase64(env.data), seed: toBase64(env.seed) } });
   const seen: Record<string, string> = {};
   for (const d of [...current.devices, entry]) seen[d.id] = toBase64(d.signPub);
+  // Cursor 0: nothing was ever deleted, so the relay still has it all.
+  const historyMissing = !alone && res.cursor > 0;
   await join(ctx, {
     secrets,
     account: { accountId: res.accountId, email },
@@ -664,11 +694,26 @@ export async function finishRecovery(ctx: V2Context, emailInput: string, code: s
     sealedSeed: sealOwnSeed(entry.id, entry.adminPub, conf.keyVersion, opened.seed),
     keyVersion: conf.keyVersion,
     cursor: res.cursor,
-    wantHandoff: false,
+    wantHandoff: historyMissing,
     firstCatchUp: true,
+    awaitingHistory: historyMissing,
   });
+  // Asked for now, so a device that opens before this one's first sync
+  // answers. If it doesn't get through, every sync asks again.
+  if (historyMissing) await ctx.api.requestHandoff().catch(() => {});
   // The seed was already in hand; the rotation needs no extra prompt.
-  if (logOutOthers) await rotateWithSeed(ctx, secrets, opened.seed, {});
+  if (alone) await rotateWithSeed(ctx, secrets, opened.seed, {});
+  else if (kept.length < current.devices.length) {
+    // This device is in by now, so a failure here isn't one of joining. The
+    // old entry can still be logged out in Linked devices, and a rotation
+    // that didn't get through is made by the next sync.
+    try {
+      await removeFromList(ctx, secrets, opened.seed, [opts.replaces!]);
+      await rotateWithSeed(ctx, secrets, opened.seed, {});
+    } catch (e) {
+      console.warn("Sync: couldn't finish replacing this device's old entry", e);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

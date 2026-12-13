@@ -16,7 +16,8 @@ import { webcrypto } from "node:crypto";
 import { describe, test } from "node:test";
 import { and, eq } from "drizzle-orm";
 import { createTestDb } from "../../mobile/src/data/test-utils";
-import { setupProfile } from "../../mobile/src/data/profile";
+import { getProfile, setupPlaceholderProfile, setupProfile, updateProfile } from "../../mobile/src/data/profile";
+import { categories as categoriesTable, profile as profileTable } from "../../mobile/src/db/schema";
 import { createAccount, listAccounts, updateAccount } from "../../mobile/src/data/accounts";
 import type { DB } from "../../mobile/src/data/db";
 import { newBoxKey, openFrom, sealTo, setRandomSource, type BoxKey } from "../../mobile/src/sync/keys";
@@ -29,6 +30,7 @@ import { runSyncV2 } from "../../mobile/src/sync/v2/engine";
 import { getCursor, getScheduledStartOverAt, getTrust, getV2State, getV2Status, handoffWanted, setScheduledStartOverAt } from "../../mobile/src/sync/v2/store";
 import { digestAt, getDigest, stateKnown } from "../../mobile/src/sync/v2/digest";
 import { syncAccounts, syncBatches, syncDevices, syncHandoffChunks, syncHandoffs } from "../src/db/schema";
+import { pruneSync } from "../src/cron";
 import { testApp, type TestApp } from "../test/helpers";
 
 setRandomSource((n) => webcrypto.getRandomValues(new Uint8Array(n)));
@@ -352,6 +354,9 @@ describe("sync v2 client against the real server", async () => {
     await sync(racer);
     assert.ok(names(racer).includes("Race"));
     await sync(A); // pulls racer's own batch back: A is caught up, ready to hand off at this seq
+    // Something the tablet misses, so it really falls behind what's pruned.
+    createAccount(A.db, { name: "Missed by the tablet", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(A);
 
     const nameOf = (d: Device) => listAccounts(d.db, { includeArchived: true }).find((a) => a.id === raceId)!.name;
     const [account] = await t.db.select().from(syncAccounts);
@@ -753,4 +758,218 @@ test("devices that each bring a history of several batches keep syncing and end 
   assert.deepEqual(names(A), names(B));
   assert.equal(getCursor(A.db), getCursor(B.db));
   assert.deepEqual(getDigest(A.db), getDigest(B.db));
+});
+
+// Two browsers and no phone (#77): the second joins with the recovery key,
+// after the relay has deleted everything the first one sent.
+describe("a second browser joins with the recovery key, keeping the first", async () => {
+  async function twoBrowsers(tag: string, ip: string) {
+    const t = await testApp();
+    const email = `${tag}@example.com`;
+    const A = await device(t, `${tag} A`, "web", ip);
+    createAccount(A.db, { name: "Old savings", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await acct.startCreateAccount(A.ctx, email);
+    const { recoveryKey } = await acct.finishCreateAccount(A.ctx, email, t.lastCode(email));
+    await sync(A);
+    await sync(A);
+    const join = async (name: string) => {
+      const d = await device(t, name, "web", ip);
+      t.clock.now += 61_000;
+      await acct.startRecovery(d.ctx, email);
+      await acct.finishRecovery(d.ctx, email, t.lastCode(email), recoveryKey, { logOutOthers: false });
+      return d;
+    };
+    /** What "Link again", then "Use your recovery key" do on a device whose keys are gone. */
+    const rejoin = async (d: Device, replaces: string) => {
+      await acct.forget(d.ctx);
+      t.clock.now += 61_000;
+      await acct.startRecovery(d.ctx, email);
+      await acct.finishRecovery(d.ctx, email, t.lastCode(email), recoveryKey, { logOutOthers: false, replaces });
+    };
+    return { t, A, join, rejoin };
+  }
+  /** Returns the device's old id. */
+  const loseKeys = async (d: Device) => {
+    await d.ctx.secrets.clearDevice();
+    assert.equal((await runSyncV2(d.ctx, { foreground: true })).ok, false);
+    assert.equal(getV2State(d.db), "needs_link");
+    return getV2Status(d.db).account!.deviceId;
+  };
+  const expire = async (t: TestApp, days = 40) => {
+    t.clock.now += days * DAY;
+    await pruneSync(t.ctx);
+    assert.equal((await t.db.select().from(syncBatches)).length, 0, "the relay kept nothing");
+  };
+
+  test("history older than the relay's 30 days arrives once the first browser syncs", async () => {
+    const { t, A, join } = await twoBrowsers("both-kept", "203.0.113.21");
+    await expire(t);
+    const B = await join("both-kept B");
+    createAccount(B.db, { name: "Made on B", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(B);
+    assert.ok(getV2Status(B.db).awaitingHistory, "B says it's waiting");
+    assert.ok(!names(B).includes("Old savings"));
+
+    const answered = await sync(A);
+    assert.equal(answered.handoffs, 1, "A answers at its next sync");
+    for (const d of [B, A, B, A]) await sync(d);
+    assert.ok(!getV2Status(B.db).awaitingHistory);
+    assert.deepEqual(names(B), ["Made on B", "Old savings"]);
+    assert.deepEqual(names(A), names(B));
+    assert.deepEqual(getDigest(A.db), getDigest(B.db));
+    for (const d of [A, B]) assert.equal(getV2State(d.db), "on", `${d.name} is still linked`);
+    assert.equal((await acct.listDevices(B.ctx)).length, 2);
+  });
+
+  test("a change from the first browser that comes before its history is no error", async () => {
+    const { t, A, join } = await twoBrowsers("change-first", "203.0.113.22");
+    await expire(t);
+    const B = await join("change-first B");
+    await sync(B);
+    // A hands nothing over yet: another device's claim is in progress.
+    await t.db.update(syncDevices).set({ handoffRequestedAt: null });
+    createAccount(A.db, { name: "New on A", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    assert.equal((await sync(A)).handoffs, 0);
+    await sync(B); // fails with "Some changes from another device are missing" without the fix
+    assert.deepEqual(names(B), ["New on A"]);
+    // B's request was lost with the claim: it asks again, and A answers.
+    assert.equal((await sync(A)).handoffs, 1);
+    await sync(B);
+    assert.deepEqual(names(B), ["New on A", "Old savings"]);
+  });
+
+  test("the new browser always has a profile, even when its own is settled away before the account's arrives", async () => {
+    const { t, A, join } = await twoBrowsers("no-profile", "203.0.113.27");
+    await expire(t);
+    const B = await join("no-profile B");
+    B.db.delete(profileTable).run();
+    setupPlaceholderProfile(B.db, { name: "Placeholder", baseCurrency: "USD" });
+    await sync(B);
+    // A keeps its own profile and says so, but no handoff gets through.
+    await t.db.update(syncDevices).set({ handoffRequestedAt: null });
+    assert.equal((await sync(A)).handoffs, 0);
+    await sync(B);
+    assert.equal(getProfile(B.db)?.name, "Placeholder", "without one, the app would go back to first-run setup");
+    for (const d of [A, B, A, B]) await sync(d);
+    for (const d of [A, B]) assert.equal(getProfile(d.db)?.name, "no-profile A", d.name);
+    assert.deepEqual(getDigest(A.db), getDigest(B.db));
+  });
+
+  test("with everything still on the relay there is nothing to wait for", async () => {
+    const { join } = await twoBrowsers("young", "203.0.113.23");
+    const B = await join("young B");
+    await sync(B);
+    assert.ok(!getV2Status(B.db).awaitingHistory);
+    assert.deepEqual(names(B), ["Old savings"]);
+    assert.ok(stateKnown(B.db));
+  });
+
+  test("a browser closed right after its own upload isn't 'away too long' a month later", async () => {
+    const { t, A } = await twoBrowsers("closed-early", "203.0.113.25");
+    createAccount(A.db, { name: "Last thing typed", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(A); // uploads it, and the browser is closed
+    await expire(t, 32);
+    await sync(A);
+    assert.ok(!handoffWanted(A.db));
+  });
+
+  test("a rotation while waiting doesn't strand the new browser", async () => {
+    const { t, A, join } = await twoBrowsers("rotated", "203.0.113.26");
+    await expire(t);
+    const B = await join("rotated B");
+    assert.equal((await sync(A)).handoffs, 1);
+    await acct.rotate(A.ctx); // the handoff is sealed under the old key now
+    await sync(B); // can't use it, and asks again
+    await sync(A);
+    await sync(B);
+    assert.ok(names(B).includes("Old savings"));
+    assert.ok(!getV2Status(B.db).awaitingHistory);
+  });
+
+  test("the wait ends when the other browser is logged out", async () => {
+    const { t, join } = await twoBrowsers("gone", "203.0.113.24");
+    await expire(t);
+    const B = await join("gone B");
+    await sync(B);
+    const others = (await acct.listDevices(B.ctx)).filter((d) => !d.thisDevice);
+    await acct.removeDevices(B.ctx, others.map((d) => d.id));
+    assert.ok(!getV2Status(B.db).awaitingHistory);
+    assert.ok(!handoffWanted(B.db));
+    await sync(B);
+  });
+
+  test("a browser that lost its keys takes its old entry's place, and doesn't wait for itself", async () => {
+    const { t, A, rejoin } = await twoBrowsers("lost-keys", "203.0.113.28");
+    await expire(t);
+    const oldId = await loseKeys(A);
+    await rejoin(A, oldId);
+    await sync(A);
+    assert.ok(!getV2Status(A.db).awaitingHistory);
+    assert.deepEqual(
+      (await acct.listDevices(A.ctx)).map((d) => d.thisDevice),
+      [true],
+    );
+    assert.deepEqual(names(A), ["Old savings"]);
+  });
+
+  test("the same with another browser kept: only the old entry goes, and the keys are renewed", async () => {
+    const { t, A, join, rejoin } = await twoBrowsers("lost-keys-kept", "203.0.113.29");
+    const B = await join("lost-keys-kept B");
+    await sync(B);
+    await expire(t);
+    const oldId = await loseKeys(A);
+    const version = getTrust(B.db)!.keyVersion;
+    await rejoin(A, oldId);
+    assert.equal(getTrust(A.db)!.keyVersion, version + 1);
+    const ids = (await acct.listDevices(A.ctx)).map((d) => d.id);
+    assert.equal(ids.length, 2);
+    assert.ok(!ids.includes(oldId) && ids.includes(getV2Status(B.db).account!.deviceId));
+    for (const d of [A, B, A, B, A]) await sync(d);
+    assert.ok(!getV2Status(A.db).awaitingHistory);
+    assert.deepEqual(names(A), names(B));
+  });
+
+  test("two waiting browsers answer each other once nobody else is left", async () => {
+    const { t, A, join } = await twoBrowsers("both-wait", "203.0.113.35");
+    await expire(t);
+    const B = await join("both-wait B");
+    createAccount(B.db, { name: "Only on B", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(B);
+    await expire(t, 31); // C never sees B's batch
+    const C = await join("both-wait C");
+    createAccount(C.db, { name: "Only on C", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(C);
+    // While A is still linked, neither passes its part of the history off as all of it.
+    assert.equal((await sync(B)).handoffs, 0);
+    assert.equal((await sync(C)).handoffs, 0);
+    const a = getV2Status(A.db).account!.deviceId;
+    await acct.removeDevices(B.ctx, [a]);
+    for (const d of [B, C, B, C, B, C]) await sync(d);
+    for (const d of [B, C]) {
+      assert.ok(!getV2Status(d.db).awaitingHistory, d.name);
+      assert.ok(!handoffWanted(d.db), d.name);
+      assert.deepEqual(names(d), ["Only on B", "Only on C"], d.name);
+    }
+  });
+
+  test("a first-run placeholder profile never replaces the account's own", async () => {
+    for (let i = 0; i < 4; i++) {
+      const { t, A, join } = await twoBrowsers(`profile-${i}`, `203.0.113.${30 + i}`);
+      updateProfile(A.db, { name: "Ama", baseCurrency: "GHS" });
+      await sync(A);
+      await expire(t);
+      const B = await join(`profile-${i} B`);
+      // As a fresh browser: nothing on it until SyncOnboarding makes one.
+      B.db.delete(profileTable).run();
+      B.db.delete(categoriesTable).run();
+      await sync(B);
+      setupPlaceholderProfile(B.db, { name: "", baseCurrency: "USD" });
+      assert.equal(B.db.select().from(categoriesTable).all().length, 0, "no default categories to spread");
+      for (const d of [B, A, B, A, B]) await sync(d);
+      for (const d of [A, B]) {
+        assert.equal(getProfile(d.db)?.name, "Ama", d.name);
+        assert.equal(getProfile(d.db)?.baseCurrency, "GHS", d.name);
+      }
+    }
+  });
 });

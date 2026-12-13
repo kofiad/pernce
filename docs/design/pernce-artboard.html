@@ -1199,6 +1199,12 @@ const devRow = (ic, name, sub, right = '') => `<div class="li"><span class="ib s
 const togRow = (t, sub, on = true) => `<div class="li"><span class="grow"><span style="display:block">${t}</span>${sub ? `<span class="cap mute">${sub}</span>` : ''}</span><span class="tg ${on ? 'on' : ''}" role="switch" aria-checked="${on}"></span></div>`;
 const warnCard = (t, b) => `<div class="card rs" style="gap:12px;align-items:flex-start;border-color:var(--warning)"><span class="ib sm" style="color:var(--warning)">${I('alert', 's')}</span><div><div class="smb">${t}</div><div class="cap mute">${b}</div></div></div>`;
 
+/* Waiting for older history (M31b, W31b): shared by phone and web. */
+const waitCard = () => `<div class="card" style="margin:8px 0 8px"><div class="rs" style="gap:12px;align-items:flex-start;margin-bottom:12px"><span class="ib">${I('refresh')}</span><div><div class="bb">Waiting for older history</div><div class="cap mute">Changes from the last 30 days are here. Open Pernce on another of your devices to get the rest. Balances may be incomplete until then.</div></div></div><span class="link sm">I no longer have that device</span></div>`;
+const waitStatus = () => `<div class="card" style="margin-bottom:8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="background:var(--chip-on);color:var(--chip-on-t)">${I('check')}</span><div><div class="bb">Recent changes synced</div><div class="cap mute">End-to-end encrypted</div></div></div>${btn('Sync now', 'p', 'refresh')}</div>`;
+const goneBody = 'Older history can then only come from a backup. Log the lost device out in <span class="link">Linked devices</span> too, so it can’t read anything new.';
+const goneWarn = 'A restore puts back every entry as it was on the backup’s date, over newer changes. If the device is just switched off, keep waiting.';
+
 ms('Sync', 'M26', 'Sync — intro', 'mobile/src/app/sync.tsx',
   'Not linked. Three ways in: a new account, linking to a device that already syncs (the usual one), or recovery when no device is left. No password anywhere. Free, and said so.',
   () => phone(`
@@ -1278,6 +1284,23 @@ ms('Sync', 'M31a', 'Sync — keep a backup (no backup yet)', 'mobile/src/app/syn
   <div class="card" style="margin-bottom:8px"><div class="rs" style="margin-bottom:16px"><span class="ib" style="background:var(--chip-on);color:var(--chip-on-t)">${I('check')}</span><div><div class="bb">Up to date</div><div class="cap mute">End-to-end encrypted</div></div></div>${btn('Sync now', 'o', 'refresh')}</div>
   <div class="group">${setRow('', 'Last synced', 'Just now', ' ')}${setRow('', 'Changes waiting to upload', '0', ' ')}</div>
   ${lbl('Devices')}<div class="group">${setRow('qr', 'Linked devices', '2')}${setRow('plus', 'Link a device')}</div>`));
+
+ms('Sync', 'M31b', 'Sync — waiting for older history', 'mobile/src/components/SyncScreen.tsx',
+  'This device joined with the recovery key while other devices stayed linked (W35a, or M35 with the toggle off). The server only had the last 30 days, so the rest comes from another device the next time Pernce is open there (#77). The app stays usable. The card sits above the status, with no primary action, since the fix is on the other device. It goes by itself once the history arrives, or once no other device is linked. While it shows, the status says "Recent changes synced", never "Up to date", and a missing older change isn\'t an error.',
+  () => phone(`
+  ${navh('Sync')}
+  ${waitCard()}
+  ${waitStatus()}
+  <div class="group">${setRow('', 'Last synced', 'Just now', ' ')}${setRow('', 'Changes waiting to upload', '0', ' ')}</div>
+  ${lbl('Devices')}<div class="group">${setRow('qr', 'Linked devices', '2')}${setRow('plus', 'Link a device')}</div>`));
+
+ms('Sync', 'M31c', 'Sync — the other device is gone', 'mobile/src/components/SyncScreen.tsx',
+  'From "I no longer have that device" on M31b. A restore is only offered here, never on the card: it writes the backup\'s version of every row over newer ones, so it must not be the answer to a device that is merely switched off. Logging the lost device out in Linked devices (M34) ends the wait when it was the only other one.',
+  () => phone(`
+  <div class="ib" style="width:64px;height:64px;margin:8px 0 20px">${I('info', 'l')}</div>
+  <h1 class="h-lg" style="margin-bottom:8px">No longer have that device?</h1><p class="sm mute" style="margin-bottom:16px">${goneBody}</p>
+  ${warnCard('Only if it’s gone for good', goneWarn)}
+  <div class="col" style="gap:12px;margin-top:auto">${btn('Restore a backup', 'p', 'down')}${btn('Keep waiting', 'txt')}</div>`, {sheet: 'Older history'}));
 
 ms('Sync', 'M32', 'Sync — logged out', 'mobile/src/app/sync.tsx',
   'Another device logged this one out (or, with the other title, "The cloud copy was reset" after a start over). Local data is untouched. Link again goes to M29; the old entry is replaced, not duplicated.',
@@ -1696,20 +1719,24 @@ wsx('Settings & sync pages', 'W12a', 'Settings — rail (768)', 'mobile/src/app/
   () => web('Settings', settingsWide(), {md: true, narrow: true}));
 
 wsx('Settings & sync pages', 'W13', 'Sync — intro', 'mobile/src/app/sync.tsx',
-  'M26 as a centred page. A browser can\'t scan, so "Link with your phone" shows this browser\'s code (W29); a phone that can\'t reach the web\'s screen links the other way round (W33). Web to web needs a phone in between, or recovery (D7).',
+  'M26 as a centred page. A browser can\'t scan, so "Link with your phone" shows this browser\'s code (W29); a phone that can\'t reach the web\'s screen links the other way round (W33). With no phone, "Use your recovery key" adds this browser and keeps the other devices linked (W35, #77); it is the web\'s only, since phones can scan. "I don\'t have my other devices" stays for recovery (M35). The actions are two pairs: the ways to link to an account first, then the rest.',
   () => web('Settings', `
   ${wtop('Sync', '', `<span class="link" style="font-weight:500">Settings</span>${I('cr', 'xs')}Sync`)}
   <div class="ib" style="width:72px;height:72px">${I('cloud', 'xl')}</div>
   <h2 class="h-lg" style="margin:24px 0 12px">Sync between your devices</h2>
   <p class="b mute" style="margin-bottom:28px">Free. Your data is encrypted in this browser before it leaves, and the server deletes it after 30 days.</p>
-  <div class="rs" style="gap:12px">${btn('Link with your phone', 'p', 'qr', 'auto')}${btn('Create an account', 'o', '', 'auto')}${btn('I don’t have my other devices', 'txt', '', 'auto')}</div>`, {narrow: true}));
+  <div class="cap mute" style="margin-bottom:12px">Already sync on another device?</div>
+  <div class="rs" style="gap:12px;margin-bottom:28px">${btn('Link with your phone', 'p', 'qr', 'auto')}${btn('Use your recovery key', 'o', 'key', 'auto')}</div>
+  <div class="cap mute" style="margin-bottom:12px">New to sync, or lost your devices?</div>
+  <div class="rs" style="gap:12px">${btn('Create an account', 'o', '', 'auto')}${btn('I don’t have my other devices', 'txt', '', 'auto')}</div>`, {narrow: true}));
 
 wsx('Settings & sync pages', 'W29', 'Link — this browser shows a code', 'mobile/src/components/SyncLink.tsx',
-  'M29 in the sync dialog. Code only: the browser has no camera path. Then W29a.',
+  'M29 in the sync dialog. Code only: the browser has no camera path. Then W29a. "No phone?" under the code goes to W35; first-run setup shows the same step, so it has the link too.',
   () => web('Settings', `${wtop('Sync', '', `<span class="link" style="font-weight:500">Settings</span>${I('cr', 'xs')}Sync`)}`, {narrow: true, overlay: dlg('Link a device', `
   <p class="sm mute" style="margin-bottom:20px">On your phone, open Pernce → <b style="color:var(--text)">Sync → Linked devices → Link a device</b>, and scan this code.</p>
   <div style="display:grid;place-items:center;margin-bottom:12px">${qrPlate(232)}</div>
-  <div class="cap mute" style="text-align:center">Expires in 2:41</div>`, btn('Cancel', 'txt', '', 'auto'))}));
+  <div class="cap mute" style="text-align:center">Expires in 2:41</div>
+  <div class="cap mute" style="text-align:center;margin-top:20px">No phone? <span class="link">Use your recovery key</span></div>`, btn('Cancel', 'txt', '', 'auto'))}));
 
 wsx('Settings & sync pages', 'W29a', 'Link — join the account?', 'mobile/src/components/SyncLink.tsx',
   'M29a in the same dialog, before anything in this browser is uploaded.',
@@ -1717,6 +1744,21 @@ wsx('Settings & sync pages', 'W29a', 'Link — join the account?', 'mobile/src/c
   <h1 class="h-lg" style="margin-bottom:8px">Join the account of ama@example.com?</h1>
   <p class="sm mute" style="margin-bottom:20px">This browser’s data will be added to that account and kept in sync with its devices. Only join an account that’s yours.</p>
   <div class="group">${setRow('laptop', 'This browser', 'Chrome on Mac', ' ')}${setRow('phone', 'Approved by', 'iPhone', ' ')}</div>`, `<span style="margin-right:auto">${btn('Cancel', 'txt', '', 'auto')}</span>${btn('Join', 'p', '', 'auto')}`)}));
+
+wsx('Settings & sync pages', 'W31b', 'Sync — waiting for older history', 'mobile/src/components/SyncScreen.tsx',
+  'M31b as a centred page: what a browser added with the recovery key (W35a) shows until another device has opened Pernce.',
+  () => web('Settings', `
+  ${wtop('Sync', '', `<span class="link" style="font-weight:500">Settings</span>${I('cr', 'xs')}Sync`)}
+  ${waitCard()}
+  ${waitStatus()}
+  <div class="group">${setRow('', 'Last synced', 'Just now', ' ')}${setRow('', 'Changes waiting to upload', '0', ' ')}</div>
+  ${lbl('Devices')}<div class="group">${setRow('qr', 'Linked devices', '2')}${setRow('plus', 'Link a phone')}</div>`, {narrow: true}));
+
+wsx('Settings & sync pages', 'W31c', 'Sync — the other device is gone', 'mobile/src/components/SyncScreen.tsx',
+  'M31c in a dialog. Restore is offered only here, with what it overwrites.',
+  () => web('Settings', `${wtop('Sync', '', `<span class="link" style="font-weight:500">Settings</span>${I('cr', 'xs')}Sync`)}`, {narrow: true, overlay: dlg('No longer have that device?', `
+  <p class="sm mute" style="margin-bottom:16px">${goneBody}</p>
+  ${warnCard('Only if it’s gone for good', goneWarn)}`, `<span style="margin-right:auto">${btn('Keep waiting', 'txt', '', 'auto')}</span>${btn('Restore a backup', 'p', '', 'auto')}`)}));
 
 wsx('Settings & sync pages', 'W33', 'Link a device from the web', 'mobile/src/components/SyncLink.tsx',
   'Mode 2: the web approves a new phone. It shows a code for the phone to scan (M33 there), then, once the phone has joined, both show the same 6 digits; Link only if they match (anyone who saw this code could race to join first). No unlock on the web: the owner gets an email instead.',
@@ -1731,6 +1773,22 @@ wsx('Settings & sync pages', 'W34', 'Linked devices', 'mobile/src/components/Lin
   ${wtop('Linked devices', btn('Link a phone', 'p', 'plus', 'auto sm'), `<span class="link" style="font-weight:500">Sync</span>${I('cr', 'xs')}Linked devices`)}
   <div class="group">${devRow('laptop', 'Chrome on Mac', 'This browser · Web', '')}${devRow('phone', 'iPhone', 'iOS · Active 2 min ago', '<span class="link sm">Log out</span>')}${devRow('phone', 'Pixel 8', 'Android · Active 3 days ago', '<span class="link sm">Log out</span>')}</div>
   <div class="cap mute" style="margin:12px 4px">Up to 8 devices. Logging one out renews the keys, so it can’t read anything new.</div>`, {narrow: true}));
+
+wsx('Settings & sync pages', 'W35', 'Add this browser — email', 'mobile/src/components/SyncAccountFlow.tsx',
+  'Linking with the recovery key, for someone with no phone (#77; from W13 and W29). Web only. The same steps as recovery (M35) with its own words: nothing is lost here. Then the code (M28), then W35a.',
+  () => web('Settings', `${wtop('Sync', '', `<span class="link" style="font-weight:500">Settings</span>${I('cr', 'xs')}Sync`)}`, {narrow: true, overlay: dlg('Use your recovery key', `
+  <h1 class="h-lg" style="margin-bottom:8px">Add this browser</h1>
+  <p class="sm mute" style="margin-bottom:20px">We’ll email you a code, then ask for your recovery key. Your other devices stay linked.</p>
+  ${field('Email', 'ama@example.com', {lead: I('mail', 's'), focus: true})}`, `<span style="margin-right:auto">${btn('Cancel', 'txt', '', 'auto')}</span>${btn('Send code', 'p', '', 'auto')}`)}));
+
+wsx('Settings & sync pages', 'W35a', 'Add this browser — recovery key', 'mobile/src/components/SyncAccountFlow.tsx',
+  'After the email code. "Log out all other devices" is off here, the opposite of M35: this person still has their devices. With it on, the note is M35\'s. A lost key is replaced from the browser that already syncs, so this step says where, and doesn\'t offer to start over. Then Sync opens on W31b.',
+  () => web('Settings', `${wtop('Sync', '', `<span class="link" style="font-weight:500">Settings</span>${I('cr', 'xs')}Sync`)}`, {narrow: true, overlay: dlg('Use your recovery key', `
+  <h1 class="h-lg" style="margin-bottom:8px">Enter your recovery key</h1>
+  <p class="sm mute" style="margin-bottom:20px">The 52 characters you saved when you set up sync. Lost it? On a device that already syncs, open <b style="color:var(--text)">Sync → Make a new recovery key</b>.</p>
+  ${field('Recovery key', '7KQ2-M9XD-4HTP-…', {mono: true, lead: I('key', 's'), focus: true})}
+  <div class="group" style="margin-bottom:16px">${togRow('Log out all other devices', 'Only if a device was lost or stolen.', false)}</div>
+  <div class="card inset cap mute">Changes from the last 30 days arrive now. For older history, open Pernce on another of your devices afterwards.</div>`, `<span style="margin-right:auto">${btn('Back', 'txt', '', 'auto')}</span>${btn('Add this browser', 'p', '', 'auto')}`)}));
 
 /* ---- First run ---- */
 wsx('First run', 'W14', 'Onboarding — welcome', 'mobile/src/app/onboarding.tsx',

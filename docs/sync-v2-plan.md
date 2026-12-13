@@ -485,7 +485,7 @@ only if they match.
 | Web or phone | Phone | New device | 1 |
 | Phone | Web | Approving device | 2 |
 | Phone | Phone | Either (new device by default) | 1 or 2 |
-| Web | Web | Not possible in v2: link through a phone, or recover | v3 (D7) |
+| Web | Web | No QR code: the new browser uses the recovery key (4.6, #77), or link through a phone | typed code in v3 (D7) |
 
 **Why no typed code:** the server stores (or relays) a MAC keyed by the
 code. A code a person can type has at most about 50 bits, fewer after
@@ -957,6 +957,34 @@ owner once when a device hasn't been active for 90 days.
    seed it already holds in memory, so the cutoff comes after the pull.
 6. The owner gets an email: "A device was added with your recovery key".
 
+**Adding a browser this way** (built, #77). Two browsers can't link by QR
+code, so "Use your recovery key" (W13, W29) runs the same steps for someone
+who still has the other one. Only the words differ, and "Log out all other
+devices" is off. Whenever the other devices are kept, on either route:
+
+- If the server's `pruned_seq` is above 0, the device is missing history. It
+  files a handoff request (4.11) right after it joins, and asks again on
+  every sync where the server no longer lists its request (the request
+  didn't get through, or a rotation made the handoff unusable). At 0 nothing
+  was ever deleted, and there is nothing to wait for.
+- Until the handoff arrives it has no chain map, so it keeps taking each
+  unknown sender's first batch as that sender's start (4.10): a change made
+  elsewhere before the handoff isn't a gap. It doesn't know its stream state
+  either, so it reports and checks no digest (4.12). The handoff brings both.
+- Sync shows "Waiting for older history" (M31b, W31b). The wait ends with the
+  handoff, or when the signed list holds no other device.
+- A waiting device answers no handoff requests, except when every device in
+  the list is waiting: whoever had the whole history is gone, so they answer
+  each other and end up with everything that's left.
+- A browser that lost its keys and links again this way sends its old id along,
+  as a link request does (`replaces`, 4.4). Its old entry is removed and the
+  keys rotate, so it never waits for itself. If that was the only other entry,
+  this is a plain recovery that logs the rest out, with nothing to wait for.
+- In first-run setup the account's profile may still be on its way. The app
+  opens with a placeholder whose id loses to any other profile's, and without
+  default categories, which would be added to the account's. A tombstone for
+  the only live profile waits in the quarantine until the winner arrives.
+
 Without a backup and without a surviving device, recovery gets the
 account and its keys back, but only the changes still in the relay (the
 last 30 days). The recovery screen says so before it starts.
@@ -1197,7 +1225,8 @@ GET  /batches?since=<cursor>                    → {batches: [{seq, keyVersion,
   snapshot (a recovery, which starts at the oldest kept batch) has no chain
   map, and senders' chains start mid-way. Until its first pull catches up,
   it takes each sender's first batch as that sender's start, and accepts
-  senders it hasn't seen. After that, the normal rules apply.
+  senders it hasn't seen. After that, the normal rules apply, except that a
+  device still waiting for older history (4.6) keeps the first of the two.
 - **Hash chains** (from the research doc, 7.2). Each device numbers its
   batches from `deviceSeq` 1, with `prevHash` 32 zero bytes for the first,
   then the `batchHash` of its previous batch. A receiver keeps, per
@@ -1220,7 +1249,10 @@ GET  /batches?since=<cursor>                    → {batches: [{seq, keyVersion,
   with `since < pruned_seq` gets `410 cursor_expired`, and the device
   catches up through a handoff.
 - **No per-device cursor on the server.** Each device keeps its own and
-  sends it with each pull, so a pull writes nothing.
+  sends it with each pull, so a pull writes nothing. A device that posts a
+  batch and gets the `seq` right after its cursor moves past it at once, as
+  pulling it back would. Otherwise a device closed straight after a push
+  would come back a month later to an expired cursor, over its own batch.
 - **What the AAD and the seal give.** The server can't invent or change a
   record, a tombstone or an HLC, because all of them are inside the
   authenticated plaintext. Today's format leaves `hlc` and `deleted` in
@@ -1691,7 +1723,9 @@ templates, plus rules in `pernce_design.md`, before any screen code:
   warning). **M34c** on a phone whose admin key is gone: "This phone can't
   approve or remove devices any more. Link it again".
 - **M35** Recover: email code, recovery key, and "Log out all other
-  devices" (checked).
+  devices" (checked). **W35 / W35a** (#77) the same to add a browser, with
+  it unchecked. **M31b / W31b** waiting for older history; **M31c / W31c**
+  the other device is gone.
 - **M36** "This device was logged out" / "The cloud copy was reset", with
   Link again. **M36a** "The server sent keys that don't check out", with
   two variants:
@@ -1791,7 +1825,8 @@ bug's cause.
   linked device can cancel, set by `SYNC_START_OVER_DELAY_MS`: 72 hours on
   the public relay, none on the personal instance (4.7, step 5).
 - **D7. Linking when neither device has a camera** (web to web).
-  *Settled: v3.* In v2, link through a phone or recover. v3 adds a typed
+  *Settled: v3.* In v2, link through a phone, or add the browser with the
+  recovery key (4.6, #77). v3 (#78) adds a typed
   code protected by a PAKE (CPace over ristretto255, which `@noble/curves`
   provides). A typed code without a PAKE is not an option (section 4.4).
 - **D8. Build v2, or fix v1?** *Settled 2026-11-27: both, separately.*
@@ -1839,8 +1874,10 @@ bug's cause.
 
 ## 11. Risks
 
-- **The web can't scan.** Web→web linking waits for v3 (D7), and
-  every web link needs a phone.
+- **The web can't scan.** Web→web linking by code waits for v3 (D7). Until
+  then a second browser needs a phone, or the recovery key (4.6, #77): 52
+  characters to find and type, and older history only once another device
+  has opened Pernce.
 - **The list rules carry the security.** The server's list-change checks,
   the clients' transition and rollback checks, and `enc()` must be exactly
   right. Mitigated by fixed test vectors in core, a test for every

@@ -98,7 +98,8 @@ copy on the phone stays. The fix is usually `pnpm expo install --fix`.
 Sync is free and in every build (#38). The design is in `../docs/sync.md`
 (summary) and `../docs/sync-v2-plan.md` (the details). There's no password:
 a device joins an account by scanning a code from one that already syncs
-(or by recovery with the email and the recovery key). The server is a relay
+(or by recovery with the email and the recovery key, which is also how a
+second browser joins without a phone, #77). The server is a relay
 (`web/`) that only ever sees ciphertext.
 
 `SYNC_URL` is the server new sign-ins start with (`app.config.ts` bakes it
@@ -488,7 +489,8 @@ What differs on web:
   whole record around it, so that key is stored encrypted under the AES
   one: never put an X25519 `CryptoKey` in IndexedDB. The database and keys
   belong to the origin: on another origin the app starts empty and links
-  again. A browser can't scan, so it always shows its own link code; no
+  again. A browser can't scan, so it always shows its own link code, or joins
+  with the recovery key ("Use your recovery key"); no
   background task, so it syncs while the page is open.
 - **Wide screens**: `useLayout()` (`src/lib/layout.ts`) says which
   navigation applies and how wide the page is. `Screen` pads and caps

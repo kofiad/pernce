@@ -10,6 +10,7 @@ import { expect, type BrowserContext, type Page } from "@playwright/test";
 declare global {
   interface Window {
     __PERNCE_E2E__?: boolean;
+    __PERNCE_E2E_QUIET__?: number;
     __PERNCE_E2E_CODE__?: string;
     __PERNCE_E2E_SCAN__?: (code: string) => void;
   }
@@ -21,13 +22,47 @@ export const freshEmail = () => `ama-${Date.now()}-${emailSeq++}@example.com`;
 // On the web the data layer is expo-sqlite over IndexedDB, which persists a
 // write a short moment after it's made. Every page.goto() is a full reload, so
 // before one that follows a local write (the profile, the sync identity, an
-// account) we let the write reach IndexedDB first — otherwise the reload races
-// it and the app comes up empty (e.g. bounced back to onboarding). ~800ms is
-// the observed threshold; wait comfortably past it, after the sync push went
-// out (networkidle).
+// account) we let the write reach IndexedDB first: otherwise the reload races
+// it and the app comes up without it (back at onboarding, or not linked).
+//
+// How long that takes depends on the machine (a join keeps WebKit busy for
+// seconds in CI), so this waits for the page to go quiet (countQuietTicks).
+// The app checks for unsaved writes every 2 s; QUIET_TICKS is past that.
+const QUIET_TICKS = 30;
 export async function persistWrites(page: Page) {
-  await page.waitForLoadState("networkidle").catch(() => {});
-  await page.waitForTimeout(2000);
+  await page.waitForFunction((n) => (window.__PERNCE_E2E_QUIET__ ?? 0) >= n, QUIET_TICKS, { polling: 100, timeout: 45_000 });
+}
+
+/** Runs in the page: counts 100 ms ticks since the last request or database
+ * save. Ticks rather than time, because a page busy in SQLite looks quiet
+ * from outside but doesn't tick. */
+function countQuietTicks() {
+  let open = 0;
+  window.__PERNCE_E2E_QUIET__ = 0;
+  setInterval(() => {
+    window.__PERNCE_E2E_QUIET__ = open > 0 ? 0 : window.__PERNCE_E2E_QUIET__! + 1;
+  }, 100);
+  const begin = () => {
+    open++;
+    window.__PERNCE_E2E_QUIET__ = 0;
+  };
+  const end = () => {
+    open--;
+    window.__PERNCE_E2E_QUIET__ = 0;
+  };
+  const originalFetch = window.fetch;
+  window.fetch = (...args) => {
+    begin();
+    return originalFetch(...args).finally(end);
+  };
+  const originalTransaction = IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction = function (...args) {
+    const tx = originalTransaction.apply(this, args);
+    begin();
+    tx.addEventListener("complete", end);
+    tx.addEventListener("abort", end);
+    return tx;
+  };
 }
 
 /** Playwright's WebKit contexts have no OPFS, like a private window, and
@@ -104,6 +139,7 @@ export async function e2ePage(browser: import("@playwright/test").Browser): Prom
   await ctx.addInitScript(() => {
     window.__PERNCE_E2E__ = true;
   });
+  await ctx.addInitScript(countQuietTicks);
   return { ctx, page: await ctx.newPage() };
 }
 

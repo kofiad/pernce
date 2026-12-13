@@ -129,6 +129,7 @@ function App() {
                   <Stack.Screen name="sync" />
                   <Stack.Screen name="sync-auth" options={modal} />
                   <Stack.Screen name="sync-link" options={modal} />
+                  <Stack.Screen name="sync-history" options={modal} />
                   <Stack.Screen name="sync-devices" />
                 </Stack.Protected>
               </Stack>

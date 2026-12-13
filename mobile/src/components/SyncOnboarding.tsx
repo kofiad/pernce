@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useState } from "react";
 import { ActivityIndicator, View } from "react-native";
-import { getProfile, setupProfile } from "../data/profile";
+import { getProfile, setupPlaceholderProfile, setupProfile } from "../data/profile";
 import { db } from "../db/client";
 import { useT } from "../lib/i18n";
 import { requestSync } from "../lib/syncV2";
+import { getV2Status } from "../sync/v2/store";
 import { useTheme } from "../lib/theme";
 import { SyncAccountFlow } from "./SyncAccountFlow";
 import { JoinLink } from "./SyncLink";
@@ -19,7 +20,7 @@ export function SyncOnboarding({ name, baseCurrency, onBack }: { name: string; b
   const { c } = useTheme();
   const t = useT();
   const [downloading, setDownloading] = useState(false);
-  const [mode, setMode] = useState<"link" | "recover" | "start-over">("link");
+  const [mode, setMode] = useState<"link" | "recover" | "start-over" | "add">("link");
 
   async function finish() {
     setDownloading(true);
@@ -28,7 +29,12 @@ export function SyncOnboarding({ name, baseCurrency, onBack }: { name: string; b
       await requestSync();
       await requestSync();
       // Creating the profile flips the root layout's guard to the app.
-      if (!getProfile(db)) setupProfile(db, { name, baseCurrency }, t.defaultCategories);
+      // With the account's profile still to come from another device (#77),
+      // a placeholder that gives way to it.
+      if (!getProfile(db)) {
+        if (getV2Status(db).awaitingHistory) setupPlaceholderProfile(db, { name, baseCurrency });
+        else setupProfile(db, { name, baseCurrency }, t.defaultCategories);
+      }
     } catch (e) {
       setDownloading(false);
       showAlert("Couldn't set up", e instanceof Error ? e.message : String(e));
@@ -52,11 +58,11 @@ export function SyncOnboarding({ name, baseCurrency, onBack }: { name: string; b
       <NavHeader onBack={onBack} />
       {mode === "link" ? (
         <>
-          <JoinLink onDone={finish} onCancel={onBack} />
+          <JoinLink onDone={finish} onCancel={onBack} onRecoveryKey={() => setMode("add")} />
           <Button label="I don’t have my other devices" variant="text" onPress={() => setMode("recover")} />
         </>
       ) : (
-        <SyncAccountFlow mode={mode} onDone={finish} onSwitch={(m) => setMode(m === "link" ? "link" : m === "start-over" ? "start-over" : "recover")} />
+        <SyncAccountFlow mode={mode} onDone={finish} onCancel={() => setMode("link")} onSwitch={(m) => setMode(m === "link" ? "link" : m === "start-over" ? "start-over" : "recover")} />
       )}
     </Screen>
   );
