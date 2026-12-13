@@ -5,6 +5,7 @@ import {
   chainNext,
   chainStart,
   checkLinkRequest,
+  deviceListFreshness,
   deviceListSigMessage,
   encodeBundle,
   encodeDeviceList,
@@ -552,16 +553,36 @@ export async function forget(ctx: V2Context) {
 /** A new key version: pull everything first (so the cutoff is after every
  * record under the old key), then one request. Retries on seq_changed with
  * a fresh pull; on key_changed another device rotated first, and its keys
- * are adopted instead. Returns the new recovery key if one was made. */
+ * are adopted instead. Returns the new recovery key if one was made.
+ *
+ * A plain renewal is the one step that may start from an expired device
+ * list: it signs the fresh one (#81). A new recovery key still needs a
+ * fresh list first. */
 export async function rotate(ctx: V2Context, opts: { newRecoveryKey?: boolean; reason?: string } = {}): Promise<{ recoveryKey: string | null }> {
   const secrets = await requireSecrets(ctx);
+  const allowExpired = !opts.newRecoveryKey;
+  if (allowExpired) {
+    // Catch up with the account's keys before opening the seed. If another
+    // device renewed them meanwhile, there's nothing to do, unless that was
+    // so long ago that its list has expired too: then this device renews,
+    // with the newer seed.
+    const from = requireTrust(ctx).keyVersion;
+    await adoptKeys(ctx, secrets, await ctx.api.keys(from), { allowExpired });
+    const trust = requireTrust(ctx);
+    if (trust.keyVersion > from && deviceListFreshness(parseDeviceList(fromBase64(trust.listBytes)), nowOf(ctx)) === "ok") return { recoveryKey: null };
+  }
   const seed = await requireSeed(ctx, secrets, opts.reason ?? "Renew your sync keys");
-  return rotateWithSeed(ctx, secrets, seed, opts);
+  return rotateWithSeed(ctx, secrets, seed, { ...opts, allowExpired });
 }
 
-async function rotateWithSeed(ctx: V2Context, secrets: DeviceKeys, seed: Uint8Array, opts: { newRecoveryKey?: boolean }): Promise<{ recoveryKey: string | null }> {
+async function rotateWithSeed(
+  ctx: V2Context,
+  secrets: DeviceKeys,
+  seed: Uint8Array,
+  opts: { newRecoveryKey?: boolean; allowExpired?: boolean },
+): Promise<{ recoveryKey: string | null }> {
   for (let attempt = 1; ; attempt++) {
-    await adoptKeys(ctx, secrets, await ctx.api.keys(requireTrust(ctx).keyVersion));
+    await adoptKeys(ctx, secrets, await ctx.api.keys(requireTrust(ctx).keyVersion), { allowExpired: opts.allowExpired });
     const trust = requireTrust(ctx);
     if (!seedMatchesAccount(seed, fromBase64(trust.accountPub))) {
       // Another device rotated meanwhile: the old seed is no longer the key.

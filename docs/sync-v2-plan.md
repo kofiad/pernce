@@ -330,8 +330,9 @@ Rules that the rest of the design depends on:
 - **Lists expire** (D12). A device rejects a list whose `issuedAt` is more
   than 35 days before its own clock, or more than `authSkewMs` after it.
   Every rotation signs a new list, and keys rotate monthly (4.5), so an
-  honest account always has a fresh one. A stale list kept alive by a
-  removed device and the server stops working after 35 days at most.
+  honest account in use always has a fresh one. A stale list kept alive by a
+  removed device and the server stops working after 35 days at most, except
+  to renew the keys from it (4.5).
 - **Every signature has its own label.** Lists and bundles are signed as
   `enc(label, SHA-256(bytes))`, transitions, auth and head reports as
   `enc(label, …)` directly, so no signed message can be mistaken for
@@ -899,10 +900,24 @@ pulling in state `keys_expired` ("Renew your sync keys to keep syncing")
 until a foreground device rotates. Local data is untouched, and nothing on
 the server is lost before the 30-day batch window closes.
 
+Renewing is the one step that accepts an expired list, because it replaces
+it (#81): otherwise an account nobody opened for 35 days could never sign a
+fresh one. Only the age check is skipped. The signature, the transition
+chain, the rollback checks and the head reports still apply, and linking,
+removing a device, making a new recovery key and following another
+device's keys all still refuse an expired list. The device first catches up
+with the account's keys: if another device has renewed them, it takes those
+and is done, unless that list has expired too, in which case it renews with
+the newer key. It must also have pulled everything, so when the relay has
+deleted batches it never saw, a device that is caught up has to renew first.
+
 This bounds the damage a removed device and the server can do together:
 a fork or a kept-alive old list (above) stops being accepted 35 days
 after it was signed, and the old data keys stop opening anything new at
-the next monthly rotation.
+the next monthly rotation. The exception is the renewal itself: a device
+the server has kept on an old list renews from that list, removed device
+included. The fork stays visible to the others through head reports, as
+above.
 
 Limits:
 
