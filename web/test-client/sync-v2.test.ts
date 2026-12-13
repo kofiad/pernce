@@ -116,7 +116,8 @@ const fakeIdb = installFakeIndexedDb();
 
 type Device = { name: string; ctx: V2Context; db: DB; admin: AdminKey };
 
-async function device(t: TestApp, name: string, platform: "ios" | "android" | "web"): Promise<Device> {
+/** `ip`: the address the server's rate limits (shared by the whole file) see. */
+async function device(t: TestApp, name: string, platform: "ios" | "android" | "web", ip?: string): Promise<Device> {
   const db = await createTestDb();
   setupProfile(db, { name, baseCurrency: "USD" });
   let secrets: V2SecretStore;
@@ -146,7 +147,11 @@ async function device(t: TestApp, name: string, platform: "ios" | "android" | "w
       const d = await secrets.getDevice();
       return d ? { deviceId: d.deviceId, sign: (m) => d.sign(m) } : null;
     },
-    fetch: ((url: string, init?: RequestInit) => t.app.request(url, init, { SESSION_SECRET: "test-session-secret" })) as typeof fetch,
+    fetch: ((url: string, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      if (ip) headers.set("x-forwarded-for", ip);
+      return t.app.request(url, { ...init, headers }, { SESSION_SECRET: "test-session-secret" });
+    }) as typeof fetch,
     now: () => t.clock.now,
     // As the app wires it (src/lib/syncV2.ts): a scheduled start over (D6).
     onState: (state) => setScheduledStartOverAt(db, state.startOverAt ?? null),
@@ -686,3 +691,34 @@ function lastStartOverCode(t: TestApp, email: string): string {
   const mail = t.outbox.filter((m) => m.to === email && /start-over code/.test(m.message.subject)).at(-1);
   return /\b(\d{6})\b/.exec(mail?.message.text ?? "")?.[1] ?? "";
 }
+
+// A run that posts several batches pulls them all back on the next one.
+test("devices that each bring a history of several batches keep syncing and end up the same", async () => {
+  const t = await testApp();
+  const email = "long-history@example.com";
+  const A = await device(t, "Long iPhone", "ios", "203.0.113.7");
+  const B = await device(t, "Long Safari", "web", "203.0.113.7");
+  const add = (d: Device, n: number, label: string) => {
+    for (let i = 0; i < n; i++) createAccount(d.db, { name: `${label} ${i}`, type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+  };
+  add(A, 250, "phone");
+  add(B, 250, "web");
+
+  await acct.startCreateAccount(A.ctx, email);
+  await acct.finishCreateAccount(A.ctx, email, t.lastCode(email));
+  assert.ok((await sync(A)).pushed > 1, "more than one batch in the run");
+  await sync(A);
+
+  const { qr, pending } = await acct.startLink(B.ctx);
+  await acct.approveLink(A.ctx, await acct.readScannedRequest(A.ctx, qr));
+  const approved = await acct.pollLink(B.ctx, pending);
+  assert.ok(approved);
+  await acct.confirmJoin(B.ctx, approved);
+  assert.ok((await sync(B)).pushed > 1, "more than one batch in the run");
+  for (const d of [B, A, B]) await sync(d);
+
+  assert.equal(names(A).length, 500);
+  assert.deepEqual(names(A), names(B));
+  assert.equal(getCursor(A.db), getCursor(B.db));
+  assert.deepEqual(getDigest(A.db), getDigest(B.db));
+});

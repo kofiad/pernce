@@ -4,11 +4,13 @@ import * as ExpoCrypto from "expo-crypto";
 import { Platform } from "react-native";
 import * as Passkeys from "react-native-passkeys";
 import Constants from "expo-constants";
+import { iosFreeTeam } from "./cloudProvider";
 import { addBackupPasskey, passkeyFailure, passkeyRpId, passkeyUser, unlockBackupPasskey, type PasskeyDriver } from "./passkeysShared";
 
 /** Passkeys on iOS and Android (#37), through react-native-passkeys
  * (ASAuthorization on iOS, Credential Manager on Android). PRF needs iOS 18
- * or Android 14 (API 34); anywhere older, passkeys are hidden (M39g). The
+ * or Android 14 (API 34); anywhere older, and in an iOS build signed with a
+ * free Apple ID (IOS_FREE_TEAM), passkeys are hidden (M39g). The
  * apps prove pernce.com with its associated-domain files
  * (web/site/.well-known/, mobile/README.md, "Backups"). The web is
  * passkeys.web.ts. */
@@ -17,7 +19,7 @@ const major = Number.parseInt(String(Platform.Version), 10);
 
 export const passkeysSupported: boolean = (() => {
   try {
-    if (Platform.OS === "ios") return major >= 18 && Passkeys.isSupported();
+    if (Platform.OS === "ios") return !iosFreeTeam && major >= 18 && Passkeys.isSupported();
     if (Platform.OS === "android") return major >= 34 && Passkeys.isSupported();
   } catch {
     // No native module (a build made before it was added).

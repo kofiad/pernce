@@ -36,13 +36,11 @@ http.ServerResponse.prototype.writeHead = function (...args) {
   return writeHead.apply(this, args);
 };
 
-// Fixes for expo-sqlite 58's web code, from patches/expo-sqlite/ (each file
-// says what it fixes and when to delete it): synchronous calls time out
-// after ~16 ms of spinning, and a saved database is loaded with the wrong
-// sizes, so growing it corrupts memory.
+// A fix for expo-sqlite 58's web code, from patches/expo-sqlite/ (the file
+// says what it fixes and when to delete it): a saved database is loaded with
+// the wrong sizes, so growing it corrupts memory.
 const sqliteWeb = path.join("node_modules", "expo-sqlite", "web");
 const SQLITE_PATCHES = {
-  "./WorkerChannel": "WorkerChannel.ts",
   "./wa-sqlite/sqlite-api": "sqlite-api.ts",
 };
 const resolveRequest = config.resolver.resolveRequest;

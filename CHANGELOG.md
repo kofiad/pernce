@@ -51,6 +51,13 @@ release pages are not public.
   mobile/README.md, "Backups". The backup format gains the `passkey` method
   and a `recovery` field in the content (still version 1: no release has
   written backups yet).
+- **iPhone builds signed with a free Apple ID work again**:
+  `pnpm run ios:device` sets `IOS_FREE_TEAM=1`, which leaves out the iCloud,
+  push and associated-domain entitlements a free team can't sign. Those
+  builds have no iCloud backups, passkeys or silent push; sync and exported
+  backups still work. `IOS_FREE_TEAM=0` keeps them, for a paid team. The
+  script also checks the built app's libraries fit together before it
+  installs (`mobile/scripts/check-ios-symbols.sh`).
 
 ### Changed
 
@@ -96,6 +103,18 @@ release pages are not public.
 ### Removed
 
 - Sync v1 (password, Argon2id, refresh tokens) and `react-native-libsodium`.
+
+### Fixed
+
+- **Sync stuck on "Some changes from another device are missing"** after a
+  device sent more than one batch in a run, as a first sync of a longer
+  history does: it took its own earlier batches for a gap. Devices already
+  stuck carry on after the update, with nothing to link again.
+- **iPhone app crashing on open** ("Symbol not found" in ExpoCamera):
+  expo-camera's precompiled library needed a newer expo-modules-core than
+  the one installed. Expo is now 58.1 and React Native 0.88.2, with every
+  Expo package at its matching version. On the web, expo-sqlite now times
+  synchronous calls by the clock itself, so our patch for that is gone.
 
 ### Added (backups)
 

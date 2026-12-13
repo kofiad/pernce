@@ -22,7 +22,7 @@ test("links a second browser through the QR fallback and syncs data to it", asyn
   await a.page.goto("/accounts");
   await a.page.getByRole("button", { name: "Add account" }).click();
   await a.page.getByRole("textbox", { name: "Account name" }).fill("E2E Savings");
-  await a.page.getByRole("button", { name: "Add account" }).click();
+  await a.page.getByRole("dialog").getByRole("button", { name: "Add account" }).click();
   await expect(a.page.getByText("E2E Savings")).toBeVisible();
   await persistWrites(a.page);
 

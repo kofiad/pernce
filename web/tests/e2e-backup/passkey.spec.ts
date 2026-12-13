@@ -55,7 +55,7 @@ test("a passkey protects the backups, and restores them alone on a new device", 
   await a.page.goto("/accounts");
   await a.page.getByRole("button", { name: "Add account" }).click();
   await a.page.getByRole("textbox", { name: "Account name" }).fill("Passkey Savings");
-  await a.page.getByRole("button", { name: "Add account" }).click();
+  await a.page.getByRole("dialog").getByRole("button", { name: "Add account" }).click();
   await expect(a.page.getByText("Passkey Savings")).toBeVisible();
   await persistWrites(a.page);
 
