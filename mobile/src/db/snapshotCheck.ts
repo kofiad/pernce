@@ -33,6 +33,16 @@ export class StorageUnavailableError extends Error {
   }
 }
 
+/** The browser has private file storage (OPFS) but wouldn't open it: a
+ * private window, or a passing failure. They look the same from here, so an
+ * old database may or may not be in it (startup.ts). */
+export class OpfsUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = "OpfsUnavailableError";
+  }
+}
+
 /** The part of expo-sqlite's database this uses. */
 export type CheckedDatabase = {
   getFirstAsync<T>(source: string): Promise<T | null>;
@@ -54,6 +64,21 @@ export async function isUndamaged(
     return await passesQuickCheck(copy);
   } finally {
     await copy.closeAsync().catch(() => {});
+  }
+}
+
+/** Whether a checked database was never set up (no profile), so nothing is
+ * lost by replacing it. One that can't be asked counts as used. */
+export async function isUnused(bytes: Uint8Array, open: (bytes: Uint8Array) => Promise<CheckedDatabase>): Promise<boolean> {
+  try {
+    const copy = await open(bytes);
+    try {
+      return (await copy.getFirstAsync<{ n: number }>("select count(*) as n from profile where deleted = 0"))?.n === 0;
+    } finally {
+      await copy.closeAsync().catch(() => {});
+    }
+  } catch {
+    return false;
   }
 }
 

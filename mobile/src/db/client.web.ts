@@ -11,7 +11,7 @@ import { migrations } from "./migrations";
 import { savingStopped, setSaveFailing, stopSaving } from "./saveHealth";
 import * as schema from "./schema";
 import { createSaver } from "./saver";
-import { DamagedDatabaseError, isUndamaged, StorageUnavailableError, UncheckedDatabaseError } from "./snapshotCheck";
+import { DamagedDatabaseError, isUndamaged, isUnused, StorageUnavailableError, UncheckedDatabaseError } from "./snapshotCheck";
 import { chooseDatabase } from "./startup";
 import * as store from "./webStore";
 
@@ -76,7 +76,7 @@ const undamaged = (image: Uint8Array) => isUndamaged(image, deserializeDatabaseA
 
 /** The saved database, or an empty one, in memory. */
 async function openSaved(): Promise<SQLiteDatabase> {
-  const bytes = await chooseDatabase({ ...store, isUndamaged: undamaged });
+  const bytes = await chooseDatabase({ ...store, isUndamaged: undamaged, isUnused: (image) => isUnused(image, deserializeDatabaseAsync) });
   return bytes ? deserializeDatabaseAsync(bytes) : openDatabaseAsync(":memory:");
 }
 

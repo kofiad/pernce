@@ -7,14 +7,18 @@ import {
   adoptSnapshot,
   deleteOlderCopies,
   hasSetAside,
+  isLegacyUnread,
   loadOldNameSnapshot,
   loadSnapshot,
   loadStagedLegacy,
+  readLegacyDatabase,
   savedCopies,
   saveSnapshot,
   setCopiesAside,
+  setLegacyUnread,
   stageLegacy,
 } from "./webStore";
+import { OpfsUnavailableError } from "./snapshotCheck";
 
 const STORE = "snapshots";
 
@@ -257,4 +261,32 @@ test("a lost connection, or one that won't open, is replaced on the next try", a
     IDBDatabase.prototype.transaction = transaction;
   }
   assert.deepEqual(await loadSnapshot(), new Uint8Array([4]));
+});
+
+test("the note that OPFS wasn't read goes once it's settled, or with the data", async () => {
+  for (const settle of [() => adoptSnapshot(new Uint8Array([5])), () => setCopiesAside(), () => deleteOlderCopies(), () => setLegacyUnread(false)]) {
+    await setLegacyUnread(true);
+    assert.equal(await isLegacyUnread(), true);
+    await settle();
+    assert.equal(await isLegacyUnread(), false);
+  }
+  await deleteOlderCopies();
+});
+
+test("OPFS that won't open isn't taken for one with no old database", async () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const using = (storage: unknown) => Object.defineProperty(globalThis, "navigator", { configurable: true, value: { storage } });
+  const fails = (name: string) => () => Promise.reject(new DOMException("no", name));
+  try {
+    using(undefined);
+    assert.equal(await readLegacyDatabase(), null, "no such API");
+    using({ getDirectory: async () => ({ getDirectoryHandle: fails("NotFoundError") }) });
+    assert.equal(await readLegacyDatabase(), null, "no old pool");
+    using({ getDirectory: fails("UnknownError") });
+    await assert.rejects(readLegacyDatabase(), OpfsUnavailableError);
+    using({ getDirectory: async () => ({ getDirectoryHandle: fails("UnknownError") }) });
+    await assert.rejects(readLegacyDatabase(), OpfsUnavailableError);
+  } finally {
+    if (before) Object.defineProperty(globalThis, "navigator", before);
+  }
 });

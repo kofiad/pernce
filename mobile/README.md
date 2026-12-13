@@ -476,7 +476,11 @@ What differs on web:
   saved before the rename, else the old OPFS database. An older copy
   replaces nothing until it has passed its check, and the OPFS original is
   deleted only once a copy of it (with any unfinished journal) is in
-  IndexedDB. If there are copies but none is usable, the app doesn't start
+  IndexedDB. A browser that won't open OPFS looks the same whether it's a
+  private window or a passing failure, so the app starts empty there but
+  remembers it (`legacy-unread`), and each later start looks again. An old
+  database found then is used if the app was never set up since; otherwise
+  it's kept as a staged copy, not shown. If there are copies but none is usable, the app doesn't start
   empty: "Start fresh" keeps them under `damaged-<time>...` keys in the same
   store, and starts empty from then on, and "Download damaged copy" saves
   them as files. "Delete all data" also deletes the copies set aside, a

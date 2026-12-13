@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import { e2ePage, onboard, persistWrites } from "./helpers";
 
 // Where the web app's database lives (mobile/README.md, "Web"): in memory,
@@ -26,26 +26,38 @@ const hasOpfs = (page: Page) =>
       : false,
   );
 
+const BLOCKED = "e2e-no-opfs";
+
+/** Makes OPFS refuse to open, in the page and, in front of its script, in
+ * the worker, while localStorage has BLOCKED. */
+const blockOpfs = (ctx: BrowserContext) =>
+  ctx.addInitScript((flag) => {
+    if (!localStorage.getItem(flag)) return;
+    const none = () => {
+      Object.defineProperty(StorageManager.prototype, "getDirectory", {
+        configurable: true,
+        value: () => Promise.reject(new DOMException("It was determined that certain files are unsafe for access.", "SecurityError")),
+      });
+    };
+    none();
+    const Original = Blob;
+    window.Blob = class extends Original {
+      constructor(parts: BlobPart[] = [], options?: BlobPropertyBag) {
+        const worker = typeof parts[0] === "string" && parts[0].includes("importScripts");
+        super(worker ? [`(${none})();\n`, ...parts] : parts, options);
+      }
+    };
+  }, BLOCKED);
+
+/** A page of the same origin that doesn't run the app. */
+const outsideTheApp = (page: Page) => page.goto("/__e2e__/last-code?email=ping");
+
 test("opens without OPFS and keeps its data over a reload", async ({ browser, browserName }) => {
   const { ctx, page } = await e2ePage(browser);
   if (browserName !== "webkit") {
-    // In the page and, in front of its script, in the worker.
-    await ctx.addInitScript(() => {
-      const none = () => {
-        Object.defineProperty(StorageManager.prototype, "getDirectory", {
-          configurable: true,
-          value: () => Promise.reject(new DOMException("It was determined that certain files are unsafe for access.", "SecurityError")),
-        });
-      };
-      none();
-      const Original = Blob;
-      window.Blob = class extends Original {
-        constructor(parts: BlobPart[] = [], options?: BlobPropertyBag) {
-          const worker = typeof parts[0] === "string" && parts[0].includes("importScripts");
-          super(worker ? [`(${none})();\n`, ...parts] : parts, options);
-        }
-      };
-    });
+    await blockOpfs(ctx);
+    await outsideTheApp(page);
+    await page.evaluate((flag) => localStorage.setItem(flag, "1"), BLOCKED);
   }
   await onboard(page, "Ama");
   expect(await hasOpfs(page), "this browser is meant to have no OPFS").toBe(false);
@@ -60,15 +72,9 @@ test("opens without OPFS and keeps its data over a reload", async ({ browser, br
   await ctx.close();
 });
 
-test("moves a database an old version kept in OPFS", async ({ browser, browserName }) => {
-  test.skip(browserName === "webkit", "Playwright's WebKit has no OPFS");
-  const { ctx, page } = await e2ePage(browser);
-  await onboard(page, "Ama");
-  await addAccount(page, "From the old version");
-
-  // Put the saved copy where old versions kept it, as their only copy. From
-  // a page of the same origin that doesn't run the app.
-  await page.goto("/__e2e__/last-code?email=ping");
+/** Puts the saved copy where old versions kept it, as the only copy. */
+async function moveToOpfs(page: Page) {
+  await outsideTheApp(page);
   await page.evaluate(async () => {
     const request = <T>(req: IDBRequest<T>) =>
       new Promise<T>((resolve, reject) => {
@@ -107,6 +113,36 @@ test("moves a database an old version kept in OPFS", async ({ browser, browserNa
     await out.write(image);
     await out.close();
   });
+}
+
+test("finds the old database later if OPFS didn't open the first time", async ({ browser, browserName }) => {
+  test.skip(browserName === "webkit", "Playwright's WebKit has no OPFS");
+  const { ctx, page } = await e2ePage(browser);
+  await blockOpfs(ctx);
+  await onboard(page, "Ama");
+  await addAccount(page, "From the old version");
+  await moveToOpfs(page);
+  await page.evaluate((flag) => localStorage.setItem(flag, "1"), BLOCKED);
+  await page.goto("/");
+  await expect(page.getByRole("textbox", { name: "Your name (optional)" })).toBeVisible();
+  await persistWrites(page); // the empty database is saved by now
+
+  await outsideTheApp(page);
+  await page.evaluate((flag) => localStorage.removeItem(flag), BLOCKED);
+  await page.goto("/accounts");
+  await expect(page.getByText("From the old version")).toBeVisible();
+  await persistWrites(page);
+  await page.reload();
+  await expect(page.getByText("From the old version")).toBeVisible();
+  await ctx.close();
+});
+
+test("moves a database an old version kept in OPFS", async ({ browser, browserName }) => {
+  test.skip(browserName === "webkit", "Playwright's WebKit has no OPFS");
+  const { ctx, page } = await e2ePage(browser);
+  await onboard(page, "Ama");
+  await addAccount(page, "From the old version");
+  await moveToOpfs(page);
 
   await page.goto("/accounts");
   await expect(page.getByText("From the old version")).toBeVisible();
