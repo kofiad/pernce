@@ -106,6 +106,10 @@ release pages are not public.
 
 ### Fixed
 
+- **Safari losing its sync link on every reload** ("This device's sync keys
+  are gone"): Safari doesn't keep one kind of key it says it saved, so the
+  web app now stores that key encrypted. A Safari that lost its link needs
+  linking once more; other browsers stay linked.
 - **Sync stuck on "Some changes from another device are missing"** after a
   device sent more than one batch in a run, as a first sync of a longer
   history does: it took its own earlier batches for a gap. Devices already

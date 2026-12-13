@@ -30,9 +30,75 @@ export async function persistWrites(page: Page) {
   await page.waitForTimeout(2000);
 }
 
+/** Playwright's WebKit contexts have no OPFS, like a private window, and
+ * expo-sqlite's worker doesn't start without it. The app's own data isn't
+ * there (it's saved to IndexedDB), so an in-memory stand-in is enough. Runs
+ * in the worker. */
+function fakeOpfs() {
+  type Dir = { kind: "directory"; [k: string | symbol]: unknown };
+  const file = () => {
+    let data = new Uint8Array(0);
+    const resize = (size: number) => {
+      const next = new Uint8Array(size);
+      next.set(data.subarray(0, size));
+      data = next;
+    };
+    const handle = {
+      read(into: Uint8Array, { at = 0 } = {}) {
+        const part = data.subarray(at, at + into.byteLength);
+        into.set(part);
+        return part.byteLength;
+      },
+      write(from: Uint8Array, { at = 0 } = {}) {
+        if (at + from.byteLength > data.byteLength) resize(at + from.byteLength);
+        data.set(from, at);
+        return from.byteLength;
+      },
+      truncate: resize,
+      getSize: () => data.byteLength,
+      flush() {},
+      close() {},
+    };
+    return { kind: "file", createSyncAccessHandle: async () => handle };
+  };
+  const dir = (): Dir => {
+    const entries = new Map<string, unknown>();
+    const child = (make: () => unknown) => async (name: string) => {
+      if (!entries.has(name)) entries.set(name, make());
+      return entries.get(name);
+    };
+    return {
+      kind: "directory",
+      getDirectoryHandle: child(dir),
+      getFileHandle: child(file),
+      removeEntry: async (name: string) => void entries.delete(name),
+      async *[Symbol.asyncIterator]() {
+        yield* entries;
+      },
+    };
+  };
+  const root = dir();
+  StorageManager.prototype.getDirectory = async () => root as unknown as FileSystemDirectoryHandle;
+}
+
 export async function e2ePage(browser: import("@playwright/test").Browser): Promise<{ ctx: BrowserContext; page: Page }> {
   const ctx = await browser.newContext();
-  await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
+  if (browser.browserType().name() === "webkit") {
+    // The page starts the worker from a small script in a Blob: the stand-in
+    // goes in front of it. (Routing the worker's file breaks blob: workers.)
+    await ctx.addInitScript((prelude) => {
+      const Original = Blob;
+      window.Blob = class extends Original {
+        constructor(parts: BlobPart[] = [], options?: BlobPropertyBag) {
+          const worker = typeof parts[0] === "string" && parts[0].includes("importScripts");
+          super(worker ? [prelude, ...parts] : parts, options);
+        }
+      };
+    }, `(${fakeOpfs})();\n`);
+  } else {
+    // WebKit has no such permissions to grant.
+    await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
+  }
   await ctx.addInitScript(() => {
     window.__PERNCE_E2E__ = true;
   });

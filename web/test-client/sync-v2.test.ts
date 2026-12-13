@@ -19,7 +19,7 @@ import { createTestDb } from "../../mobile/src/data/test-utils";
 import { setupProfile } from "../../mobile/src/data/profile";
 import { createAccount, listAccounts, updateAccount } from "../../mobile/src/data/accounts";
 import type { DB } from "../../mobile/src/data/db";
-import { newBoxKey, openFrom, setRandomSource, type BoxKey } from "../../mobile/src/sync/keys";
+import { newBoxKey, openFrom, sealTo, setRandomSource, type BoxKey } from "../../mobile/src/sync/keys";
 import { SyncV2Api } from "../../mobile/src/sync/v2/api";
 import type { AdminKey, DeviceKeys, V2Context, V2SecretStore } from "../../mobile/src/sync/v2/context";
 import { rawSecretStore } from "../../mobile/src/sync/v2/rawDeviceKeys";
@@ -75,10 +75,13 @@ function webAdmin(getDevice: () => Promise<DeviceKeys | null>): AdminKey {
 
 /** A minimal in-memory IndexedDB, enough for webDeviceKeys.ts: one database
  * name per test device, so web devices use the real non-extractable
- * WebCrypto key store (Node has Ed25519 and X25519, not IndexedDB). */
+ * WebCrypto key store (Node has Ed25519 and X25519, not IndexedDB). Like
+ * Safari's, it reads a record holding an X25519 key back as null. */
 function installFakeIndexedDb() {
   const dbs = new Map<string, Map<string, unknown>>();
   let current = "default";
+  let keepsX25519 = false;
+  const hasX25519 = (v: unknown) => Object.values(v ?? {}).some((x) => x instanceof CryptoKey && x.algorithm.name === "X25519");
   const request = <T>(fn: () => T) => {
     const req: { result?: T; onsuccess?: () => void; onerror?: () => void; error?: unknown } = {};
     queueMicrotask(() => {
@@ -98,7 +101,7 @@ function installFakeIndexedDb() {
         transaction() {
           const tx: { oncomplete?: () => void; objectStore: () => unknown } = {
             objectStore: () => ({
-              get: (k: string) => request(() => data.get(k)),
+              get: (k: string) => request(() => (keepsX25519 || !hasX25519(data.get(k)) ? data.get(k) : null)),
               put: (v: unknown, k: string) => request(() => void data.set(k, v)),
               delete: (k: string) => request(() => void data.delete(k)),
             }),
@@ -110,7 +113,12 @@ function installFakeIndexedDb() {
       return request(() => db);
     },
   };
-  return { use: (name: string) => void (current = name) };
+  return {
+    use: (name: string) => void (current = name),
+    record: () => dbs.get(current)?.get("device") as Record<string, CryptoKey | Uint8Array>,
+    /** As Chrome and Firefox do. */
+    keepX25519: (keeps: boolean) => void (keepsX25519 = keeps),
+  };
 }
 const fakeIdb = installFakeIndexedDb();
 
@@ -188,12 +196,36 @@ describe("sync v2 client against the real server", async () => {
         g.onsuccess = () => resolve(g.result);
       };
     });
-    for (const k of ["sign", "box", "bundle"]) assert.equal((stored[k] as CryptoKey).extractable, false, k);
+    for (const k of ["sign", "bundle"]) assert.equal((stored[k] as CryptoKey).extractable, false, k);
+    assert.ok(stored.box instanceof Uint8Array, "the X25519 key is stored sealed");
     await assert.rejects(webcrypto.subtle.exportKey("raw", stored.sign as CryptoKey));
     assert.equal((stored.signPub as Uint8Array).length, 32);
     // The bundle at rest round-trips under the AES-GCM key.
     const sealed = await d.sealAtRest(new Uint8Array([1, 2, 3]));
     assert.deepEqual(await d.openAtRest(sealed), new Uint8Array([1, 2, 3]));
+  });
+
+  test("web device keys survive a reload, in Safari too, and so do keys saved by earlier versions", async () => {
+    fakeIdb.use("reload-check");
+    const load = () => webCryptoSecretStore((g) => webAdmin(g)).getDevice(); // a new page: nothing cached
+    const d = await webCryptoSecretStore((g) => webAdmin(g)).newDevice();
+    await d.save();
+    const aad = new Uint8Array([7]);
+    const sealed = sealTo(d.boxPub, new Uint8Array([4, 5, 6]), aad);
+    const again = await load();
+    assert.equal(again?.deviceId, d.deviceId);
+    assert.deepEqual(await again!.open(sealed, aad), new Uint8Array([4, 5, 6]));
+
+    // Earlier versions stored the X25519 key itself, which Chrome keeps.
+    const old = (await webcrypto.subtle.generateKey({ name: "X25519" }, false, ["deriveBits"])) as CryptoKeyPair;
+    const record = fakeIdb.record();
+    record.box = old.privateKey;
+    record.boxPub = new Uint8Array(await webcrypto.subtle.exportKey("raw", old.publicKey));
+    assert.equal(await load(), null, "lost in Safari: link again");
+    fakeIdb.keepX25519(true);
+    const kept = await load();
+    fakeIdb.keepX25519(false);
+    assert.deepEqual(await kept!.open(sealTo(record.boxPub, new Uint8Array([8]), aad), aad), new Uint8Array([8]));
   });
 
   test("create an account: the first device syncs its local data in batches", async () => {
