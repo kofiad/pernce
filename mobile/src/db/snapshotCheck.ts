@@ -23,11 +23,13 @@ export class UncheckedDatabaseError extends Error {
   }
 }
 
-/** Another tab or window has the database. The message says what to do. */
-export class DatabaseInUseError extends Error {
-  constructor(message: string, cause?: unknown) {
-    super(message, { cause });
-    this.name = "DatabaseInUseError";
+/** The browser's storage, or SQLite itself, didn't open. Not for a saved
+ * database that opened and then failed (a migration, say): another window
+ * or browser wouldn't help there, and would look like the data is gone. */
+export class StorageUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = "StorageUnavailableError";
   }
 }
 

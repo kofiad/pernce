@@ -10,7 +10,6 @@ import {
   POOL_HEADER_SIZE,
   poolFilePath,
 } from "./legacyPool";
-import { DatabaseInUseError } from "./snapshotCheck";
 
 /** Web only (client.web.ts): where the in-memory database is saved between
  * visits, the one-tab-at-a-time lock, and the move from the old OPFS pool. */
@@ -247,7 +246,7 @@ export async function lockThisTab(): Promise<void> {
     location.reload();
     return held;
   });
-  throw new DatabaseInUseError("Pernce is open in another tab. Close that tab to use it here.");
+  throw new Error("Pernce is open in another tab. Close that tab to use it here.");
 }
 
 /** The database from the old OPFS pool, as it is, read straight from the

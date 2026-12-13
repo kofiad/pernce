@@ -11,7 +11,7 @@ import { migrations } from "./migrations";
 import { savingStopped, setSaveFailing, stopSaving } from "./saveHealth";
 import * as schema from "./schema";
 import { createSaver } from "./saver";
-import { DatabaseInUseError, isUndamaged } from "./snapshotCheck";
+import { DamagedDatabaseError, isUndamaged, StorageUnavailableError, UncheckedDatabaseError } from "./snapshotCheck";
 import { chooseDatabase } from "./startup";
 import * as store from "./webStore";
 
@@ -49,7 +49,7 @@ let ready: Promise<void> | null = null;
  * once) and applies bundled migrations, once per launch. */
 export function prepareDatabase() {
   ready ??= openDatabase().catch((e: unknown) => {
-    throw inUseElsewhere(e) ? new DatabaseInUseError(IN_USE, e) : e;
+    throw inUseElsewhere(e) ? new Error(IN_USE, { cause: e }) : e;
   });
   return ready;
 }
@@ -74,10 +74,18 @@ function inUseElsewhere(e: unknown) {
 
 const undamaged = (image: Uint8Array) => isUndamaged(image, deserializeDatabaseAsync);
 
+/** The saved database, or an empty one, in memory. */
+async function openSaved(): Promise<SQLiteDatabase> {
+  const bytes = await chooseDatabase({ ...store, isUndamaged: undamaged });
+  return bytes ? deserializeDatabaseAsync(bytes) : openDatabaseAsync(":memory:");
+}
+
 async function openDatabase() {
   await store.lockThisTab();
-  const bytes = await chooseDatabase({ ...store, isUndamaged: undamaged });
-  const sqlite: SQLiteDatabase = bytes ? await deserializeDatabaseAsync(bytes) : await openDatabaseAsync(":memory:");
+  const sqlite = await openSaved().catch((e: unknown) => {
+    const explained = e instanceof DamagedDatabaseError || e instanceof UncheckedDatabaseError || inUseElsewhere(e);
+    throw explained ? e : new StorageUnavailableError(e);
+  });
   opened = drizzle(freeStatements(sqlite), { schema });
   await migrate(opened, migrations);
   const save = createSaver({
