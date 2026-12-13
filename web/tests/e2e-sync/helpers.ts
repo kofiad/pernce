@@ -78,7 +78,9 @@ function fakeOpfs() {
     };
   };
   const root = dir();
-  StorageManager.prototype.getDirectory = async () => root as unknown as FileSystemDirectoryHandle;
+  // On the prototype (an override on the object doesn't stick), and the whole
+  // of navigator.storage: WebKit on Linux has none.
+  Object.defineProperty(Object.getPrototypeOf(navigator), "storage", { configurable: true, value: { getDirectory: async () => root } });
 }
 
 export async function e2ePage(browser: import("@playwright/test").Browser): Promise<{ ctx: BrowserContext; page: Page }> {
