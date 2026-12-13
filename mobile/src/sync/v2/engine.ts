@@ -6,7 +6,7 @@ import { SyncV2Error } from "./api";
 import { postHead, rotate, rotationDue } from "./account";
 import { nowOf, type V2Context } from "./context";
 import { fromBase64, parseDeviceList } from "@pernce/core";
-import { answerHandoff, askForHandoff, drainOutbox, fillOutbox, importHandoff, pullAll } from "./relay";
+import { answerHandoff, askForHandoff, drainOutbox, fillOutbox, importHandoff, keepAskingForHandoff, pullAll, stopWaitingIfAlone } from "./relay";
 import { getTrust, getV2Account, getV2State, handoffWanted, recordV2Result, setV2State, setUntrusted } from "./store";
 import { adoptKeys, DeviceOut, KeysExpired, KeysUntrusted, requireTrust } from "./trust";
 
@@ -65,9 +65,12 @@ async function syncOnce(ctx: V2Context, opts: { foreground: boolean }): Promise<
       if (target !== secrets.deviceId && (await answerHandoff(ctx, secrets, pulled.bundle, target))) handoffs++;
     }
   }
+  stopWaitingIfAlone(ctx.db);
   if (await importHandoff(ctx, secrets, pulled.bundle)) {
     const again = await pullAll(ctx, secrets);
     pulled = { ...again, applied: again.applied + pulled.applied, rejected: again.rejected + pulled.rejected };
+  } else if (page) {
+    await keepAskingForHandoff(ctx, secrets, page);
   }
   // Another device holds a different state at the same seq (4.12). Only
   // one side re-syncs, the one with the higher id, so the two never just

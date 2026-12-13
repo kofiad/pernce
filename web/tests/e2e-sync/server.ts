@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import { createApp } from "../../src/create-app";
+import { pruneSync } from "../../src/cron";
 import * as schema from "../../src/db/schema";
 import { createSyncContext, type SyncEnv } from "../../src/sync/context";
 import { webAppFiles } from "../../src/web-app-files";
@@ -48,9 +49,21 @@ const lastCodeRoute: MiddlewareHandler = async (c, next) => {
   await next();
 };
 
+/** Test-only: the relay 31 days on, for every account. What it holds is
+ * made that old, then the real daily prune deletes it. */
+const expireRoute: MiddlewareHandler = async (c, next) => {
+  if (c.req.path !== "/__e2e__/expire") return next();
+  await db.update(schema.syncBatches).set({ createdAt: new Date(Date.now() - 31 * 24 * 3_600_000) });
+  return c.json(await pruneSync(ctx));
+};
+
+let requests = 0;
 const app = createApp({
   createContext: () => ctx,
-  staticFiles: [lastCodeRoute, ...webAppFiles([join(dir, "..", "..", "public-e2e")])],
+  // Every request from its own address: the specs together sign up more often
+  // than the per-address limits allow (those have their own tests, web/test).
+  clientIp: () => `e2e-${requests++}`,
+  staticFiles: [lastCodeRoute, expireRoute, ...webAppFiles([join(dir, "..", "..", "public-e2e")])],
 });
 
 serve({ fetch: (request) => app.fetch(request, env), port }, (info) => {

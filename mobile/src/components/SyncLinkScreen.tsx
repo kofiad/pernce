@@ -23,7 +23,7 @@ export function SyncLinkScreen() {
   }
   return (
     <Screen sheet="Link a device">
-      <JoinLink onDone={done} onCancel={done} replaces={replaces ?? null} />
+      <JoinLink onDone={done} onCancel={done} onRecoveryKey={() => router.replace("/sync-auth?mode=add")} replaces={replaces ?? null} />
     </Screen>
   );
 }

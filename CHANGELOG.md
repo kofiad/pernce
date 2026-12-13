@@ -106,6 +106,14 @@ release pages are not public.
 
 ### Fixed
 
+- **A second browser can join sync without a phone** (#77): "Use your
+  recovery key" on the Sync page and under the link code adds it with an
+  email code and the recovery key, and keeps your other devices linked.
+  History older than the server's 30 days used to never arrive this way, with
+  "Some changes from another device are missing". It now comes from another
+  device the next time Pernce is open there, and Sync says so until it does.
+- **Sync stopping after a month away** ("This device was away too long") on a
+  device that was closed right after its last change, with nothing missed.
 - **Safari losing its sync link on every reload** ("This device's sync keys
   are gone"): Safari doesn't keep one kind of key it says it saved, so the
   web app now stores that key encrypted. A Safari that lost its link needs

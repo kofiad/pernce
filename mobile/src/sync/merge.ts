@@ -69,6 +69,12 @@ function applyOne(db: DB, r: IncomingRecord): string | null {
   if (local && local.updatedAt >= r.hlc) return null;
 
   if (r.deleted) {
+    // A profile is only deleted when it loses to another (settleCollisions).
+    // If the winner isn't here yet (it can be in a handoff still to come,
+    // #77), wait for it: without a profile the app is back at first-run
+    // setup. The record is retried from the quarantine, or settled here the
+    // same way once the winner arrives.
+    if (local && r.collection === "profile" && !otherProfile(db, r.id)) return "The profile that replaces it hasn't arrived yet";
     // A tombstone for a row this device never had needs nothing stored.
     if (local) db.update(t).set({ deleted: true, updatedAt: r.hlc }).where(eq(t.id, r.id)).run();
     return null;
@@ -96,6 +102,13 @@ function applyOne(db: DB, r: IncomingRecord): string | null {
     .run();
   return null;
 }
+
+const otherProfile = (db: DB, id: string) =>
+  db
+    .select({ id: profile.id })
+    .from(profile)
+    .where(and(eq(profile.deleted, false), ne(profile.id, id)))
+    .get();
 
 /** Budgets (category + month) and rate overrides (currency) have unique
  * indexes over live rows, so a collision is settled before the write. */

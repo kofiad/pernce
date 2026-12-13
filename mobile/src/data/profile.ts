@@ -46,6 +46,23 @@ export function setupProfile(
   return result;
 }
 
+/** First run on a device that joined a sync account whose profile hasn't
+ * arrived yet: something to open the app with. Its id sorts after any
+ * random one, and the lowest id wins when profiles meet (sync/merge.ts), so
+ * the account's own profile always replaces it. No default categories: they
+ * would be added to the account's. */
+export function setupPlaceholderProfile(db: DB, input: { name?: string; baseCurrency: string }): Profile {
+  assertCurrency(input.baseCurrency);
+  if (!getProfile(db)) {
+    const id = `ffffffff-ffff-4fff-bfff-${newId().slice(-12)}`;
+    db.insert(profile)
+      .values({ id, ...newRowStamps(db), name: input.name?.trim() ?? "", baseCurrency: input.baseCurrency })
+      .run();
+    notifyChange();
+  }
+  return getProfile(db)!;
+}
+
 /** Sets up a fresh install from a restored backup's profile (M40): name
  * and currency as setupProfile, then the backup's color and icon, which
  * setupProfile doesn't take. */

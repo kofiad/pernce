@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { router } from "expo-router";
 import { useState } from "react";
-import { Platform, Share, View } from "react-native";
+import { Platform, Share, View, type ViewStyle } from "react-native";
 import { fromBase64, parseDeviceList } from "@pernce/core";
 import { cloudBackupsOn } from "../data/cloudBackup";
 import { db } from "../db/client";
@@ -9,15 +9,17 @@ import { backUpToCloud, cloudBackupsSupported } from "../lib/cloudBackups";
 import { ignoreCancelled } from "../lib/googleAuthShared";
 import { lastEncryptedBackup, shareEncryptedBackup } from "../lib/encryptedBackups";
 import { useData } from "../lib/hooks";
+import { useLayout } from "../lib/layout";
 import { requestSync, rotationDue, syncV2, timeAgo } from "../lib/syncV2";
 import { useTheme } from "../lib/theme";
 import { countOutbox } from "../sync/outbox";
 import { cancelPendingStartOver, deleteCloudAccount, forget, leave, newRecoveryKey, removeDevices, rotate } from "../sync/v2/account";
 import { clearV2, getScheduledStartOverAt, getTrust, getV2Status, setUntrusted, setV2State } from "../sync/v2/store";
+import { HistoryCard } from "./SyncHistory";
 import { Intro, RecoveryKeyView, syncMessage, WarnCard } from "./SyncParts";
 import { Actions, Button, Card, ConfirmDialog, ErrorCard, Group, GroupLabel, IconButton, Inline, InsetNote, NavHeader, Row, Screen, T } from "./ui";
 
-/** Settings → Sync (docs/design M26, M31, M32, M36, M38): the intro when
+/** Settings → Sync (docs/design M26, M31, M31b, M32, W13, M36, M38): the intro when
  * not linked, the status when linked, and a screen for each way sync can
  * stop. English only, like the other sync screens. */
 
@@ -37,6 +39,7 @@ export function SyncScreen() {
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"leave" | "delete" | null>(null);
   const web = Platform.OS === "web";
+  const { wide } = useLayout();
   const deviceCount = useData((d) => {
     const t = getTrust(d);
     return t ? parseDeviceList(fromBase64(t.listBytes)).devices.length : 0;
@@ -77,6 +80,7 @@ export function SyncScreen() {
     });
 
   if (status.state === "off") {
+    const choices: ViewStyle = wide ? { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 } : { gap: 12 };
     return (
       <Screen narrow>
         {header}
@@ -102,11 +106,32 @@ export function SyncScreen() {
             </Inline>
           ))}
         </View>
-        <Actions style={{ marginTop: "auto", paddingTop: 32 }}>
-          <Button label={web ? "Link with your phone" : "Link with another device"} icon="qr" onPress={() => router.push("/sync-link?role=new")} />
-          <Button label="Create an account" variant="outline" onPress={() => router.push("/sync-auth?mode=create")} />
-          <Button label="I don’t have my other devices" variant="text" onPress={() => router.push("/sync-auth?mode=recover")} />
-        </Actions>
+        {web ? (
+          // A browser can't scan: the two ways to join an account it can
+          // use, then the rest (W13).
+          <View style={{ paddingTop: 32, gap: 12 }}>
+            <T variant="caption" color={c.mute}>
+              Already sync on another device?
+            </T>
+            <View style={choices}>
+              <Button label="Link with your phone" icon="qr" onPress={() => router.push("/sync-link?role=new")} />
+              <Button label="Use your recovery key" icon="key" variant="outline" onPress={() => router.push("/sync-auth?mode=add")} />
+            </View>
+            <T variant="caption" color={c.mute} style={{ marginTop: 16 }}>
+              New to sync, or lost your devices?
+            </T>
+            <View style={choices}>
+              <Button label="Create an account" variant="outline" onPress={() => router.push("/sync-auth?mode=create")} />
+              <Button label="I don’t have my other devices" variant="text" onPress={() => router.push("/sync-auth?mode=recover")} />
+            </View>
+          </View>
+        ) : (
+          <Actions style={{ marginTop: "auto", paddingTop: 32 }}>
+            <Button label="Link with another device" icon="qr" onPress={() => router.push("/sync-link?role=new")} />
+            <Button label="Create an account" variant="outline" onPress={() => router.push("/sync-auth?mode=create")} />
+            <Button label="I don’t have my other devices" variant="text" onPress={() => router.push("/sync-auth?mode=recover")} />
+          </Actions>
+        )}
       </Screen>
     );
   }
@@ -231,12 +256,13 @@ export function SyncScreen() {
           />
         </Card>
       ) : null}
+      {status.awaitingHistory ? <HistoryCard /> : null}
       <Card style={{ marginTop: 8, marginBottom: 8 }}>
         <Inline style={{ marginBottom: 16 }}>
           <IconButton icon={status.lastError ? "alert" : "check"} label="Status" variant={status.lastError ? "soft" : "selected"} iconColor={status.lastError ? c.warning : undefined} />
           <View style={{ flex: 1 }}>
             <T variant="bodySm" weight="600">
-              {status.lastError ? "Couldn’t sync" : "Up to date"}
+              {status.lastError ? "Couldn’t sync" : status.awaitingHistory ? "Recent changes synced" : "Up to date"}
             </T>
             <T variant="caption" color={c.mute}>
               {status.lastError ?? "End-to-end encrypted"}

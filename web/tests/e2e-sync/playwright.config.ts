@@ -4,8 +4,8 @@ import { defineConfig } from "@playwright/test";
 // personal web build through the real relay server (tests/e2e-sync/server.ts
 // on in-memory libSQL). Build the e2e bundle first:
 // `pnpm run build:app:e2e` (the test:e2e-sync script and CI do). Chromium,
-// plus the linking spec in WebKit, Safari's engine: it stores the device
-// keys differently, and the spec reloads, which is when they'd be lost.
+// plus the linking specs (QR and recovery key) in WebKit, Safari's engine: it stores the device
+// keys differently, and the specs reload, which is when they'd be lost.
 //
 // The port is fixed: the e2e bundle bakes SYNC_URL=http://localhost:3010, so
 // the app in the browser talks to this server.
@@ -22,7 +22,7 @@ export default defineConfig({
   use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
   projects: [
     { name: "chromium", use: { browserName: "chromium" } },
-    { name: "webkit", testMatch: "link.spec.ts", use: { browserName: "webkit" } },
+    { name: "webkit", testMatch: ["link.spec.ts", "recovery-key.spec.ts"], use: { browserName: "webkit" } },
   ],
   webServer: {
     // Playwright runs this from the config file's directory (tests/e2e-sync),

@@ -8,6 +8,7 @@ import {
   encodeSnapshot,
   fromBase64,
   parseBatch,
+  parseDeviceList,
   parseSnapshot,
   recordWithinCutoff,
   RELAY_LIMITS,
@@ -33,16 +34,19 @@ import { SyncV2Error } from "./api";
 import { nowOf, type DeviceKeys, type V2Context } from "./context";
 import { keyFor, openBatch, openHandoffDescriptor, openSnapshot, randomBytes, sealBatch, sealHandoffDescriptor, sealSnapshot } from "../keys";
 import {
+  awaitingHistory,
   dropQueued,
   getChains,
   getCursor,
   getGapSince,
   getOwnChain,
   getRequeued,
+  getTrust,
   handoffWanted,
   inFirstCatchUp,
   queueBatch,
   queuedBatches,
+  setAwaitingHistory,
   setChains,
   setCursor,
   setGapSince,
@@ -193,9 +197,18 @@ export async function drainOutbox(ctx: V2Context, secrets: DeviceKeys, bundle: B
     if (!next) return sent;
     const key = keyFor(bundle, bundle.keyVersion)!;
     const ciphertext = sealBatch(key, bundle.keyVersion, secrets.deviceId, next.plaintext);
-    await ctx.api.postBatch(bundle.keyVersion, toBase64(ciphertext));
+    const { seq } = await ctx.api.postBatch(bundle.keyVersion, toBase64(ciphertext));
     ctx.db.transaction((tx) => {
       dropQueued(tx, next.deviceSeq);
+      // Nothing came in between: the cursor moves past this batch now, as
+      // pulling it back would. Left behind it, a device closed right after
+      // a push would find its cursor expired 30 days later, over a batch of
+      // its own (#77).
+      if (seq === getCursor(tx) + 1) {
+        applyToStream(tx, parseBatch(next.plaintext).records, bundle.keyVersion);
+        setCursor(tx, seq);
+        checkpoint(tx, seq);
+      }
       // Our own batch, as a receiver will see it: pulling it back is a skip.
       setChains(tx, { ...getChains(tx), [secrets.deviceId]: { deviceSeq: next.deviceSeq, hash: toBase64(batchHash(next.plaintext)) } });
     });
@@ -277,7 +290,7 @@ export async function pullAll(ctx: V2Context, secrets: DeviceKeys): Promise<Pull
       // (drainOutbox), so after posting several in one run the earlier ones
       // come back with a lower number: they're its own, not a gap.
       const ownAlready = b.deviceId === secrets.deviceId && !!last && batch.deviceSeq <= last.deviceSeq;
-      const verdict = ownAlready ? "skip" : !last && inFirstCatchUp(db) ? "apply" : chainVerdict(last && { deviceSeq: last.deviceSeq, hash: fromBase64(last.hash) }, batch, hash);
+      const verdict = ownAlready ? "skip" : !last && (inFirstCatchUp(db) || awaitingHistory(db)) ? "apply" : chainVerdict(last && { deviceSeq: last.deviceSeq, hash: fromBase64(last.hash) }, batch, hash);
       if (verdict === "gap") {
         out.gap = true;
         const since = getGapSince(db);
@@ -385,6 +398,25 @@ export async function askForHandoff(ctx: V2Context) {
   await ctx.api.requestHandoff();
 }
 
+/** Asks again if the server no longer has this device's request: the first
+ * one didn't get through, or the handoff that answered it was unusable (a
+ * rotation came in between) or expired. */
+export async function keepAskingForHandoff(ctx: V2Context, secrets: DeviceKeys, page: PullBatchesResponse) {
+  if (handoffWanted(ctx.db) && !page.handoffRequests.includes(secrets.deviceId)) await ctx.api.requestHandoff();
+}
+
+/** With no other device in the list, nobody can send older history: this
+ * device stops waiting for it (#77). */
+export function stopWaitingIfAlone(db: DB) {
+  if (!awaitingHistory(db)) return;
+  const trust = getTrust(db);
+  if (!trust || parseDeviceList(fromBase64(trust.listBytes)).devices.length > 1) return;
+  db.transaction((tx) => {
+    setAwaitingHistory(tx, false);
+    setHandoffWanted(tx, false);
+  });
+}
+
 /** Every synced row, tombstones included, in record form. */
 export function snapshotRecords(db: DB): RelayRecord[] {
   const out: RelayRecord[] = [];
@@ -490,6 +522,7 @@ export async function importHandoff(ctx: V2Context, secrets: DeviceKeys, bundle:
       if (snapshot.state) setRequeued(tx, rowsMissingFromStream(tx));
       setGapSince(tx, null);
       setHandoffWanted(tx, false);
+      setAwaitingHistory(tx, false);
     });
     await ctx.api.deleteHandoff(h.handoffId);
     notifyChange();

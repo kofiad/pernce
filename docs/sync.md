@@ -43,8 +43,8 @@ See `mobile/README.md`, "Sync".
   data keys stay in the keyring; nothing is re-encrypted. Each rotation
   fixes a cutoff: records under older keys must be dated before it.
 - **The recovery key** (52 characters, shown once, never stored) opens a
-  copy of the bundle and account key the server keeps. It's needed only if
-  every device is lost.
+  copy of the bundle and account key the server keeps. It's needed if every
+  device is lost, and to add a browser without a phone (below).
 
 ## Linking a device
 
@@ -57,6 +57,14 @@ seals the keys to it; MACs keyed by the QR secret stop the server from
 swapping either side. The new device asks "Join the account of …?" before
 it uploads anything, then gets the history from a **handoff**: a snapshot
 the approving device seals and uploads in chunks.
+
+**Without a phone** (#77): a browser can't scan, so two browsers can't link
+by QR code. The second one joins with an email code and the recovery key
+instead ("Use your recovery key", web only). This is recovery with the other
+devices kept, which is the default here. It gets the relay's last 30 days at
+once. If the relay has already deleted anything, it asks for a handoff and
+shows "Waiting for older history" until another device opens Pernce and
+answers, or until no other device is linked.
 
 ## Changes: batches through the relay
 
@@ -78,8 +86,8 @@ Batches are deleted after 30 days. A device away longer gets
 
 - **Recover** (every device lost): email code plus recovery key; by default
   every other device is logged out and the keys rotate. Only the last 30
-  days of changes come back from the relay; older ones are on devices and,
-  later, in backups.
+  days of changes come back from the relay; older ones are in backups, or,
+  if the other devices were kept, come from one of them in a handoff.
 - **Start over** (devices and recovery key lost): email code only; erases
   the relay copy and logs out every device, which then show "The cloud copy
   was reset". Where the server sets `SYNC_START_OVER_DELAY_MS` (72 hours

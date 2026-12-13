@@ -63,6 +63,7 @@ const K = {
   own: "v2_own_chain",
   gapSince: "v2_gap_since",
   handoffWanted: "v2_handoff_wanted",
+  awaitingHistory: "v2_awaiting_history",
   headPosted: "v2_head_posted",
   untrusted: "v2_untrusted",
   lastSyncAt: "v2_last_at",
@@ -134,6 +135,13 @@ export const setGapSince = (db: DB, at: string | null) => setMeta(db, K.gapSince
 export const handoffWanted = (db: DB) => getMeta(db, K.handoffWanted) === "1";
 export const setHandoffWanted = (db: DB, wanted: boolean) => setMeta(db, K.handoffWanted, wanted ? "1" : null);
 
+/** This device joined with the recovery key while others stayed linked, and
+ * the relay no longer had everything (#77): older history is still to come,
+ * in a handoff from another device. Goes with the handoff, or once no other
+ * device is left to send one. */
+export const awaitingHistory = (db: DB) => getMeta(db, K.awaitingHistory) === "1";
+export const setAwaitingHistory = (db: DB, on: boolean) => setMeta(db, K.awaitingHistory, on ? "1" : null);
+
 export const getHeadPosted = (db: DB) => getMeta(db, K.headPosted);
 export const setHeadPosted = (db: DB, v: string | null) => setMeta(db, K.headPosted, v);
 
@@ -177,6 +185,8 @@ export type V2Status = {
   lastError: string | null;
   untrusted: Untrusted | null;
   outbox: number;
+  /** older history is still to come from another device (#77) */
+  awaitingHistory: boolean;
 };
 
 export function getV2Status(db: DB): V2Status {
@@ -187,6 +197,7 @@ export function getV2Status(db: DB): V2Status {
     lastError: getMeta(db, K.lastError),
     untrusted: getUntrusted(db),
     outbox: db.select({ n: count() }).from(syncOutboxBatches).get()?.n ?? 0,
+    awaitingHistory: awaitingHistory(db),
   };
 }
 
