@@ -6,6 +6,9 @@ allowBuilds:
   unrs-resolver: true
 # docs/development.md, "Keeping builds warning-free".
 overrides:
+  # Follows react-native's version: pnpm otherwise installs the newest for
+  # community-cli-plugin's peer, which wants its own.
+  "@react-native/metro-config": $react-native
   esbuild: ^0.28.2
   expo-quick-actions>@expo/image-utils: ^0.12.5
   xcode>uuid: ^11.1.1

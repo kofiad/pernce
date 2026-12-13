@@ -1,5 +1,5 @@
 // @ts-nocheck: wraps expo-sqlite's untyped wa-sqlite JavaScript.
-// Swapped in by metro.config.js for expo-sqlite 58.0.13's
+// Swapped in by metro.config.js for expo-sqlite 58's (as of 58.0.19)
 // web/wa-sqlite/sqlite-api.js. Everything is the original except
 // `deserialize`.
 //

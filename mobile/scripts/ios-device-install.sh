@@ -51,6 +51,10 @@ xcodebuild \
   PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
   build
 
+# Building and signing don't prove the app opens; stop before replacing the
+# copy on the phone if its libraries don't fit together.
+scripts/check-ios-symbols.sh "$DERIVED/Build/Products/Release-iphoneos/$NAME.app"
+
 xcrun devicectl device install app --device "$DEVICE" \
   "$DERIVED/Build/Products/Release-iphoneos/$NAME.app"
 

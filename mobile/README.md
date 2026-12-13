@@ -87,6 +87,12 @@ entitlements out. That build has no automatic iCloud backups and no passkeys
 and in the background task, and Your data → Export backup still works. With
 a paid team, set `IOS_FREE_TEAM=0` to keep them.
 
+Before installing, the script runs `scripts/check-ios-symbols.sh` on the
+built app. Some Expo modules ship precompiled, and one built against another
+version of `expo-modules-core` or React Native still builds and signs but
+crashes on open ("Symbol not found"). The check finds that and stops, so the
+copy on the phone stays. The fix is usually `pnpm expo install --fix`.
+
 ## Sync
 
 Sync is free and in every build (#38). The design is in `../docs/sync.md`
@@ -426,15 +432,12 @@ What differs on web:
   recovery screen ("Which copy it starts from", below). expo-sqlite's worker still creates an empty pool at
   start; nothing uses it. One tab at a time: a Web Lock (`pernce-db`);
   a second tab says so and takes over when the first one closes.
-- **expo-sqlite 58 timeout**: a synchronous call gives up after
-  1,000,000 spins (about 16 ms in Chromium), so slow queries and writes
-  threw "Sync operation timeout". `metro.config.js` swaps in 58's
-  `WorkerChannel.ts` with a 10-second deadline instead
-  (`patches/expo-sqlite/`). The page is frozen while a call waits, so
-  after a timeout every call fails at once ("The database stopped
-  responding. Reload the page.") until the worker answers the stuck one.
-  Remove both once expo-sqlite times out by the clock.
-- **Loading the saved database**: expo-sqlite 58.0.13 passes
+- **Synchronous calls**: expo-sqlite gives each one 15 seconds (since
+  58.0.18; before, about 16 ms, which needed a patch here), then throws
+  "Sync operation timeout". The page is frozen while a call waits. One made
+  before the worker has loaded SQLite throws at once, so the database is
+  opened with the async calls (`src/db/client.web.ts`).
+- **Loading the saved database**: expo-sqlite 58 (as of 58.0.19) passes
   `sqlite3_deserialize` 6 arguments where its WebAssembly build takes 8, so
   SQLite got the wrong sizes: once a reloaded database had to grow, writes
   went outside its memory ("Out of bounds memory access") and saves were

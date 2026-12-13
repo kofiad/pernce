@@ -22,7 +22,7 @@ test("back up to Google Drive, then restore it in a fresh browser", async ({ bro
   await a.page.goto("/accounts");
   await a.page.getByRole("button", { name: "Add account" }).click();
   await a.page.getByRole("textbox", { name: "Account name" }).fill("Drive Savings");
-  await a.page.getByRole("button", { name: "Add account" }).click();
+  await a.page.getByRole("dialog").getByRole("button", { name: "Add account" }).click();
   await expect(a.page.getByText("Drive Savings")).toBeVisible();
   await persistWrites(a.page);
 
