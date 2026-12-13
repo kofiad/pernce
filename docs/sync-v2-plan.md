@@ -387,6 +387,9 @@ Libraries and storage:
   keys and the bundle can't be a WebCrypto key. Copying a browser profile's
   storage then copies neither the device identity nor the keyring and
   `accountSign`. Code running in the page can still use both (4.9).
+  **Revised 2026-12-13:** Safari doesn't keep X25519 keys in IndexedDB (they
+  read back as null), so that key is stored as PKCS#8 encrypted under the
+  bundle key, and imported as non-extractable on load.
   Browsers without WebCrypto X25519 or Ed25519 fall back to `@noble/curves`
   keys in `localStorage`, still with the AES-GCM bundle key; phase 5 checks
   which target browsers need the fallback. The web has no OS unlock to

@@ -484,7 +484,9 @@ What differs on web:
   can return a whole table should too.
 - **Sync**: the device keys are non-extractable WebCrypto keys in
   IndexedDB (raw keys in `localStorage` only in browsers without WebCrypto
-  Ed25519/X25519). The database and keys
+  Ed25519/X25519). Safari reads a saved X25519 key back as null, with the
+  whole record around it, so that key is stored encrypted under the AES
+  one: never put an X25519 `CryptoKey` in IndexedDB. The database and keys
   belong to the origin: on another origin the app starts empty and links
   again. A browser can't scan, so it always shows its own link code; no
   background task, so it syncs while the page is open.

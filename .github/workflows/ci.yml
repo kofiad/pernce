@@ -177,7 +177,8 @@ jobs:
   # fallback flow end to end. The web build can't open a camera, so a
   # test-only bridge in SyncLink.tsx stands in for the scan (gated by
   # window.__PERNCE_E2E__). No screenshot baselines, but it reuses the
-  # Playwright image for a ready Chromium. The same job runs the Google Drive
+  # Playwright image for a ready Chromium and WebKit (Safari's engine, for
+  # the linking spec). The same job runs the Google Drive
   # backup e2e (tests/e2e-backup, #36) on the same bundle, with Google's
   # sign-in page and the Drive API mocked at the network layer.
   e2e-sync:
