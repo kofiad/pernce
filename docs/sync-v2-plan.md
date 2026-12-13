@@ -988,6 +988,13 @@ devices" is off. Whenever the other devices are kept, on either route:
   either, so it reports and checks no digest (4.12). The handoff brings both.
 - Sync shows "Waiting for older history" (M31b, W31b). The wait ends with the
   handoff, or when the signed list holds no other device.
+- A waiting device answers no handoff requests, except when every device in
+  the list is waiting: whoever had the whole history is gone, so they answer
+  each other and end up with everything that's left.
+- A browser that lost its keys and links again this way sends its old id along,
+  as a link request does (`replaces`, 4.4). Its old entry is removed and the
+  keys rotate, so it never waits for itself. If that was the only other entry,
+  this is a plain recovery that logs the rest out, with nothing to wait for.
 - In first-run setup the account's profile may still be on its way. The app
   opens with a placeholder whose id loses to any other profile's, and without
   default categories, which would be added to the account's. A tombstone for
