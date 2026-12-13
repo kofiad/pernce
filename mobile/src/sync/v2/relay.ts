@@ -273,7 +273,11 @@ export async function pullAll(ctx: V2Context, secrets: DeviceKeys): Promise<Pull
       const hash = batchHash(plain);
       const chains = getChains(db);
       const last = chains[b.deviceId];
-      const verdict = !last && inFirstCatchUp(db) ? "apply" : chainVerdict(last && { deviceSeq: last.deviceSeq, hash: fromBase64(last.hash) }, batch, hash);
+      // This device's own chain is already at the last batch it posted
+      // (drainOutbox), so after posting several in one run the earlier ones
+      // come back with a lower number: they're its own, not a gap.
+      const ownAlready = b.deviceId === secrets.deviceId && !!last && batch.deviceSeq <= last.deviceSeq;
+      const verdict = ownAlready ? "skip" : !last && inFirstCatchUp(db) ? "apply" : chainVerdict(last && { deviceSeq: last.deviceSeq, hash: fromBase64(last.hash) }, batch, hash);
       if (verdict === "gap") {
         out.gap = true;
         const since = getGapSince(db);
@@ -290,6 +294,7 @@ export async function pullAll(ctx: V2Context, secrets: DeviceKeys): Promise<Pull
         db.transaction((tx) => {
           applyToStream(tx, batch.records, b.keyVersion);
           setCursor(tx, b.seq);
+          setGapSince(tx, null);
         });
         continue;
       }

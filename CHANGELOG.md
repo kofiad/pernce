@@ -97,6 +97,13 @@ release pages are not public.
 
 - Sync v1 (password, Argon2id, refresh tokens) and `react-native-libsodium`.
 
+### Fixed
+
+- **Sync stuck on "Some changes from another device are missing"** after a
+  device sent more than one batch in a run, as a first sync of a longer
+  history does: it took its own earlier batches for a gap. Devices already
+  stuck carry on after the update, with nothing to link again.
+
 ### Added (backups)
 
 - **Encrypted backup files** (Settings → Your data → Back up now /
