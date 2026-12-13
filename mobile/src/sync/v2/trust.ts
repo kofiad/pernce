@@ -90,8 +90,16 @@ export async function storeBundle(ctx: V2Context, device: DeviceKeys, bundleByte
 }
 
 /** Checks a signed list under `accountPub`: signature, freshness, and no
- * rollback against what this device accepted. Returns the list. */
-export function checkList(ctx: V2Context, wire: SignedListWire, accountPub: Uint8Array, trust: Trust | null, opts: { allowSame?: boolean } = {}): DeviceList {
+ * rollback against what this device accepted. Returns the list.
+ * `allowExpired` is only for renewing the keys, which replaces the list
+ * (4.5); every other check still applies. */
+export function checkList(
+  ctx: V2Context,
+  wire: SignedListWire,
+  accountPub: Uint8Array,
+  trust: Trust | null,
+  opts: { allowSame?: boolean; allowExpired?: boolean } = {},
+): DeviceList {
   const bytes = fromBase64(wire.listBytes);
   let list: DeviceList;
   try {
@@ -108,7 +116,7 @@ export function checkList(ctx: V2Context, wire: SignedListWire, accountPub: Uint
       return untrusted(ctx, { kind: "keys", detail: "a different list at the same version" });
     }
   }
-  if (fresh === "expired") {
+  if (fresh === "expired" && !opts.allowExpired) {
     setV2State(ctx.db, "keys_expired");
     throw new KeysExpired();
   }
@@ -126,8 +134,8 @@ export function withList(trust: Trust, wire: SignedListWire, list: DeviceList): 
  * the transitions, opens this device's envelope (data part only, so the
  * background task can do it), checks the bundle against the chain, and
  * adopts it. The seed part is stored as it came. Then checks the list and
- * head reports. */
-export async function adoptKeys(ctx: V2Context, device: DeviceKeys, keys: KeysResponse): Promise<Bundle> {
+ * head reports. `allowExpired`: see checkList. */
+export async function adoptKeys(ctx: V2Context, device: DeviceKeys, keys: KeysResponse, opts: { allowExpired?: boolean } = {}): Promise<Bundle> {
   const trust = requireTrust(ctx);
   const old = await loadBundle(ctx, device);
   let bundle = old;
@@ -169,7 +177,7 @@ export async function adoptKeys(ctx: V2Context, device: DeviceKeys, keys: KeysRe
   } else if (keys.accountPublicKey !== trust.accountPub) {
     return untrusted(ctx, { kind: "keys", detail: "a different account key at the same version" });
   }
-  const list = checkList(ctx, keys, fromBase64(next.accountPub), next, { allowSame: false });
+  const list = checkList(ctx, keys, fromBase64(next.accountPub), next, { allowSame: false, allowExpired: opts.allowExpired });
   if (list.keyVersion !== next.keyVersion) return untrusted(ctx, { kind: "keys", detail: "the list is at another key version" });
   if (!list.devices.some((d) => d.id === device.deviceId)) {
     setTrust(ctx.db, withList(next, keys, list));

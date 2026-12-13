@@ -8,8 +8,9 @@
  * rotation followed in the background, recovery, start over, tampering by
  * the server, the monthly rotation, and the state digest across senders
  * (#40: divergence, a batch dropped across a rotation, an old-key batch
- * moved after its rotation). Needs mobile's dependencies
- * installed; run with `pnpm run test:client` (CI: the verify job).
+ * moved after its rotation), and renewing keys after the device list has
+ * expired (#81). Needs mobile's dependencies installed;
+ * run with `pnpm run test:client` (CI: the verify job).
  */
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
@@ -27,7 +28,8 @@ import { rawSecretStore } from "../../mobile/src/sync/v2/rawDeviceKeys";
 import { webCryptoSecretStore } from "../../mobile/src/lib/webDeviceKeys";
 import * as acct from "../../mobile/src/sync/v2/account";
 import { runSyncV2 } from "../../mobile/src/sync/v2/engine";
-import { getCursor, getScheduledStartOverAt, getTrust, getV2State, getV2Status, handoffWanted, setScheduledStartOverAt } from "../../mobile/src/sync/v2/store";
+import { getCursor, getScheduledStartOverAt, getTrust, getV2State, getV2Status, handoffWanted, setScheduledStartOverAt, setV2State } from "../../mobile/src/sync/v2/store";
+import { KeysExpired, KeysUntrusted } from "../../mobile/src/sync/v2/trust";
 import { digestAt, getDigest, stateKnown } from "../../mobile/src/sync/v2/digest";
 import { syncAccounts, syncBatches, syncDevices, syncHandoffChunks, syncHandoffs } from "../src/db/schema";
 import { pruneSync } from "../src/cron";
@@ -903,5 +905,139 @@ describe("a second browser joins with the recovery key, keeping the first", asyn
         assert.equal(getProfile(d.db)?.baseCurrency, "GHS", d.name);
       }
     }
+  });
+});
+
+// No device opened Pernce for over 35 days, so the signed device list
+// expired (#81). Only renewing the keys may start from it (4.5).
+describe("renewing keys whose device list has expired", async () => {
+  /** A phone's account with, optionally, other devices linked to it. */
+  async function account(tag: string, ip: string, others: ("ios" | "web")[] = []) {
+    const t = await testApp();
+    const email = `${tag}@example.com`;
+    const A = await device(t, `${tag} A`, "ios", ip);
+    createAccount(A.db, { name: "Savings", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await acct.startCreateAccount(A.ctx, email);
+    await acct.finishCreateAccount(A.ctx, email, t.lastCode(email));
+    await sync(A);
+    const linked: Device[] = [];
+    for (const [i, platform] of others.entries()) {
+      const d = await device(t, `${tag} ${i}`, platform, ip);
+      const { qr, pending } = await acct.startLink(d.ctx);
+      await acct.approveLink(A.ctx, await acct.readScannedRequest(A.ctx, qr));
+      await acct.confirmJoin(d.ctx, (await acct.pollLink(d.ctx, pending))!);
+      linked.push(d);
+    }
+    for (const d of [A, ...linked, A, ...linked]) await sync(d, false);
+    return { t, A, linked };
+  }
+  const away = async (t: TestApp, days = 40) => {
+    t.clock.now += days * DAY;
+    await pruneSync(t.ctx);
+  };
+  /** What "Renew now" does (SyncScreen.tsx). */
+  const renewNow = async (d: Device) => {
+    await acct.rotate(d.ctx);
+    setV2State(d.db, "on");
+  };
+  const prompts = (d: Device) => (d.admin as ReturnType<typeof phoneAdmin>).prompts;
+
+  test("a phone renews them, and it and the others sync again", async () => {
+    const { t, A, linked } = await account("renew-phone", "203.0.113.41", ["ios"]);
+    const [B] = linked;
+    const version = getTrust(A.db)!.keyVersion;
+    await away(t);
+    await assert.rejects(acct.listDevices(A.ctx), KeysExpired);
+    assert.equal(getV2State(A.db), "keys_expired");
+
+    await renewNow(A);
+    assert.equal(getTrust(A.db)!.keyVersion, version + 1);
+    createAccount(A.db, { name: "After renewing", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(A);
+    await sync(B);
+    assert.deepEqual(names(B), ["After renewing", "Savings"]);
+    assert.equal((await acct.listDevices(B.ctx)).length, 2);
+  });
+
+  test("a web device renews them by itself when it's opened", async () => {
+    const { t, linked } = await account("renew-web", "203.0.113.42", ["web"]);
+    const [W] = linked;
+    const version = getTrust(W.db)!.keyVersion;
+    await away(t);
+    // Already paused, as a device that ran into it before the fix is.
+    await assert.rejects(acct.listDevices(W.ctx), KeysExpired);
+    await sync(W);
+    assert.equal(getV2State(W.db), "on");
+    assert.equal(getTrust(W.db)!.keyVersion, version + 1);
+    assert.equal((await acct.listDevices(W.ctx)).length, 2);
+  });
+
+  test("a device that missed a renewal, itself expired by now, renews with the newer key", async () => {
+    const { t, A, linked } = await account("renew-twice", "203.0.113.43", ["ios"]);
+    const [B] = linked;
+    await away(t);
+    await renewNow(A);
+    const version = getTrust(A.db)!.keyVersion;
+    await away(t);
+    const r = await runSyncV2(B.ctx, { foreground: true });
+    assert.equal(r.ok, false);
+    assert.equal(getV2State(B.db), "keys_expired");
+
+    const before = prompts(B);
+    await renewNow(B);
+    assert.equal(prompts(B), before + 1, "one unlock");
+    assert.equal(getTrust(B.db)!.keyVersion, version + 1, "really renewed, not just caught up");
+    assert.equal((await acct.listDevices(B.ctx)).length, 2);
+  });
+
+  test("a device that another one already renewed for takes the new keys, without an unlock", async () => {
+    const { t, A, linked } = await account("renewed-already", "203.0.113.44", ["ios"]);
+    const [B] = linked;
+    await away(t);
+    await assert.rejects(acct.listDevices(B.ctx), KeysExpired);
+    await renewNow(A);
+    const before = prompts(B);
+    await renewNow(B);
+    assert.equal(prompts(B), before);
+    assert.equal(getTrust(B.db)!.keyVersion, getTrust(A.db)!.keyVersion);
+    await sync(B);
+  });
+
+  test("an expired list is refused everywhere else", async () => {
+    const { t, A, linked } = await account("still-refused", "203.0.113.45", ["ios"]);
+    const [B] = linked;
+    const bId = getV2Status(B.db).account!.deviceId;
+    const version = getTrust(A.db)!.keyVersion;
+    await away(t);
+    const N = await device(t, "still-refused new", "ios", "203.0.113.45");
+    const { qr } = await acct.startLink(N.ctx);
+    const req = await acct.readScannedRequest(A.ctx, qr);
+    await assert.rejects(acct.approveLink(A.ctx, req), KeysExpired);
+    await assert.rejects(acct.removeDevices(A.ctx, [bId]), KeysExpired);
+    await assert.rejects(acct.newRecoveryKey(A.ctx), KeysExpired);
+    await assert.rejects(acct.listDevices(A.ctx), KeysExpired);
+    assert.equal(getV2State(A.db), "keys_expired");
+    assert.equal(getTrust(A.db)!.keyVersion, version);
+  });
+
+  test("renewing still refuses an older list and one with a bad signature", async () => {
+    const { t, A } = await account("renew-checks", "203.0.113.46");
+    const [older] = await t.db.select().from(syncAccounts);
+    const N = await device(t, "renew-checks new", "ios", "203.0.113.46");
+    const { qr, pending } = await acct.startLink(N.ctx);
+    await acct.approveLink(A.ctx, await acct.readScannedRequest(A.ctx, qr));
+    await acct.confirmJoin(N.ctx, (await acct.pollLink(N.ctx, pending))!);
+    const [current] = await t.db.select().from(syncAccounts);
+    await away(t);
+    const version = getTrust(A.db)!.keyVersion;
+
+    await t.db.update(syncAccounts).set({ deviceList: older.deviceList, deviceListSig: older.deviceListSig, listVersion: older.listVersion });
+    await assert.rejects(acct.rotate(A.ctx), KeysUntrusted);
+    assert.match(JSON.stringify(getV2Status(A.db).untrusted), /rollback/);
+
+    await t.db.update(syncAccounts).set({ deviceList: current.deviceList, deviceListSig: older.deviceListSig, listVersion: current.listVersion });
+    await assert.rejects(acct.rotate(A.ctx), KeysUntrusted);
+    assert.match(JSON.stringify(getV2Status(A.db).untrusted), /device list signature/);
+    assert.equal(getTrust(A.db)!.keyVersion, version);
   });
 });
