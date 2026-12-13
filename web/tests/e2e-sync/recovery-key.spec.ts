@@ -139,3 +139,29 @@ test("a first run joins from under the link code and keeps the account's own pro
   await a.ctx.close();
   await b.ctx.close();
 });
+
+test("a browser that lost its keys links again with the recovery key and doesn't wait for itself", async ({ browser }) => {
+  const { ctx, page } = await e2ePage(browser);
+  const { email, recoveryKey } = await firstBrowser(page);
+  await page.goto("/__e2e__/last-code?email=ping"); // same origin, without the app
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.deleteDatabase("pernce-sync");
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      }),
+  );
+  await page.goto("/sync");
+  await expect(page.getByText("This device’s sync keys are gone")).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Link again" }).click();
+  // The sheet's, not the Sync page's behind it: that one starts afresh.
+  await page.getByRole("dialog").getByRole("button", { name: "Use your recovery key" }).click();
+  await joinWithRecoveryKey(page, email, recoveryKey);
+  await expect(page.getByText("Up to date")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Waiting for older history")).toHaveCount(0);
+  await persistWrites(page);
+  await page.goto("/accounts");
+  await expect(page.getByText("Old savings")).toBeVisible();
+  await ctx.close();
+});

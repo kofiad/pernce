@@ -405,6 +405,18 @@ export async function keepAskingForHandoff(ctx: V2Context, secrets: DeviceKeys, 
   if (handoffWanted(ctx.db) && !page.handoffRequests.includes(secrets.deviceId)) await ctx.api.requestHandoff();
 }
 
+/** Every linked device is waiting for older history, this one included: the
+ * one that had it all is gone. They then answer each other, or they'd wait
+ * forever. The first to import stops waiting, with both devices' rows, and
+ * answers the other at its next sync, so both end up with everything that's
+ * left. A list that isn't the server's latest proves nothing: a device in
+ * the newer one may have the history. */
+export function everyoneWaits(db: DB, page: PullBatchesResponse): boolean {
+  const trust = getTrust(db);
+  if (!awaitingHistory(db) || !trust || trust.listVersion !== page.listVersion) return false;
+  return parseDeviceList(fromBase64(trust.listBytes)).devices.every((d) => page.handoffRequests.includes(d.id));
+}
+
 /** With no other device in the list, nobody can send older history: this
  * device stops waiting for it (#77). */
 export function stopWaitingIfAlone(db: DB) {

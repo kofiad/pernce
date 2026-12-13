@@ -779,8 +779,22 @@ describe("a second browser joins with the recovery key, keeping the first", asyn
       await acct.finishRecovery(d.ctx, email, t.lastCode(email), recoveryKey, { logOutOthers: false });
       return d;
     };
-    return { t, A, join };
+    /** What "Link again", then "Use your recovery key" do on a device whose keys are gone. */
+    const rejoin = async (d: Device, replaces: string) => {
+      await acct.forget(d.ctx);
+      t.clock.now += 61_000;
+      await acct.startRecovery(d.ctx, email);
+      await acct.finishRecovery(d.ctx, email, t.lastCode(email), recoveryKey, { logOutOthers: false, replaces });
+    };
+    return { t, A, join, rejoin };
   }
+  /** Returns the device's old id. */
+  const loseKeys = async (d: Device) => {
+    await d.ctx.secrets.clearDevice();
+    assert.equal((await runSyncV2(d.ctx, { foreground: true })).ok, false);
+    assert.equal(getV2State(d.db), "needs_link");
+    return getV2Status(d.db).account!.deviceId;
+  };
   const expire = async (t: TestApp, days = 40) => {
     t.clock.now += days * DAY;
     await pruneSync(t.ctx);
@@ -882,6 +896,60 @@ describe("a second browser joins with the recovery key, keeping the first", asyn
     assert.ok(!getV2Status(B.db).awaitingHistory);
     assert.ok(!handoffWanted(B.db));
     await sync(B);
+  });
+
+  test("a browser that lost its keys takes its old entry's place, and doesn't wait for itself", async () => {
+    const { t, A, rejoin } = await twoBrowsers("lost-keys", "203.0.113.28");
+    await expire(t);
+    const oldId = await loseKeys(A);
+    await rejoin(A, oldId);
+    await sync(A);
+    assert.ok(!getV2Status(A.db).awaitingHistory);
+    assert.deepEqual(
+      (await acct.listDevices(A.ctx)).map((d) => d.thisDevice),
+      [true],
+    );
+    assert.deepEqual(names(A), ["Old savings"]);
+  });
+
+  test("the same with another browser kept: only the old entry goes, and the keys are renewed", async () => {
+    const { t, A, join, rejoin } = await twoBrowsers("lost-keys-kept", "203.0.113.29");
+    const B = await join("lost-keys-kept B");
+    await sync(B);
+    await expire(t);
+    const oldId = await loseKeys(A);
+    const version = getTrust(B.db)!.keyVersion;
+    await rejoin(A, oldId);
+    assert.equal(getTrust(A.db)!.keyVersion, version + 1);
+    const ids = (await acct.listDevices(A.ctx)).map((d) => d.id);
+    assert.equal(ids.length, 2);
+    assert.ok(!ids.includes(oldId) && ids.includes(getV2Status(B.db).account!.deviceId));
+    for (const d of [A, B, A, B, A]) await sync(d);
+    assert.ok(!getV2Status(A.db).awaitingHistory);
+    assert.deepEqual(names(A), names(B));
+  });
+
+  test("two waiting browsers answer each other once nobody else is left", async () => {
+    const { t, A, join } = await twoBrowsers("both-wait", "203.0.113.35");
+    await expire(t);
+    const B = await join("both-wait B");
+    createAccount(B.db, { name: "Only on B", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(B);
+    await expire(t, 31); // C never sees B's batch
+    const C = await join("both-wait C");
+    createAccount(C.db, { name: "Only on C", type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+    await sync(C);
+    // While A is still linked, neither passes its part of the history off as all of it.
+    assert.equal((await sync(B)).handoffs, 0);
+    assert.equal((await sync(C)).handoffs, 0);
+    const a = getV2Status(A.db).account!.deviceId;
+    await acct.removeDevices(B.ctx, [a]);
+    for (const d of [B, C, B, C, B, C]) await sync(d);
+    for (const d of [B, C]) {
+      assert.ok(!getV2Status(d.db).awaitingHistory, d.name);
+      assert.ok(!handoffWanted(d.db), d.name);
+      assert.deepEqual(names(d), ["Only on B", "Only on C"], d.name);
+    }
   });
 
   test("a first-run placeholder profile never replaces the account's own", async () => {
