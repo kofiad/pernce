@@ -6,7 +6,7 @@ import { SyncV2Error } from "./api";
 import { postHead, rotate, rotationDue } from "./account";
 import { nowOf, type V2Context } from "./context";
 import { fromBase64, parseDeviceList } from "@pernce/core";
-import { answerHandoff, askForHandoff, drainOutbox, fillOutbox, importHandoff, keepAskingForHandoff, pullAll, stopWaitingIfAlone } from "./relay";
+import { answerHandoff, askForHandoff, drainOutbox, everyoneWaits, fillOutbox, importHandoff, keepAskingForHandoff, pullAll, stopWaitingIfAlone } from "./relay";
 import { getTrust, getV2Account, getV2State, handoffWanted, recordV2Result, setV2State, setUntrusted } from "./store";
 import { adoptKeys, DeviceOut, KeysExpired, KeysUntrusted, requireTrust } from "./trust";
 
@@ -59,8 +59,9 @@ async function syncOnce(ctx: V2Context, opts: { foreground: boolean }): Promise<
   let handoffs = 0;
   const page = pulled.page;
   // A device waiting for a handoff doesn't trust its own state enough to
-  // hand it to another (two diverged devices would swap states).
-  if (page && !pulled.gap && !pulled.expired && !handoffWanted(ctx.db)) {
+  // hand it to another (two diverged devices would swap states), unless
+  // nobody is left who could do better.
+  if (page && !pulled.gap && !pulled.expired && (!handoffWanted(ctx.db) || everyoneWaits(ctx.db, page))) {
     for (const target of page.handoffRequests) {
       if (target !== secrets.deviceId && (await answerHandoff(ctx, secrets, pulled.bundle, target))) handoffs++;
     }

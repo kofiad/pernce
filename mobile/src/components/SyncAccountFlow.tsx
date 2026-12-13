@@ -12,6 +12,7 @@ import { Actions, Button, ErrorCard, Field, Group, InsetNote, Link, Row, T, Togg
  * W35, W35a): create an account, recover with the recovery key, start over,
  * and "add": a browser joining with the recovery key while the other devices
  * stay linked (#77). "add" is recovery with its own words and defaults.
+ * `replaces`: this device's old id, if it lost its keys and links again.
  * Every path ends in `onDone`. */
 
 export type AccountMode = "create" | "recover" | "start-over" | "add";
@@ -24,7 +25,7 @@ type Step =
   | { kind: "scheduled"; at: number }
   | { kind: "show-key"; key: string };
 
-export function SyncAccountFlow({ mode, onDone, onCancel, onSwitch }: { mode: AccountMode; onDone: () => void; onCancel?: () => void; onSwitch?: (mode: AccountMode | "link") => void }) {
+export function SyncAccountFlow({ mode, replaces = null, onDone, onCancel, onSwitch }: { mode: AccountMode; replaces?: string | null; onDone: () => void; onCancel?: () => void; onSwitch?: (mode: AccountMode | "link") => void }) {
   const { c } = useTheme();
   // A start over left waiting out its delay on this device resumes here (D6).
   const [step, setStep] = useState<Step>(() => {
@@ -191,7 +192,7 @@ export function SyncAccountFlow({ mode, onDone, onCancel, onSwitch }: { mode: Ac
             disabled={recoveryKey.replace(/[\s-]/g, "").length < 52}
             onPress={() =>
               run(async () => {
-                await finishRecovery(syncV2, step.email, step.code, recoveryKey, { logOutOthers });
+                await finishRecovery(syncV2, step.email, step.code, recoveryKey, { logOutOthers, replaces });
                 onDone();
               })
             }

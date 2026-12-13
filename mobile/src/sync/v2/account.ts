@@ -5,6 +5,7 @@ import {
   chainNext,
   chainStart,
   checkLinkRequest,
+  deviceListFreshness,
   deviceListSigMessage,
   encodeBundle,
   encodeDeviceList,
@@ -501,6 +502,13 @@ export async function listDevices(ctx: V2Context): Promise<LinkedDevice[]> {
 export async function removeDevices(ctx: V2Context, ids: string[], opts: { newRecoveryKey?: boolean } = {}): Promise<{ recoveryKey: string | null }> {
   const secrets = await requireSecrets(ctx);
   const seed = await requireSeed(ctx, secrets, "Log out a device");
+  await removeFromList(ctx, secrets, seed, ids);
+  return rotateWithSeed(ctx, secrets, seed, { newRecoveryKey: opts.newRecoveryKey ?? true });
+}
+
+/** Signs and sends the list without `ids` (never without this device). The
+ * caller rotates the keys right after. */
+async function removeFromList(ctx: V2Context, secrets: DeviceKeys, seed: Uint8Array, ids: string[]) {
   for (let attempt = 0; ; attempt++) {
     await adoptKeys(ctx, secrets, await ctx.api.keys(requireTrust(ctx).keyVersion));
     const trust = requireTrust(ctx);
@@ -514,9 +522,8 @@ export async function removeDevices(ctx: V2Context, ids: string[], opts: { newRe
       throw e;
     }
     setTrust(ctx.db, withList(trust, signed, list));
-    break;
+    return;
   }
-  return rotateWithSeed(ctx, secrets, seed, { newRecoveryKey: opts.newRecoveryKey ?? true });
 }
 
 /** "Log out this device": takes itself out of the list (the next
@@ -546,16 +553,36 @@ export async function forget(ctx: V2Context) {
 /** A new key version: pull everything first (so the cutoff is after every
  * record under the old key), then one request. Retries on seq_changed with
  * a fresh pull; on key_changed another device rotated first, and its keys
- * are adopted instead. Returns the new recovery key if one was made. */
+ * are adopted instead. Returns the new recovery key if one was made.
+ *
+ * A plain renewal is the one step that may start from an expired device
+ * list: it signs the fresh one (#81). A new recovery key still needs a
+ * fresh list first. */
 export async function rotate(ctx: V2Context, opts: { newRecoveryKey?: boolean; reason?: string } = {}): Promise<{ recoveryKey: string | null }> {
   const secrets = await requireSecrets(ctx);
+  const allowExpired = !opts.newRecoveryKey;
+  if (allowExpired) {
+    // Catch up with the account's keys before opening the seed. If another
+    // device renewed them meanwhile, there's nothing to do, unless that was
+    // so long ago that its list has expired too: then this device renews,
+    // with the newer seed.
+    const from = requireTrust(ctx).keyVersion;
+    await adoptKeys(ctx, secrets, await ctx.api.keys(from), { allowExpired });
+    const trust = requireTrust(ctx);
+    if (trust.keyVersion > from && deviceListFreshness(parseDeviceList(fromBase64(trust.listBytes)), nowOf(ctx)) === "ok") return { recoveryKey: null };
+  }
   const seed = await requireSeed(ctx, secrets, opts.reason ?? "Renew your sync keys");
-  return rotateWithSeed(ctx, secrets, seed, opts);
+  return rotateWithSeed(ctx, secrets, seed, { ...opts, allowExpired });
 }
 
-async function rotateWithSeed(ctx: V2Context, secrets: DeviceKeys, seed: Uint8Array, opts: { newRecoveryKey?: boolean }): Promise<{ recoveryKey: string | null }> {
+async function rotateWithSeed(
+  ctx: V2Context,
+  secrets: DeviceKeys,
+  seed: Uint8Array,
+  opts: { newRecoveryKey?: boolean; allowExpired?: boolean },
+): Promise<{ recoveryKey: string | null }> {
   for (let attempt = 1; ; attempt++) {
-    await adoptKeys(ctx, secrets, await ctx.api.keys(requireTrust(ctx).keyVersion));
+    await adoptKeys(ctx, secrets, await ctx.api.keys(requireTrust(ctx).keyVersion), { allowExpired: opts.allowExpired });
     const trust = requireTrust(ctx);
     if (!seedMatchesAccount(seed, fromBase64(trust.accountPub))) {
       // Another device rotated meanwhile: the old seed is no longer the key.
@@ -643,8 +670,16 @@ export async function startRecovery(ctx: V2Context, email: string) {
  * the seed against the account key, then joins (by default logging every
  * other device out) and, in that case, rotates once caught up. With the
  * others kept, one of them is asked for whatever the relay has already
- * deleted: this is also how a second browser is added without a phone (#77). */
-export async function finishRecovery(ctx: V2Context, emailInput: string, code: string, recoveryKeyText: string, opts: { logOutOthers?: boolean } = {}) {
+ * deleted: this is also how a second browser is added without a phone (#77).
+ * `replaces`: this device's old id, if it lost its keys. That entry goes
+ * even when the others are kept: nobody can answer for it. */
+export async function finishRecovery(
+  ctx: V2Context,
+  emailInput: string,
+  code: string,
+  recoveryKeyText: string,
+  opts: { logOutOthers?: boolean; replaces?: string | null } = {},
+) {
   const email = normalizeEmail(emailInput);
   const recoveryKey = parseRecoveryKey(recoveryKeyText);
   if (!recoveryKey) throw new Error("That doesn't look like a recovery key. Check it and try again.");
@@ -655,12 +690,15 @@ export async function finishRecovery(ctx: V2Context, emailInput: string, code: s
   const listBytes = fromBase64(conf.listBytes);
   if (!verifyEd25519(fromBase64(conf.listSig), deviceListSigMessage(listBytes), accountPub)) throw new Error("The account's device list doesn't check out.");
   const current = parseDeviceList(listBytes);
-  const logOutOthers = opts.logOutOthers ?? true;
-  if (!logOutOthers && current.devices.length >= SYNC_V2_LIMITS.maxDevices) {
+  const kept = (opts.logOutOthers ?? true) ? [] : current.devices.filter((d) => d.id !== opts.replaces);
+  // The server takes a recovery that removes every other device or none, so
+  // an old entry beside kept devices goes in a second step, below.
+  const alone = kept.length === 0;
+  if (!alone && current.devices.length >= SYNC_V2_LIMITS.maxDevices) {
     throw new Error(`This account already has ${SYNC_V2_LIMITS.maxDevices} devices. Log one out in Linked devices first.`);
   }
   const { secrets, entry } = await newIdentity(ctx);
-  const list: DeviceList = { listVersion: current.listVersion + 1, keyVersion: conf.keyVersion, issuedAt: nowOf(ctx), devices: logOutOthers ? [entry] : [...current.devices, entry] };
+  const list: DeviceList = { listVersion: current.listVersion + 1, keyVersion: conf.keyVersion, issuedAt: nowOf(ctx), devices: alone ? [entry] : [...current.devices, entry] };
   const signed = signList(opened.seed, list);
   const bundleSig = signEd25519(opened.seed, bundleSigMessage(opened.bundleBytes));
   const env = makeEnvelope(entry, conf.keyVersion, opened.bundleBytes, bundleSig, opened.seed);
@@ -668,7 +706,7 @@ export async function finishRecovery(ctx: V2Context, emailInput: string, code: s
   const seen: Record<string, string> = {};
   for (const d of [...current.devices, entry]) seen[d.id] = toBase64(d.signPub);
   // Cursor 0: nothing was ever deleted, so the relay still has it all.
-  const historyMissing = !logOutOthers && current.devices.length > 0 && res.cursor > 0;
+  const historyMissing = !alone && res.cursor > 0;
   await join(ctx, {
     secrets,
     account: { accountId: res.accountId, email },
@@ -685,7 +723,18 @@ export async function finishRecovery(ctx: V2Context, emailInput: string, code: s
   // answers. If it doesn't get through, every sync asks again.
   if (historyMissing) await ctx.api.requestHandoff().catch(() => {});
   // The seed was already in hand; the rotation needs no extra prompt.
-  if (logOutOthers) await rotateWithSeed(ctx, secrets, opened.seed, {});
+  if (alone) await rotateWithSeed(ctx, secrets, opened.seed, {});
+  else if (kept.length < current.devices.length) {
+    // This device is in by now, so a failure here isn't one of joining. The
+    // old entry can still be logged out in Linked devices, and a rotation
+    // that didn't get through is made by the next sync.
+    try {
+      await removeFromList(ctx, secrets, opened.seed, [opts.replaces!]);
+      await rotateWithSeed(ctx, secrets, opened.seed, {});
+    } catch (e) {
+      console.warn("Sync: couldn't finish replacing this device's old entry", e);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

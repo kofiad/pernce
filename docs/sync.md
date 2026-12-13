@@ -37,7 +37,8 @@ See `mobile/README.md`, "Sync".
 - **The device list** is signed by the account key and versioned. The
   server accepts a new list only if it is signed and differs from the
   current one only as that request allows (add the requested device, remove
-  devices, rotate). Lists expire after 35 days.
+  devices, rotate). Lists expire after 35 days; only renewing the keys,
+  which signs a fresh one, may start from an expired list.
 - **Rotation** makes a new data key and account key, signed over by the old
   one (a key transition), after a device is removed and every month. Old
   data keys stay in the keyring; nothing is re-encrypted. Each rotation

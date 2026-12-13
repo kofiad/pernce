@@ -119,6 +119,10 @@ release pages are not public.
   stopped at "Couldn't open the local database". It only needs the
   browser's IndexedDB now. If that can't be opened either, the message says
   what to try.
+- **Sync keys that couldn't be renewed** (#81): when no device had opened
+  Pernce for 35 days, renewing failed with the same "more than 35 days old"
+  error, and only recovering the account got sync going again. "Renew now"
+  works again, and the web app renews them by itself.
 - **Safari losing its sync link on every reload** ("This device's sync keys
   are gone"): Safari doesn't keep one kind of key it says it saved, so the
   web app now stores that key encrypted. A Safari that lost its link needs
