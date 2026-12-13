@@ -114,6 +114,11 @@ release pages are not public.
   device the next time Pernce is open there, and Sync says so until it does.
 - **Sync stopping after a month away** ("This device was away too long") on a
   device that was closed right after its last change, with nothing missed.
+- **The web app not opening in browsers without private file storage**
+  (OPFS), which probably includes Safari's private windows (#80): it
+  stopped at "Couldn't open the local database". It only needs the
+  browser's IndexedDB now. If that can't be opened either, the message says
+  what to try.
 - **Sync keys that couldn't be renewed** (#81): when no device had opened
   Pernce for 35 days, renewing failed with the same "more than 35 days old"
   error, and only recovering the account got sync going again. "Renew now"

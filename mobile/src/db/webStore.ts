@@ -10,6 +10,7 @@ import {
   POOL_HEADER_SIZE,
   poolFilePath,
 } from "./legacyPool";
+import { OpfsUnavailableError } from "./snapshotCheck";
 
 /** Web only (client.web.ts): where the in-memory database is saved between
  * visits, the one-tab-at-a-time lock, and the move from the old OPFS pool. */
@@ -19,6 +20,9 @@ const IDB_STORE = "snapshots";
 const SNAPSHOT_KEY = "pernce.db";
 /** The old OPFS database, moved here until it has been checked. */
 const LEGACY_KEY = "legacy-opfs";
+/** Set while the app runs on a database that was started empty because OPFS
+ * couldn't be opened: an old database may still be in there (startup.ts). */
+const LEGACY_UNREAD_KEY = "legacy-unread";
 /** Damaged copies set aside by "Start fresh": this, then when. */
 const SET_ASIDE_PREFIX = "damaged-";
 const TAB_LOCK = "pernce-db";
@@ -141,11 +145,21 @@ export async function stageLegacy(copy: LegacyCopy): Promise<void> {
   await transact("readwrite", (objects) => objects.put(copy, LEGACY_KEY));
 }
 
+export async function isLegacyUnread(): Promise<boolean> {
+  return (await transact("readonly", (objects) => objects.count(LEGACY_UNREAD_KEY))) > 0;
+}
+
+export async function setLegacyUnread(unread: boolean): Promise<void> {
+  if (unread) await transact("readwrite", (objects) => objects.put(true, LEGACY_UNREAD_KEY));
+  else await transact("readwrite", (objects) => objects.delete(LEGACY_UNREAD_KEY));
+}
+
 /** Makes a checked older copy the saved one. */
 export async function adoptSnapshot(bytes: Uint8Array): Promise<void> {
   await transact("readwrite", (objects) => {
     const saved = objects.put(bytes, SNAPSHOT_KEY);
     objects.delete(LEGACY_KEY);
+    objects.delete(LEGACY_UNREAD_KEY);
     return saved;
   });
 }
@@ -174,6 +188,7 @@ export async function setCopiesAside(now: Date = new Date()): Promise<void> {
   const key = SET_ASIDE_PREFIX + now.toISOString();
   await transact("readwrite", (objects) => {
     if (old) objects.put(old, `${key}-old-name`);
+    objects.delete(LEGACY_UNREAD_KEY);
     const move = (from: string, to: string) => {
       const read: IDBRequest<unknown> = objects.get(from);
       read.onsuccess = () => {
@@ -221,6 +236,7 @@ export async function deleteOlderCopies(): Promise<void> {
   await clearOldName();
   await transact("readwrite", (objects) => {
     objects.delete(LEGACY_KEY);
+    objects.delete(LEGACY_UNREAD_KEY);
     return objects.delete(setAsideKeys());
   });
 }
@@ -251,6 +267,7 @@ export async function lockThisTab(): Promise<void> {
 
 /** The database from the old OPFS pool, as it is, read straight from the
  * pool files (no SQLite, so it can't deadlock), or null if there isn't one.
+ * Throws OpfsUnavailableError if the browser won't open OPFS.
  * Call it before anything starts expo-sqlite's worker, which takes the pool
  * files' access handles. */
 export async function readLegacyDatabase(): Promise<LegacyCopy | null> {
@@ -278,7 +295,8 @@ export async function readLegacyDatabase(): Promise<LegacyCopy | null> {
 }
 
 /** Deletes the old pool once its database is saved elsewhere. expo-sqlite's
- * worker makes a new, empty one when it starts; that one is never used. */
+ * worker makes a new, empty one when it starts (where the browser has OPFS);
+ * that one is never used. */
 export async function removeLegacyDatabase(): Promise<void> {
   try {
     await (await navigator.storage.getDirectory()).removeEntry(POOL_DIRECTORY, { recursive: true });
@@ -289,9 +307,12 @@ export async function removeLegacyDatabase(): Promise<void> {
 }
 
 async function legacyDirectory(): Promise<FileSystemDirectoryHandle | null> {
+  // A browser without the API never had an old database in it.
+  if (!navigator.storage?.getDirectory) return null;
   try {
     return await (await navigator.storage.getDirectory()).getDirectoryHandle(POOL_DIRECTORY);
-  } catch {
-    return null;
+  } catch (e) {
+    if ((e as Error | null)?.name === "NotFoundError") return null;
+    throw new OpfsUnavailableError(e);
   }
 }

@@ -446,6 +446,16 @@ What differs on web:
   (`patches/expo-sqlite/sqlite-api.ts`), tested against the real wasm in
   `src/db/deserialize.test.ts`. After an expo-sqlite upgrade, check
   whether it's still needed.
+- **Browsers without OPFS** (private windows in some browsers; Playwright's
+  WebKit): expo-sqlite's worker (as of 58.0.19) sets up OPFS first and
+  doesn't start without it, even for an in-memory database.
+  `metro.config.js` swaps in a pool that falls back to holding no files
+  (`patches/expo-sqlite/AccessHandlePoolVFS.ts`), so the app opens and saves
+  to IndexedDB as usual. Files held by another window still stop the start.
+  Tested in `src/db/noOpfs.test.ts` and in browsers by
+  `web/tests/e2e-sync/storage.spec.ts`. After an expo-sqlite upgrade, check
+  whether it's still needed. A private window's data goes when it closes,
+  and the app doesn't warn about that.
 - **Damaged saved data**: every image is checked (its length against its
   header, then `quick_check` on a separate copy; `src/db/snapshotCheck.ts`)
   before it replaces the saved one, and again at start. A save
@@ -466,7 +476,11 @@ What differs on web:
   saved before the rename, else the old OPFS database. An older copy
   replaces nothing until it has passed its check, and the OPFS original is
   deleted only once a copy of it (with any unfinished journal) is in
-  IndexedDB. If there are copies but none is usable, the app doesn't start
+  IndexedDB. A browser that won't open OPFS looks the same whether it's a
+  private window or a passing failure, so the app starts empty there but
+  remembers it (`legacy-unread`), and each later start looks again. An old
+  database found then is used if the app was never set up since; otherwise
+  it's kept as a staged copy, not shown. If there are copies but none is usable, the app doesn't start
   empty: "Start fresh" keeps them under `damaged-<time>...` keys in the same
   store, and starts empty from then on, and "Download damaged copy" saves
   them as files. "Delete all data" also deletes the copies set aside, a

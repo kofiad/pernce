@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import type { LegacyCopy } from "./legacyPool";
-import { DamagedDatabaseError, UncheckedDatabaseError } from "./snapshotCheck";
+import { DamagedDatabaseError, OpfsUnavailableError, UncheckedDatabaseError } from "./snapshotCheck";
 import { chooseDatabase, type Copies } from "./startup";
 
 function image(name: string) {
@@ -33,6 +33,9 @@ function setup(over: Partial<Copies> = {}, damaged: Uint8Array[] = []) {
       log.push("read opfs");
       return null;
     },
+    isLegacyUnread: async () => false,
+    setLegacyUnread: async (unread) => void log.push(unread ? "remember opfs" : "forget opfs"),
+    isUnused: async () => false,
     stageLegacy: async () => void log.push("stage"),
     removeLegacyDatabase: async () => void log.push("remove opfs"),
     adoptSnapshot: async (b) => void log.push(`adopt ${name(b)}`),
@@ -113,6 +116,46 @@ test("OPFS that can't be read matters only if the copy under the old name is no 
   assert.equal(await setup(locked).start(), OLD);
   await assert.rejects(setup(locked, [OLD]).start(), /invalid state/);
   await assert.rejects(setup({ ...locked, loadOldNameSnapshot: async () => null }).start(), /invalid state/);
+});
+
+const unavailable = async () => {
+  throw new OpfsUnavailableError(new Error("unknown transient reason"));
+};
+
+test("a browser that won't open OPFS starts empty, and remembers to look again", async () => {
+  const t = setup({ readLegacyDatabase: unavailable });
+  assert.equal(await t.start(), null);
+  assert.deepEqual(t.log, ["remember opfs"]);
+  // With a copy under the old name it's that one's state that counts.
+  assert.equal(await setup({ readLegacyDatabase: unavailable, loadOldNameSnapshot: async () => OLD }).start(), OLD);
+  await assert.rejects(setup({ readLegacyDatabase: unavailable, loadOldNameSnapshot: async () => OLD }, [OLD]).start(), DamagedDatabaseError);
+});
+
+test("an old database that turns up later is used only if the app wasn't set up since", async () => {
+  const later = { loadSnapshot: async () => OWN, isLegacyUnread: async () => true };
+  const unused: ReturnType<typeof setup> = setup({ ...later, ...withOpfs(() => unused.log), isUnused: async () => true });
+  assert.deepEqual(await unused.start(), OPFS.database);
+  assert.deepEqual(unused.log, ["read opfs", "stage", "remove opfs", "check own", "check opfs", "adopt opfs"]);
+
+  const used: ReturnType<typeof setup> = setup({ ...later, ...withOpfs(() => used.log) });
+  assert.equal(await used.start(), OWN);
+  assert.deepEqual(used.log, ["read opfs", "stage", "remove opfs", "check own", "forget opfs"], "kept staged, never over newer data");
+
+  const cutShort = setup({ ...later, loadStagedLegacy: async () => OPFS, isUnused: async () => true });
+  assert.deepEqual(await cutShort.start(), OPFS.database);
+
+  const damaged = setup({ ...later, loadStagedLegacy: async () => OPFS, isUnused: async () => true }, [OPFS.database]);
+  assert.equal(await damaged.start(), OWN);
+});
+
+test("looking again never stops the start, and ends once OPFS turns out empty", async () => {
+  const later = { loadSnapshot: async () => OWN, isLegacyUnread: async () => true };
+  const still = setup({ ...later, readLegacyDatabase: unavailable });
+  assert.equal(await still.start(), OWN);
+  assert.deepEqual(still.log, ["check own"], "the next start looks again");
+  const none = setup(later);
+  assert.equal(await none.start(), OWN);
+  assert.deepEqual(none.log, ["read opfs", "forget opfs", "check own"]);
 });
 
 test("a check that fails is tried once more, and is never taken for damage", async () => {
