@@ -486,14 +486,14 @@ only if they match.
 | Web or phone | Phone | New device | 1 |
 | Phone | Web | Approving device | 2 |
 | Phone | Phone | Either (new device by default) | 1 or 2 |
-| Web | Web | No QR code: the new browser uses the recovery key (4.6, #77), or link through a phone | typed code in v3 (D7) |
+| Web | Web | No QR code: the new browser uses the recovery key (4.6, #77), or link through a phone | typed code proposed (4.13) |
 
 **Why no typed code:** the server stores (or relays) a MAC keyed by the
 code. A code a person can type has at most about 50 bits, fewer after
 lookup bits, and the server can test every value offline in seconds to
 minutes. The 3-minute expiry doesn't stop offline guessing. With a
-32-byte secret in the QR code, it can't. A typed code needs a PAKE, and is
-deferred to v3 (D7).
+32-byte secret in the QR code, it can't. A typed code needs a PAKE, which
+v2 left out (D7). Section 4.13 proposes one.
 
 **QR payload:** `pernce-link:?v=1&o=<base64url origin>&l=<linkId>&k=<base64url k>`,
 where `linkId` is 16 random bytes made by the device that shows the code,
@@ -1459,6 +1459,210 @@ report is cheap). The v2 formats replace v1 before public sync, with a
 wipe instead of a migration path. Tombstones stay elements forever (no
 garbage-collection rule for devices to agree on).
 
+### 4.13 Linking a browser with a typed code (#78)
+
+Status: **proposed, not built.** No code is written until this section is
+reviewed. It settles D7 and adds a third link mode to 4.4.
+
+In plain terms, adding a second browser when neither device can scan:
+
+1. On a device that is already linked: Sync → Linked devices → **Link a
+   browser**. It shows a code such as `7KQ4-M2XP`.
+2. In the new browser: Sync → **Type a code**, and type it.
+3. Both show the same 6-digit matching code. The linked device asks "Link
+   'Firefox on Windows'?". Click **Link** (on a phone, with the OS unlock).
+4. The new browser asks "Join the account of me@example.com?". Click
+   **Join**.
+
+Steps 3 and 4 are those of mode 2. Only how the two devices get their shared
+secret `k` changes: from a PAKE run instead of from a QR code. Any linked
+device can show a code. Only a new browser can type one; phones keep
+linking by QR code.
+
+**The code.** 8 Crockford characters (no I, L, O or U), shown as
+`LLLL-SSSS`, each half 20 random bits:
+
+| Part | Who sees it | Purpose |
+|---|---|---|
+| `lookup`, first 4 | The server | Finds the offer. Not secret. |
+| `secret`, last 4 | Only the two devices | The PAKE password. **Never sent, in any form.** |
+
+Typing accepts any case, spaces and dashes, and reads O as 0 and I or L as 1,
+like the recovery key. A code works once and for 3 minutes
+(`linkTtlMs`), and only on the server it was made on.
+
+**The PAKE** is CPace, suite `CPACE-RISTR255-SHA512`, in its
+initiator-responder form, exactly as in
+[draft-irtf-cfrg-cpace-21](https://www.ietf.org/archive/id/draft-irtf-cfrg-cpace-21.txt).
+A, the linked device, is always the initiator, and B, the new browser, always
+the responder. Its inputs:
+
+```text
+PRS   = the 4 normalized secret characters, ASCII
+sid   = linkId                              16 random bytes made by A
+CI    = enc("pernce-link-code-ci-v1", origin, lookup)
+ADa   = "pernce-link-code-v1 linked"        fixed, so roles can't be swapped
+ADb   = "pernce-link-code-v1 new"
+
+k     = HKDF-SHA256(ikm ISK, salt linkId, info "pernce-link-code-k-v1", 32 bytes)
+```
+
+`origin` is the sync server's own origin, as in the QR code. From `k` on,
+everything is 4.4 unchanged: the request `mac`, the matching code, the
+approval `tag`, the list rules and the handoff. The `mac` and the `tag` are
+also the PAKE's two key confirmations, so no extra message is needed.
+
+```text
+ Linked device A                    Server                        New browser B
+ ───────────────                    ──────                        ─────────────
+ linkId, lookup, secret, ya
+ Ya = ya · g(secret, CI, sid)
+ POST /link/offer
+   {linkId, code: {lookup, ya: Ya}} → stores it (3 min);
+   (A's token)                        lookup in use: link_taken,
+                                      A draws a new code
+ show LLLL-SSSS
+                                                                  type LLLL-SSSS
+                                    ← POST /link/code {lookup}
+                                      → {linkId, ya: Ya}
+                                                                  gen keys and req (4.4)
+                                                                  Yb = yb · g(secret, CI, sid)
+                                                                  k from yb, Ya
+                                                                  mac = HMAC(k, … req)
+                                    ← POST /link/:id/join
+                                      {req, mac, yb: Yb}
+                                      first join only, else
+                                      link_taken → pollToken
+                                                                  show matching code, poll
+ poll GET /link/:id (A's token)     → {req, mac, yb}
+ k from ya, Yb; delete ya, secret
+ check mac
+   wrong → POST /link/:id/reject    → B's poll says "rejected"
+           show a new code
+   right → matching code,
+           "Link 'Firefox'?", approve with tag, as in 4.4
+                                                                  check tag, "Join …?", as in 4.4
+```
+
+**Rules the security depends on**
+
+1. **The secret stays on the device.** B sends only `lookup`. No request,
+   log line or error report contains the whole code or the secret.
+2. **A answers one join per code.** It takes the first `{req, mac, yb}` it
+   is given, deletes `ya` and the secret, and never checks another one for
+   that code, whatever the server sends later. A new code always means a new
+   `linkId`, `lookup`, `secret` and `ya`.
+3. **B uses a code once.** Once B has sent a `mac` for a code, it refuses the
+   same code again ("That code has been used. Get a new one on the other
+   device"). Otherwise a malicious server could fail each attempt, let the
+   user retype the same code, and get another guess each time. If `lookup`
+   isn't found, no `mac` was sent, so the code can be retyped. B remembers
+   used codes only while its page is open: reloading the page and retyping
+   the same code does give such a server one more guess.
+4. **Received points are checked.** A `ya` or `yb` that isn't a canonical
+   ristretto255 encoding, or a result that is the identity, ends the attempt.
+5. **Five failed codes in a row stop the screen.** A stops making codes, says
+   that something may be interfering, and points to the recovery key and
+   linking through a phone. The user can start again by hand.
+6. **An offer is either QR or typed**, never both. A requires `yb` for a
+   typed offer and refuses it for a QR offer. The server does too.
+7. `ya` and `yb` are random scalars, never zero and never reused. They and
+   the secret live only in memory, so closing the page ends the code.
+
+**What each attacker gets**
+
+| Attacker | Result |
+|---|---|
+| The server, only watching | Nothing. The messages don't let it test guesses offline. |
+| The server, interfering | At most **two guesses per code**: one posing as A to B, one posing as B to A. That is 1 in 524,288 per code, and about 1 in 105,000 over the five codes of rule 5. Each failed guess shows up as a failed link. |
+| Someone else on the internet | One guess per code, 1 in 1,048,576, and first they must hit a `lookup` that is live. Doing so spends the code, which is a nuisance and not a leak. |
+| Someone who sees the code (a screen share, over the shoulder) | Can join before B. B then gets `link_taken` and shows no matching code, so the user must not click Link. The same as mode 2. |
+| A scammer who gets the user to read a code out | The PAKE can't help: they have the code. What's left is the text under the code ("Type it only into your own browser. Pernce never asks for it"), the confirm screen with the device's name, the matching code and the notice email. |
+| A scammer who gives the user **their** code | "Join the account of …?" shows the wrong account, and nothing is uploaded before Join. |
+
+A right guess is serious: posing as B it can add the attacker's device if
+the user approves it, and posing as A it can give B keys the attacker knows.
+That is why the limits above count guesses on both sides.
+
+**The matching code protects against people, not against the server.** A
+server that knows the secret can run the exchange with both devices and
+try its own keys until the six digits match. Against the server, the
+protection is the PAKE and the one-guess rules.
+
+**Server** (no group arithmetic, so no CPU cost and no new dependency):
+
+- `sync_links` gains nullable `lookup` (unique index), `ya`, `yb` and
+  `rejected_at`. An added-columns migration, D1-compatible.
+- `POST /link/offer` takes an optional `code: {lookup, ya}`. In the same
+  batch it deletes an **expired** row holding that `lookup`, because the
+  daily prune may not have run yet. A live one gives `link_taken`. An account
+  can have at most 10 live typed offers, counted in the database, so one
+  account can't fill the lookup space.
+- `POST /link/code {lookup}` (public) returns `{linkId, ya}` and nothing
+  about the account. An unknown, expired, joined or rejected code gives the
+  same `not_found`. It's a POST so codes stay out of URLs and access logs.
+- `POST /link/:id/join` takes `yb`, required for a typed offer and refused
+  for a QR one. For a typed offer it also restarts the 3 minutes, once, so a
+  code typed at the last moment can still be approved.
+- `POST /link/:id/reject` (the offering account only, before approval) sets
+  `rejected_at`. The new browser's poll then returns `rejected`. Closing A's
+  screen calls it too.
+- **Rate limits:** `link/code` counts against the same per-address limits as
+  `link` and `join` (20 per 10 minutes in memory, and `SYNC_AUTH_LIMITER` on
+  Workers, whose path list needs the new route). They only slow down
+  scanning. The one-join rule is what limits guessing.
+
+**Client and core**
+
+- `core/src/linkCode.ts`: the code's format and parser, the input encodings
+  above, and the labels, with fixed vectors. Wire types in `syncWire.ts`.
+- `mobile/src/sync/cpace.ts`: CPace itself, on `@noble/curves`
+  (`ristretto255`) and `@noble/hashes` (SHA-512), both already installed. It
+  isn't in core because core has no runtime dependencies; the Ed25519 and
+  X25519 code is split the same way.
+- `mobile/src/sync/v2/account.ts`: `offerCode`, `pollCodeOffer` and
+  `joinCode`, which end in the existing `LinkToApprove` and `PendingLink`,
+  so approve, Join and Cancel don't change.
+- Design frames first: the code on a linked device (browser and phone),
+  typing it in a new browser, and the failed, used and stopped states.
+
+**Tests**
+
+- CPace against every ristretto255 vector in the draft (B.3), including the
+  invalid points.
+- Our own vectors for the whole derivation, from code to `k`, `mac` and
+  matching code.
+- Server, on libSQL and D1: one join, `lookup` reuse after expiry,
+  the offer cap, `yb` on the wrong kind of offer, reject, and the uniform
+  `not_found`.
+- Client against the real server: link; wrong code; the same code refused
+  twice; a server that swaps `ya`, `yb` or `req`; a second join handed to A
+  after a failure; five failures. One test records every request and checks
+  that the secret is in none of them.
+- Playwright: two browsers link with a typed code in Chromium and WebKit, and
+  QR linking still passes.
+
+**Known limits**
+
+- **CPace is still a draft.** Version 21 expired on 2026-10-25, with no newer
+  version or RFC as of 2026-12-13. Its group and proofs are published
+  (Abdalla, Haase and Hesse, 2021). Earlier drafts changed the encodings, so
+  this plan pins version 21. If the RFC differs, the labels move to `v2`;
+  codes live for minutes, so nothing stored needs migrating.
+- **JavaScript isn't strictly constant time.** `@noble/curves` aims for it
+  without promising it. Each secret is used once and expires in minutes, so
+  timing it remotely isn't practical.
+- **The personal web build serves its own code** (4.9), so a malicious
+  personal server doesn't need to break the PAKE.
+
+**Checked so far.** A throwaway prototype on the installed `@noble/curves`
+2.5.0 matches the draft's generator, `Ya`, `Yb`, `K`, initiator-responder
+ISK and invalid-point vectors. One side takes about 2 ms in Node on a Mac.
+
+**Agreed 2026-12-13:** the linked device shows the code, 8 characters, one
+try per code, typed only in new browsers. Also the matching code, the stop
+after five failures, and restarting the 3 minutes once the code is typed.
+
 ## 5. Server changes (`web/`)
 
 Schema (`web/src/db/schema.ts`, then `pnpm run db:generate`; D1-compatible):
@@ -1844,6 +2048,8 @@ bug's cause.
   recovery key (4.6, #77). v3 (#78) adds a typed
   code protected by a PAKE (CPace over ristretto255, which `@noble/curves`
   provides). A typed code without a PAKE is not an option (section 4.4).
+  *Protocol proposed 2026-12-13, awaiting review* (4.13): the linked device
+  shows 8 characters and the new browser types them; one try per code.
 - **D8. Build v2, or fix v1?** *Settled 2026-11-27: both, separately.*
   Phase 0 found that the reported bug was autofill (section 2). It gets a
   small fix in v1. v2 is a feature, justified on its own merits (section
@@ -1889,10 +2095,10 @@ bug's cause.
 
 ## 11. Risks
 
-- **The web can't scan.** Web→web linking by code waits for v3 (D7). Until
-  then a second browser needs a phone, or the recovery key (4.6, #77): 52
-  characters to find and type, and older history only once another device
-  has opened Pernce.
+- **The web can't scan.** Web→web linking by typed code is proposed (4.13),
+  not built. Until then a second browser needs a phone, or the recovery key
+  (4.6, #77): 52 characters to find and type, and older history only once
+  another device has opened Pernce.
 - **The list rules carry the security.** The server's list-change checks,
   the clients' transition and rollback checks, and `enc()` must be exactly
   right. Mitigated by fixed test vectors in core, a test for every
