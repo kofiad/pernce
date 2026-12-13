@@ -4,7 +4,7 @@ import { JetBrainsMono_500Medium } from "@expo-google-fonts/jetbrains-mono";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, Platform, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { CrashScreen, DamagedDatabaseScreen, NotSavingScreen, UncheckedDatabaseScreen } from "../components/ErrorScreen";
 import { LockGate } from "../components/LockGate";
@@ -14,7 +14,7 @@ import { T } from "../components/ui";
 import { getAppearance } from "../data/preferences";
 import { db, prepareDatabase } from "../db/client";
 import { savingStopped, subscribeSaveHealth } from "../db/saveHealth";
-import { DamagedDatabaseError, UncheckedDatabaseError } from "../db/snapshotCheck";
+import { DamagedDatabaseError, DatabaseInUseError, UncheckedDatabaseError } from "../db/snapshotCheck";
 // Defines the background task before the first render, in every build:
 // a background launch has to find it (lib/backgroundTask.ts).
 import "../lib/backgroundTask";
@@ -22,6 +22,7 @@ import "../lib/backgroundTask";
 import "../lib/push";
 import { useCloudBackups } from "../lib/cloudBackups";
 import { useData, useProfile } from "../lib/hooks";
+import { useT } from "../lib/i18n";
 import { useFocusRing, useLayout } from "../lib/layout";
 import { startPwa } from "../lib/pwa";
 import { SyncRuntime } from "../components/SyncRuntime";
@@ -45,6 +46,7 @@ export default function RootLayout() {
     JetBrainsMono_500Medium,
   });
   const { c } = useTheme();
+  const t = useT();
   const notSaving = useSyncExternalStore(subscribeSaveHealth, savingStopped, savingStopped);
 
   useEffect(startPwa, []);
@@ -68,6 +70,13 @@ export default function RootLayout() {
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: c.canvas, padding: 24 }}>
         {state === "loading" || state === "ready" ? (
           <ActivityIndicator color={c.primary} />
+        ) : Platform.OS === "web" && !(state instanceof DatabaseInUseError) ? (
+          <View style={{ maxWidth: 480, gap: 16 }}>
+            <T align="center">{t.errorScreen.noStorage}</T>
+            <T variant="caption" color={c.stone} align="center">
+              {state.message}
+            </T>
+          </View>
         ) : (
           <T align="center">Couldn&apos;t open the local database: {state.message}</T>
         )}

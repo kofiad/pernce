@@ -11,7 +11,7 @@ import { migrations } from "./migrations";
 import { savingStopped, setSaveFailing, stopSaving } from "./saveHealth";
 import * as schema from "./schema";
 import { createSaver } from "./saver";
-import { isUndamaged } from "./snapshotCheck";
+import { DatabaseInUseError, isUndamaged } from "./snapshotCheck";
 import { chooseDatabase } from "./startup";
 import * as store from "./webStore";
 
@@ -49,7 +49,7 @@ let ready: Promise<void> | null = null;
  * once) and applies bundled migrations, once per launch. */
 export function prepareDatabase() {
   ready ??= openDatabase().catch((e: unknown) => {
-    throw inUseElsewhere(e) ? new Error(IN_USE, { cause: e }) : e;
+    throw inUseElsewhere(e) ? new DatabaseInUseError(IN_USE, e) : e;
   });
   return ready;
 }

@@ -114,6 +114,11 @@ release pages are not public.
   device the next time Pernce is open there, and Sync says so until it does.
 - **Sync stopping after a month away** ("This device was away too long") on a
   device that was closed right after its last change, with nothing missed.
+- **The web app not opening in browsers without private file storage**
+  (OPFS), which probably includes Safari's private windows (#80): it
+  stopped at "Couldn't open the local database". It only needs the
+  browser's IndexedDB now. If that can't be opened either, the message says
+  what to try.
 - **Safari losing its sync link on every reload** ("This device's sync keys
   are gone"): Safari doesn't keep one kind of key it says it saved, so the
   web app now stores that key encrypted. A Safari that lost its link needs

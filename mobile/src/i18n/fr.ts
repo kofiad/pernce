@@ -477,6 +477,8 @@ export const fr: Messages = {
     uncheckedBody:
       "Vos données sont peut-être intactes et Pernce ne les a pas modifiées. Rechargez pour réessayer. Si cela ne suffit pas, téléchargez-en une copie pour la garder en lieu sûr.",
     downloadSaved: "Télécharger une copie",
+    noStorage:
+      "Pernce n’a pas pu ouvrir son espace de stockage dans ce navigateur. Réessayez dans une fenêtre normale si celle-ci est privée, ou mettez votre navigateur à jour.",
   },
 
   look: {

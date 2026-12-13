@@ -479,6 +479,7 @@ export const en = {
     unchecked: "Couldn’t check your saved data",
     uncheckedBody: "Your data may be fine, and Pernce hasn’t changed it. Reload to try again. If that doesn’t help, download a copy to keep it safe.",
     downloadSaved: "Download a copy",
+    noStorage: "Pernce couldn’t open its storage in this browser. Try again in a normal window if this one is private, or update your browser.",
   },
 
   look: {

@@ -23,6 +23,14 @@ export class UncheckedDatabaseError extends Error {
   }
 }
 
+/** Another tab or window has the database. The message says what to do. */
+export class DatabaseInUseError extends Error {
+  constructor(message: string, cause?: unknown) {
+    super(message, { cause });
+    this.name = "DatabaseInUseError";
+  }
+}
+
 /** The part of expo-sqlite's database this uses. */
 export type CheckedDatabase = {
   getFirstAsync<T>(source: string): Promise<T | null>;
