@@ -140,8 +140,7 @@ iCloud entitlement (see "Backups"). The wiring:
   keys); the one-time cleanup of sync v1's state and keychain items
 - `src/lib/syncFeature.ts`: `SYNC_URL`, the build's default server
 - `src/components/Sync*.tsx`, `LinkedDevices.tsx`, `useSyncRefresh.tsx`:
-  the sync screens (English only for now: a launch blocker,
-  `../docs/web-deployment.md`), linking and the camera scanner,
+  the sync screens, linking and the camera scanner,
   linked devices, the Settings group, onboarding and pull-to-refresh
 
 The sync logic is in `src/sync/` and, like `src/data/`, has no React

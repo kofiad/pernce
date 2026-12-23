@@ -3,23 +3,26 @@ import { CameraView, useCameraPermissions } from "expo-camera";
 import { useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { parseLinkQr } from "@pernce/core";
+import { useT } from "../lib/i18n";
 import { Button, T } from "./ui";
 
 /** scanner (docs/design M33): the camera, full screen, a 240px guide, and
  * Cancel. Pernce link codes only: anything else (or a code for another
  * server) says so under the guide and scanning goes on. */
 export function SyncScanner({ server, onCode, onCancel }: { server: string | null; onCode: (text: string) => void; onCancel: () => void }) {
+  const t = useT();
+  const l = t.sync.link;
   const [permission, requestPermission] = useCameraPermissions();
-  const [hint, setHint] = useState("Point the camera at the code on the other device");
+  const [hint, setHint] = useState<"scanHint" | "notPernce" | "otherServer">("scanHint");
   const done = useRef(false);
 
   if (!permission) return <View style={s.root} />;
   if (!permission.granted) {
     return (
       <View style={[s.root, { padding: 24, justifyContent: "center", gap: 16 }]}>
-        <Text style={s.text}>Pernce needs the camera to scan the code on your other device.</Text>
-        <Button label="Allow the camera" onPress={() => requestPermission()} />
-        <Button label="Cancel" variant="outline" onPress={onCancel} />
+        <Text style={s.text}>{l.cameraNeeded}</Text>
+        <Button label={l.allowCamera} onPress={() => requestPermission()} />
+        <Button label={t.common.cancel} variant="outline" onPress={onCancel} />
       </View>
     );
   }
@@ -32,8 +35,8 @@ export function SyncScanner({ server, onCode, onCancel }: { server: string | nul
         onBarcodeScanned={({ data }) => {
           if (done.current) return;
           const qr = parseLinkQr(data);
-          if (!qr) return setHint("That isn’t a Pernce link code.");
-          if (server && qr.origin !== server) return setHint("That code is for another sync server.");
+          if (!qr) return setHint("notPernce");
+          if (server && qr.origin !== server) return setHint("otherServer");
           done.current = true;
           onCode(data);
         }}
@@ -44,10 +47,10 @@ export function SyncScanner({ server, onCode, onCancel }: { server: string | nul
         ))}
       </View>
       <T variant="bodySm" color="#fff" style={s.hint}>
-        {hint}
+        {l[hint]}
       </T>
       <View style={s.cancel}>
-        <Button label="Cancel" variant="outline" onPress={onCancel} style={{ borderColor: "rgba(255,255,255,0.55)" }} />
+        <Button label={t.common.cancel} variant="outline" onPress={onCancel} style={{ borderColor: "rgba(255,255,255,0.55)" }} />
       </View>
     </View>
   );

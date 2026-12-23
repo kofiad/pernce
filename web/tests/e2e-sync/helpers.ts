@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { expect, type BrowserContext, type Page } from "@playwright/test";
+import { expect, type BrowserContext, type BrowserContextOptions, type Page } from "@playwright/test";
 
 // Shared by the sync end-to-end specs (tests/e2e-sync). The web build can't
 // open a camera, so a test-only bridge in SyncLink.tsx stands in for the
@@ -66,8 +66,8 @@ function countQuietTicks() {
 }
 
 /** Playwright's WebKit contexts have no OPFS, like a private window (#80). */
-export async function e2ePage(browser: import("@playwright/test").Browser): Promise<{ ctx: BrowserContext; page: Page }> {
-  const ctx = await browser.newContext();
+export async function e2ePage(browser: import("@playwright/test").Browser, options?: BrowserContextOptions): Promise<{ ctx: BrowserContext; page: Page }> {
+  const ctx = await browser.newContext(options);
   // WebKit has no such permissions to grant.
   if (browser.browserType().name() !== "webkit") await ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
   await ctx.addInitScript(() => {

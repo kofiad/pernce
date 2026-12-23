@@ -59,6 +59,9 @@ release pages are not public.
   script also checks the built app's libraries fit together before it
   installs (`mobile/scripts/check-ios-symbols.sh`).
 
+- **Sync in French**: its screens, errors and unlock prompts, which were in
+  English only. The emails the server sends still are.
+
 ### Changed
 
 - **License: AGPL-3.0-only.** Pernce moves from Apache-2.0 to the GNU

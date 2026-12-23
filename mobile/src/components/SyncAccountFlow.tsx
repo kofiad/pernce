@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { db } from "../db/client";
 import { serverUrl, syncV2, DEFAULT_SYNC_SERVER } from "../lib/syncV2";
+import { useT } from "../lib/i18n";
 import { useTheme } from "../lib/theme";
 import { setServer } from "../sync/state";
 import { continueStartOver, finishCreateAccount, finishRecovery, finishStartOver, pendingStartOver, requestStartOver, startCreateAccount, startRecovery } from "../sync/v2/account";
@@ -27,6 +28,8 @@ type Step =
 
 export function SyncAccountFlow({ mode, replaces = null, onDone, onCancel, onSwitch }: { mode: AccountMode; replaces?: string | null; onDone: () => void; onCancel?: () => void; onSwitch?: (mode: AccountMode | "link") => void }) {
   const { c } = useTheme();
+  const t = useT();
+  const a = t.sync.account;
   // A start over left waiting out its delay on this device resumes here (D6).
   const [step, setStep] = useState<Step>(() => {
     const pending = mode === "start-over" ? pendingStartOver(syncV2) : null;
@@ -46,7 +49,7 @@ export function SyncAccountFlow({ mode, replaces = null, onDone, onCancel, onSwi
     try {
       await fn();
     } catch (e) {
-      setError(syncMessage(e));
+      setError(syncMessage(e, t));
     } finally {
       setBusy(false);
     }
@@ -61,14 +64,12 @@ export function SyncAccountFlow({ mode, replaces = null, onDone, onCancel, onSwi
     const when = new Date(step.at);
     return (
       <>
-        <Intro title="Start over scheduled">
-          To protect your account, the start over runs on {when.toLocaleString()}. Until then, any device still linked can cancel it. Reopen Pernce after that time to finish and get your new recovery key.
-        </Intro>
-        <InsetNote icon="info">Nothing is erased yet. If you still have a linked device, you can cancel this from its Sync screen.</InsetNote>
-        {error ? <ErrorCard title="That didn’t work" style={{ marginTop: 16 }}>{error}</ErrorCard> : null}
+        <Intro title={a.scheduledTitle}>{a.scheduledBody(when.toLocaleString(t.locale))}</Intro>
+        <InsetNote icon="info">{a.scheduledNote}</InsetNote>
+        {error ? <ErrorCard title={t.sync.didntWork} style={{ marginTop: 16 }}>{error}</ErrorCard> : null}
         <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
           <Button
-            label="Finish starting over"
+            label={a.finish}
             loading={busy}
             onPress={() =>
               run(async () => {
@@ -78,31 +79,22 @@ export function SyncAccountFlow({ mode, replaces = null, onDone, onCancel, onSwi
               })
             }
           />
-          <Button label="Done" variant="text" onPress={onDone} />
+          <Button label={t.sync.done} variant="text" onPress={onDone} />
         </Actions>
       </>
     );
   }
 
   if (step.kind === "email") {
-    const title = mode === "create" ? "Create a sync account" : mode === "add" ? "Add this browser" : mode === "recover" ? "Recover your sync" : "Start over";
-    const lead =
-      mode === "create"
-        ? "We’ll email you a code. You won’t need a password: other devices join by scanning a code from this one."
-        : mode === "add"
-          ? "We’ll email you a code, then ask for your recovery key. Your other devices stay linked."
-          : mode === "recover"
-            ? "For when no linked device is left. You’ll need your email and recovery key."
-            : "For when you’ve lost every device and your recovery key. It erases your cloud copy.";
     return (
       <>
-        <Intro title={title}>{lead}</Intro>
-        <Field label="Email" value={email} onChangeText={setEmail} lead="mail" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="username" />
-        {askServer ? <Field label="Sync server" value={server} onChangeText={setServerField} lead="globe" autoCapitalize="none" autoCorrect={false} keyboardType="url" /> : null}
-        {error ? <ErrorCard title="That didn’t work">{error}</ErrorCard> : null}
+        <Intro title={a.heading[mode]}>{a.lead[mode]}</Intro>
+        <Field label={a.email} value={email} onChangeText={setEmail} lead="mail" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="username" />
+        {askServer ? <Field label={a.server} value={server} onChangeText={setServerField} lead="globe" autoCapitalize="none" autoCorrect={false} keyboardType="url" /> : null}
+        {error ? <ErrorCard title={t.sync.didntWork}>{error}</ErrorCard> : null}
         <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
           <Button
-            label="Send code"
+            label={a.sendCode}
             loading={busy}
             disabled={!email.includes("@") || (askServer && !/^https?:\/\//.test(server))}
             onPress={() =>
@@ -115,8 +107,8 @@ export function SyncAccountFlow({ mode, replaces = null, onDone, onCancel, onSwi
               })
             }
           />
-          {mode === "create" && onSwitch ? <Button label="I already sync on another device" variant="text" onPress={() => onSwitch("link")} /> : null}
-          {add && onCancel ? <Button label="Cancel" variant="text" onPress={onCancel} /> : null}
+          {mode === "create" && onSwitch ? <Button label={a.alreadySync} variant="text" onPress={() => onSwitch("link")} /> : null}
+          {add && onCancel ? <Button label={t.common.cancel} variant="text" onPress={onCancel} /> : null}
         </Actions>
       </>
     );
@@ -125,15 +117,15 @@ export function SyncAccountFlow({ mode, replaces = null, onDone, onCancel, onSwi
   if (step.kind === "code") {
     return (
       <>
-        <Intro icon="mail" title="Check your email">
-          We’ve emailed a code to {step.email}.
+        <Intro icon="mail" title={a.checkEmail}>
+          {a.emailed(step.email)}
         </Intro>
         <CodeBoxes value={code} onChange={setCode} />
         <T variant="caption" color={c.mute}>
-          Didn’t get it?{" "}
+          {a.noCode}{" "}
           <Link
             small
-            label="Send a new code"
+            label={a.newCode}
             onPress={() =>
               run(async () => {
                 if (mode === "create") await startCreateAccount(syncV2, step.email);
@@ -143,10 +135,10 @@ export function SyncAccountFlow({ mode, replaces = null, onDone, onCancel, onSwi
             }
           />
         </T>
-        {error ? <ErrorCard title="That didn’t work" style={{ marginTop: 16 }}>{error}</ErrorCard> : null}
+        {error ? <ErrorCard title={t.sync.didntWork} style={{ marginTop: 16 }}>{error}</ErrorCard> : null}
         <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
           <Button
-            label="Continue"
+            label={t.common.continue}
             loading={busy}
             disabled={code.length !== 6}
             onPress={() => {
@@ -158,7 +150,7 @@ export function SyncAccountFlow({ mode, replaces = null, onDone, onCancel, onSwi
               });
             }}
           />
-          <Button label="Back" variant="text" onPress={() => setStep({ kind: "email" })} />
+          <Button label={t.common.back} variant="text" onPress={() => setStep({ kind: "email" })} />
         </Actions>
       </>
     );
@@ -167,27 +159,26 @@ export function SyncAccountFlow({ mode, replaces = null, onDone, onCancel, onSwi
   if (step.kind === "recovery-key") {
     return (
       <>
-        <Intro title="Enter your recovery key">
-          The 52 characters you saved when you set up sync.{add ? " Lost it? On a device that already syncs, open Sync → Make a new recovery key." : ""}
+        <Intro title={a.enterKey}>
+          {a.enterKeyBody}
+          {add ? ` ${a.lostKeyHint}` : ""}
         </Intro>
-        <Field label="Recovery key" value={recoveryKey} onChangeText={setRecoveryKey} lead="key" autoCapitalize="characters" autoCorrect={false} />
+        <Field label={a.recoveryKey} value={recoveryKey} onChangeText={setRecoveryKey} lead="key" autoCapitalize="characters" autoCorrect={false} />
         <Group style={{ marginBottom: 16 }}>
           <Row
-            title="Log out all other devices"
-            sub={add ? "Only if a device was lost or stolen." : "Recommended if a device was lost or stolen."}
+            title={a.logOutOthers}
+            sub={add ? a.logOutOthersAdd : a.logOutOthersRecover}
             chevron={false}
-            right={<Toggle value={logOutOthers} onChange={setLogOutOthers} label="Log out all other devices" />}
+            right={<Toggle value={logOutOthers} onChange={setLogOutOthers} label={a.logOutOthers} />}
           />
         </Group>
         <InsetNote icon="info">
-          {logOutOthers
-            ? "Changes from the last 30 days come back from the server. Older ones are only on your devices and backups."
-            : "Changes from the last 30 days arrive now. For older history, open Pernce on another of your devices afterwards."}
+          {logOutOthers ? a.outcomeLogOut : a.outcomeKeep}
         </InsetNote>
-        {error ? <ErrorCard title="That didn’t work" style={{ marginTop: 16 }}>{error}</ErrorCard> : null}
+        {error ? <ErrorCard title={t.sync.didntWork} style={{ marginTop: 16 }}>{error}</ErrorCard> : null}
         <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
           <Button
-            label={add ? "Add this browser" : "Recover"}
+            label={add ? a.heading.add : a.recover}
             loading={busy}
             disabled={recoveryKey.replace(/[\s-]/g, "").length < 52}
             onPress={() =>
@@ -200,7 +191,7 @@ export function SyncAccountFlow({ mode, replaces = null, onDone, onCancel, onSwi
           {add ? (
             // A code works once, even with a wrong key: back to a new one.
             <Button
-              label="Back"
+              label={t.common.back}
               variant="text"
               onPress={() => {
                 setCode("");
@@ -209,7 +200,7 @@ export function SyncAccountFlow({ mode, replaces = null, onDone, onCancel, onSwi
               }}
             />
           ) : null}
-          {onSwitch && !add ? <Button label="Lost the key too?" variant="text" onPress={() => onSwitch("start-over")} /> : null}
+          {onSwitch && !add ? <Button label={a.lostKey} variant="text" onPress={() => onSwitch("start-over")} /> : null}
         </Actions>
       </>
     );
@@ -217,14 +208,14 @@ export function SyncAccountFlow({ mode, replaces = null, onDone, onCancel, onSwi
 
   return (
     <>
-      <Intro icon="trash" iconColor={c.negativeText} title="Start over?">
-        This erases your cloud copy and logs out every device. Data on each device stays, and this device’s data is uploaded again. You’ll get a new recovery key.
+      <Intro icon="trash" iconColor={c.negativeText} title={a.confirmTitle}>
+        {a.confirmBody}
       </Intro>
-      <WarnCard title="Only if everything is lost">Every other device will show “The cloud copy was reset” and need linking again.</WarnCard>
-      {error ? <ErrorCard title="That didn’t work" style={{ marginTop: 16 }}>{error}</ErrorCard> : null}
+      <WarnCard title={a.confirmWarn}>{a.confirmWarnBody}</WarnCard>
+      {error ? <ErrorCard title={t.sync.didntWork} style={{ marginTop: 16 }}>{error}</ErrorCard> : null}
       <Actions style={{ marginTop: "auto", paddingTop: 24 }}>
         <Button
-          label="Erase and start over"
+          label={a.erase}
           variant="dangerPrimary"
           loading={busy}
           onPress={() =>
@@ -235,7 +226,7 @@ export function SyncAccountFlow({ mode, replaces = null, onDone, onCancel, onSwi
             })
           }
         />
-        <Button label="Cancel" variant="text" onPress={onDone} />
+        <Button label={t.common.cancel} variant="text" onPress={onDone} />
       </Actions>
     </>
   );

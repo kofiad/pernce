@@ -485,8 +485,6 @@ Putting sync live (#38):
      silent wake push (#32) actually reaching another phone after a batch
      (it needs the EAS push credentials and a native build; iOS delivery is
      best-effort);
-   - **sync screens in French**: they're English only
-     (`mobile/src/components/Sync*.tsx`), written when one person used them;
    - **sign-up cap**: `SYNC_MAX_USERS` is 100; raise it when the launch
      needs more (a redeploy);
    - **privacy notice**: check `/privacy` covers the relay (an email

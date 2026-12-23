@@ -1,24 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useRef, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance } from "react-native";
+import { translateError, type Messages } from "../i18n";
+import { useT } from "../lib/i18n";
 import { FONT, radius, useTheme } from "../lib/theme";
 import { SyncV2Error } from "../sync/v2/api";
 import { Card, IconButton, T } from "./ui";
 
 /** Pieces the sync v2 screens share (docs/design M26–M38): the intro
  * block, the 6-digit code boxes, the recovery key, matching codes, and how
- * errors read. English only, like the other sync screens. */
+ * errors read. */
 
-export function syncMessage(e: unknown): string {
-  if (e instanceof SyncV2Error) {
-    if (e.code === "network") return e.message;
-    if (e.code === "invalid_code") return "That code is wrong or has expired. Request a new one.";
-    if (e.code === "email_unavailable") return "The server can't send email right now. Try again later.";
-    if (e.code === "link_expired") return "That link code expired. Start again.";
-    if (e.code === "link_taken") return "That code was already used. Start again.";
-    if (e.code === "rate_limited") return "Too many attempts. Wait a few minutes and try again.";
-  }
-  return e instanceof Error ? e.message : String(e);
+export function syncMessage(e: unknown, t: Messages): string {
+  return (e instanceof SyncV2Error ? t.sync.errors[e.code] : undefined) ?? translateError(e, t);
 }
 
 /** A screen's intro: optional 64px icon plate, heading, muted lead. */
@@ -44,12 +38,13 @@ export function Intro({ icon, title, children, top = 8, iconColor }: { icon?: st
 }
 
 /** code6: one box per digit over a hidden input. */
-export function CodeBoxes({ value, onChange }: { value: string; onChange: (t: string) => void }) {
+export function CodeBoxes({ value, onChange }: { value: string; onChange: (code: string) => void }) {
   const { c } = useTheme();
+  const t = useT();
   const input = useRef<TextInputInstance>(null);
   const [focused, setFocused] = useState(true);
   return (
-    <Pressable onPress={() => input.current?.focus()} style={[s.code, { marginBottom: 20 }]} accessibilityLabel="6-digit code">
+    <Pressable onPress={() => input.current?.focus()} style={[s.code, { marginBottom: 20 }]} accessibilityLabel={t.sync.account.codeLabel}>
       {Array.from({ length: 6 }, (_, i) => {
         const on = focused && i === Math.min(value.length, 5);
         return (
@@ -61,7 +56,7 @@ export function CodeBoxes({ value, onChange }: { value: string; onChange: (t: st
       <TextInput
         ref={input}
         value={value}
-        onChangeText={(t) => onChange(t.replace(/\D/g, "").slice(0, 6))}
+        onChangeText={(text) => onChange(text.replace(/\D/g, "").slice(0, 6))}
         keyboardType="number-pad"
         autoComplete="one-time-code"
         textContentType="oneTimeCode"
@@ -78,8 +73,9 @@ export function CodeBoxes({ value, onChange }: { value: string; onChange: (t: st
 /** matching-code: the 6 digits both devices show in mode 2. */
 export function MatchingCode({ code }: { code: string }) {
   const { c } = useTheme();
+  const t = useT();
   return (
-    <View style={s.code} accessible accessibilityLabel={`Matching code ${code.split("").join(" ")}`}>
+    <View style={s.code} accessible accessibilityLabel={t.sync.link.matchingCode(code.split("").join(" "))}>
       {code.split("").map((d, i) => (
         <View key={i} style={[s.codeBox, s.bigBox, { backgroundColor: c.field, borderColor: c.fieldBorder }, i === 2 ? { marginRight: 12 } : null]}>
           <Text style={[s.bigDigit, { color: c.text }]}>{d}</Text>

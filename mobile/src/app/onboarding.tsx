@@ -194,7 +194,7 @@ export default function Onboarding() {
       <Actions inline={nav === "side"}>
         {/* No app lock on web (no Face ID or passcode in a browser). */}
         <Button label={t.onboarding.getStarted} onPress={() => (Platform.OS === "web" ? finishLock(false) : setStep("lock"))} />
-        <Button label="Link with another device" variant="text" onPress={() => setStep("sync")} />
+        <Button label={t.sync.linkWithDevice} variant="text" onPress={() => setStep("sync")} />
         {cloudProvider === "gdrive" ? (
           <Button label={t.backups.restoreFromDrive} variant="text" icon="cloud" loading={lookingInDrive} onPress={() => void restoreFromDrive()} />
         ) : null}
