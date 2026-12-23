@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { utf8Encode } from "./bytes";
+import { enc } from "./enc";
 import {
   BATCH_SIZE_BUCKETS,
   SEAL_OVERHEAD,
@@ -14,12 +15,15 @@ import {
   encodeRecord,
   encodeSnapshot,
   hlcTooFarAhead,
+  packSnapshot,
+  paddedSnapshotSize,
   parseBatch,
   parseHandoffDescriptor,
   parseRecord,
   parseSnapshot,
   recordWithinCutoff,
   RELAY_LIMITS,
+  unpackSnapshot,
   ZERO_HASH,
   type RelayRecord,
 } from "./syncBatch";
@@ -112,7 +116,7 @@ test("snapshots and handoff descriptors round-trip", () => {
   assert.throws(() => encodeHandoffDescriptor({ ...d, size: RELAY_LIMITS.handoffBytes + 1 }));
 });
 
-test("padding: sealed batches land on size buckets; snapshots on powers of two", () => {
+test("padding: sealed batches land on size buckets", () => {
   const sizes = new Set<number>();
   for (const n of [1, 3, 20, 120]) {
     const plain = encodeBatch({ deviceId: A, deviceSeq: 1, prevHash: ZERO_HASH, records: Array.from({ length: n }, (_, i) => live(`t${i}`, 1_790_000_000_000)) });
@@ -127,9 +131,34 @@ test("padding: sealed batches land on size buckets; snapshots on powers of two",
   const bad = Uint8Array.from(plain);
   bad[bad.length - 1] = 1;
   assert.throws(() => parseBatch(bad), /padding/);
-  const snap = encodeSnapshot({ seq: 1, chains: [], records: [live("t1", 1)], state: [] });
-  assert.equal(snap.length + SEAL_OVERHEAD, 64 * 1024);
-  const big = encodeSnapshot({ seq: 1, chains: [], records: Array.from({ length: 2000 }, (_, i) => live(`t${i}`, 1)), state: [] });
-  const sealedBig = big.length + SEAL_OVERHEAD;
-  assert.ok(sealedBig >= 128 * 1024 && (sealedBig & (sealedBig - 1)) === 0, `a power of two: ${sealedBig}`);
+});
+
+test("packed snapshots round-trip, padded in eighths of a power of two", () => {
+  const KiB = 1024;
+  const MiB = 1024 * KiB;
+  assert.equal(paddedSnapshotSize(1), 64 * KiB);
+  assert.equal(paddedSnapshotSize(64 * KiB), 64 * KiB);
+  assert.equal(paddedSnapshotSize(64 * KiB + 1), 72 * KiB);
+  assert.equal(paddedSnapshotSize(8 * MiB + 1), 9 * MiB);
+  assert.equal(paddedSnapshotSize(16 * MiB), 16 * MiB, "the relay's cap is itself a step");
+  assert.equal(paddedSnapshotSize(16 * MiB + 1), 18 * MiB);
+  for (const n of [1, 65_000, 65_400, 100_000, 1_000_000]) {
+    const deflated = new Uint8Array(randomBytes(n));
+    const packed = packSnapshot({ size: 5, deflated });
+    const sealed = packed.length + SEAL_OVERHEAD;
+    assert.equal(sealed, paddedSnapshotSize(sealed), `${n} bytes land on a step`);
+    assert.deepEqual(unpackSnapshot(packed), { size: 5, deflated });
+  }
+  const packed = packSnapshot({ size: 5, deflated: new Uint8Array(10) });
+  packed[packed.length - 1] = 1;
+  assert.throws(() => unpackSnapshot(packed), /padding/);
+  // A size over the cap is refused before anything is decompressed.
+  const size = RELAY_LIMITS.snapshotBytes + 1;
+  assert.throws(() => packSnapshot({ size, deflated: new Uint8Array(10) }), /size/);
+  assert.throws(() => unpackSnapshot(enc("pernce-snapshot-pack-v1", size, new Uint8Array(10), null)), /size/);
+});
+
+test("a snapshot holds more records than a call can take arguments", () => {
+  const records = Array.from({ length: 150_000 }, (_, i) => live(`t${i}`, 1));
+  assert.equal(parseSnapshot(encodeSnapshot({ seq: 1, chains: [], records, state: null })).records.length, records.length);
 });

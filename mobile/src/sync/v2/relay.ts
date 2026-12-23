@@ -5,11 +5,9 @@ import {
   chainVerdict,
   encodeBatch,
   encodeRecord,
-  encodeSnapshot,
   fromBase64,
   parseBatch,
   parseDeviceList,
-  parseSnapshot,
   recordWithinCutoff,
   RELAY_LIMITS,
   SEAL_OVERHEAD,
@@ -56,6 +54,7 @@ import {
   setRequeued,
   type ChainLinkJson,
 } from "./store";
+import { compressSnapshot, decompressSnapshot } from "./snapshot";
 import { adoptKeys, checkHeads, cutoffsOf, digestMismatchDetail, loadBundle, requireTrust, untrusted } from "./trust";
 import { applyToStream, batchInOrder, checkpoint, divergentDevices, noteHandoffBound, replaceStream, runDigestChecks, stateKnown, streamEntries, type DigestMismatch } from "./digest";
 
@@ -452,9 +451,9 @@ export function snapshotRecords(db: DB): RelayRecord[] {
  * at the seq this device has applied, sealed so only a holder of the
  * current data key can open the descriptor, bound to the target. Call
  * only right after a pull that caught up. Returns false if another device
- * is already answering. */
+ * is already answering. Throws HandoffTooBig if the data can't fit. */
 export async function answerHandoff(ctx: V2Context, secrets: DeviceKeys, bundle: Bundle, targetDeviceId: string): Promise<boolean> {
-  const snapshot = encodeSnapshot({
+  const snapshot = compressSnapshot({
     seq: getCursor(ctx.db),
     chains: Object.entries(getChains(ctx.db)).map(([deviceId, c]) => ({ deviceId, deviceSeq: c.deviceSeq, hash: fromBase64(c.hash) })),
     records: snapshotRecords(ctx.db),
@@ -517,7 +516,16 @@ export async function importHandoff(ctx: V2Context, secrets: DeviceKeys, bundle:
       await ctx.api.deleteHandoff(h.handoffId);
       continue;
     }
-    const snapshot = parseSnapshot(plain);
+    let snapshot;
+    try {
+      snapshot = decompressSnapshot(plain);
+    } catch (e) {
+      // Another version's format, or damaged: ask again rather than fail
+      // every sync until it expires.
+      console.warn("Sync: a handoff couldn't be read", e);
+      await ctx.api.deleteHandoff(h.handoffId);
+      continue;
+    }
     for (let i = 0; i < snapshot.records.length; i += IMPORT_CHUNK) {
       applyRecords(ctx.db, snapshot.records.slice(i, i + IMPORT_CHUNK));
     }

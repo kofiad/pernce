@@ -119,7 +119,8 @@ The full threat model is in the plan, 4.9.
 
 8 devices per account; batches up to 64 KiB of ciphertext and 200 records;
 64 MiB of kept batches and handoffs per account (`SYNC_QUOTA_BYTES`);
-handoffs up to 16 MiB in 512 KiB chunks; link codes expire after 3
+handoffs up to 16 MiB in 512 KiB chunks, compressed (30,000 transactions
+with short notes took 3 MiB), and up to 128 MiB decompressed; link codes expire after 3
 minutes. Rate limits (sign-up, recovery, linking, tokens) are in memory
 per instance; a Cloudflare rule goes in front before the public Worker.
 

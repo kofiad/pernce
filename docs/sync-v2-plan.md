@@ -1216,7 +1216,8 @@ GET  /batches?since=<cursor>                    → {batches: [{seq, keyVersion,
   are inside the ciphertext. **Sizes are padded** (#40, as built): a
   batch's ciphertext is 1, 2, 4, 8, 16, 32 or 64 KiB (a trailing field of
   zeros inside the seal and the hash; non-zero padding is refused), and a
-  handoff snapshot a power of two from 64 KiB.
+  handoff snapshot at least 64 KiB, then a multiple of an eighth of a power
+  of two (#87).
 - **A state digest across devices** (#40, built, 4.12). The per-sender
   chain above catches drops and reorders within one sender; a digest over
   the stream state, committed at a seq in each head report and in each
@@ -1425,7 +1426,7 @@ digests; and if one rotates, its transition carries an empty
 `oldStateDigest` (no claim). A new account, a start over and a recovery
 before anything was pruned start with an empty, known state.
 
-**Handoffs.** The snapshot (`pernce-snapshot-v2`) carries the source's
+**Handoffs.** The snapshot (`pernce-snapshot-v3`) carries the source's
 stream state (its entries, sorted by collection then id), or a flag that
 the source doesn't know it. The target takes it with the cursor, and then
 pushes again every local row that state doesn't hold, or holds at an
@@ -1433,9 +1434,18 @@ older HLC: writes the relay never carried to the source (after a
 divergence, the device holding the extra row may be the one that
 re-syncs).
 
+The snapshot is compressed before it's sealed (#87): raw DEFLATE, inside
+`enc("pernce-snapshot-pack-v1", size, deflated, padding)`, where `size` is
+the length it decompresses to, at most 128 MiB (`snapshotBytes`). The reader
+stops as soon as the stream gives more. A snapshot it can't read is deleted
+and asked for again. If a device can't answer a request, because its data
+doesn't fit in 16 MiB or for any other reason, it still pushes its own
+changes and reports the failure at the end of the sync.
+
 **Metadata.** Size padding was already built (4.10): batch ciphertext is
 padded to a power-of-two KiB bucket (1–64 KiB) and a handoff snapshot to
-a power of two from 64 KiB, with non-zero padding refused. Batching pushes
+at least 64 KiB, then a multiple of an eighth of a power of two, with
+non-zero padding refused. Batching pushes
 on a timer to blur *when* a change was made stays out: it would add sync
 latency for little gain.
 
