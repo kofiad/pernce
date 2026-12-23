@@ -106,6 +106,8 @@ release pages are not public.
 
 ### Fixed
 
+- Sync server: emails couldn't be sent from Cloudflare Workers, which don't
+  allow the mailer's TLS connection by IP address. It now connects by name.
 - **Large histories can be sent to a new device** (#87). Above about 25,000
   transactions the copy was too big to send: the new device waited forever,
   and the one answering stopped uploading its own changes. The copy is now
