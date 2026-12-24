@@ -16,20 +16,19 @@ including the public API Worker._
   hasn't been verified yet).
 - **Public site and web app, live: Cloudflare Workers static assets** at
   <https://pernce.com> (Worker `pernce-app`): the landing page at `/`, the
-  store web build at `/app/` (the live one is still the offline-only build;
-  the next deploy syncs with api.pernce.com, so deploy the API first:
-  checklist) and the privacy notice at
+  store web build at `/app/` (syncing with api.pernce.com since 2026-12-24)
+  and the privacy notice at
   `/privacy` (`web/wrangler.app.jsonc`, `web/cloudflare/site-worker.ts`).
   `www.pernce.com` redirects there. Checked live on 2026-11-29. The domain is
   registered at Porkbun with its nameservers on Cloudflare. Redeploy with
   `pnpm run build:store-app` then `pnpm --filter @pernce/web
   deploy:store-app` (checklist below).
-- **Public API Worker, built, tested and measured, ready to deploy (#38)**:
+- **Public API Worker, live since 2026-12-24 (#38)**:
   the same Hono app on Workers with D1 for <https://api.pernce.com>
   (`web/wrangler.jsonc`). Every build of the app syncs with it by default
   (`mobile/README.md`, "Sync"). The CPU blocker went with scrypt (sync v2
   signs instead), and the Rate Limiting bindings throttle across isolates
-  (below). What's left before launch is in the "Owner checklist", step 7.
+  (below). What's still open is in the "Owner checklist", step 7.
 
 The web app is installable as an iPhone PWA (Share, Add to Home Screen),
 which replaces the 7-day sideload refresh; see `mobile/README.md`, "Web".
@@ -220,13 +219,13 @@ a caller can forge through Cloudflare.
 
 ## Email on Workers
 
-Sign-up and reset codes go out through Gmail SMTP with nodemailer, which
+Sign-up and reset codes go out over SMTP (Zoho Mail for the public API, set by
+`SMTP_HOST`; Gmail by default) with nodemailer, which
 connects over TCP/TLS. It is bundled into the Worker (482 KiB raw) and
 loaded on first send. nodemailer connects to the address it looked up, and
 workerd refuses TLS to an IP address, so `src/sync/email.ts` opens the
-connection itself, by name (port 465 only). Connecting to Gmail this way
-works from local workerd (2026-12-23); **a real send from the deployed
-Worker still has to be tested** before launch. If it fails, replace the
+connection itself, by name (port 465 only). The deployed Worker
+sent its first real code this way on 2026-12-24. If it stops working, replace the
 mailer in `web/src/sync/email.ts` (a `Mailer` is one async function) with an
 HTTPS email API call (Resend, Brevo...); `createSyncContext` is the only
 place it is chosen. Without `SMTP_USER`/`SMTP_PASSWORD` the Worker answers
@@ -477,22 +476,19 @@ Putting sync live (#38):
 7. **Launch blockers still open.** The CPU blocker is gone (sync v2 has no
    scrypt; measured above) and the Rate Limiting bindings are in
    `wrangler.jsonc` (see "Rate limiting on Workers"). Still open:
-   - **email from workerd**: test sending (codes and the new-device,
-     removal, recovery and idle notices) from the deployed Worker, or from
-     `pnpm run dev:worker` with the SMTP secrets in `web/.dev.vars`;
    - **device testing**: the camera scanner, the OS unlock prompts, an
      Android biometrics change on a real phone, on a store build, and the
      silent wake push (#32) actually reaching another phone after a batch
      (it needs the EAS push credentials and a native build; iOS delivery is
      best-effort);
    - **sign-up cap**: `SYNC_MAX_USERS` is 100; raise it when the launch
-     needs more (a redeploy);
-   - **privacy notice**: check `/privacy` covers the relay (an email
-     address, public keys and sealed batches kept 30 days) and Expo's push
-     service (a device's push token, and a wake-up with no content).
+     needs more (a redeploy). D1's free plan holds 500 MB per database, and
+     an account may use up to 64 MiB, so watch the size before raising it.
 8. **Create the database**: `pnpm exec wrangler d1 create pernce` (after
    step 3). Put the printed id in `database_id` in `web/wrangler.jsonc`
-   (replace the all-zero placeholder) and commit it.
+   and commit it. The first deploy also needs the account's `workers.dev`
+   name, or its Cron Triggers fail (code 10063): open Workers & Pages in the
+   dashboard once.
 9. **Apply the migrations**: `pnpm exec wrangler d1 migrations apply DB
    --remote` from `web/` (it reads `web/drizzle/`; run it again after every
    `pnpm run db:generate`). No seed script is needed on D1: the first run of
@@ -501,7 +497,8 @@ Putting sync live (#38):
    "trigger" for the Cron Trigger.
 10. **Set the secrets** (`pnpm exec wrangler secret put <NAME>`, each prompts
     for the value): `SESSION_SECRET` (`openssl rand -base64 32`),
-    `SMTP_USER`, `SMTP_PASSWORD` (a Gmail app password, or the keys of
+    `SMTP_HOST` (`smtppro.zoho.com`; Gmail if unset), `SMTP_USER`,
+    `SMTP_PASSWORD` (an app password, or the keys of
     whatever mailer replaces it), optionally `CRON_SECRET` (only needed
     to call `/api/cron/*` by hand; Cron Triggers don't use it), and
     optionally `EXPO_ACCESS_TOKEN` (only if the Expo project turns on push
