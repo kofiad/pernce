@@ -10,6 +10,10 @@ release pages are not public.
 
 ## [Unreleased]
 
+### Added
+
+- pernce.com links to the Android APK in the latest release (#102).
+
 ### Changed
 
 - **Deploying pernce.com is one guarded command** (#92):

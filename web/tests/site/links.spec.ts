@@ -36,11 +36,16 @@ test("the footer links to the privacy notice, and its logo links back", async ({
   await expect(page).toHaveURL(/:8788\/$/);
 });
 
-test("the phone apps are a caption, not badges or links", async ({ page }) => {
+test("the phone apps are a caption, not badges; the APK links to the latest release", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".store")).toHaveCount(0);
-  await expect(page.locator(".apps-note")).toHaveText("iPhone and Android apps are on the way.");
+  await expect(page.locator(".apps-note")).toHaveText("On Android, download the APK. The iPhone app is on the way.");
   await expect(page.getByRole("link", { name: /iPhone|Android|App Store|Google Play/ })).toHaveCount(0);
+  const apk = page.getByRole("link", { name: "download the APK" });
+  await expect(apk).toHaveCount(1);
+  // Whatever the latest version is, so the page never points at an old one.
+  await expect(apk).toHaveAttribute("href", "https://github.com/kofiad/pernce/releases/latest");
+  expect((await apk.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
 
 test("no mention of Claude Code, no analytics", async ({ page }) => {
