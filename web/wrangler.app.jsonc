@@ -1,17 +1,16 @@
 // pernce.com: the landing page at / and the STORE build of mobile/'s web
-// export (offline-only, no sync) under /app, served as Workers static assets
+// export (syncing with api.pernce.com) under /app, served as Workers static assets
 // with a small Worker script (cloudflare/site-worker.ts) in front for what no
 // asset matches: / and /app/ (index.html), client-side routes under /app, and
-// 301s for links from before the landing page existed. Build with
-// `pnpm run build:store-app` (into public-store/), then `pnpm run
-// deploy:store-app`. Not the API: that is wrangler.jsonc (api.pernce.com), not
-// deployed yet. See docs/web-deployment.md, "Owner checklist".
+// 301s for links from before the landing page existed. Deploy with
+// `pnpm run deploy:store-app`, which builds public-store/ and checks it first
+// (scripts/deploy-store-app.mjs), never `wrangler deploy` directly. Not the
+// API: that is wrangler.jsonc (api.pernce.com). See docs/web-deployment.md, "Owner checklist".
 //
 // There is deliberately NO "account_id" here: a login can see several
 // Cloudflare accounts, and a deploy must never silently pick the wrong one.
-// After `wrangler login`, run `wrangler whoami`, check it lists your personal
-// account, and `export CLOUDFLARE_ACCOUNT_ID=<that account's id>` before any
-// deploy (or add "account_id" here yourself). pernce.com's zone must be in
+// deploy:store-app uses the login's only account; with several it stops until
+// you `export CLOUDFLARE_ACCOUNT_ID=<the right one's id>`. pernce.com's zone must be in
 // that same account for the custom domain below to attach.
 {
   "$schema": "node_modules/wrangler/config-schema.json",

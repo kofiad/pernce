@@ -6,7 +6,10 @@
 // every URL it makes and pwa.mjs does the same for the manifest and service
 // worker).
 //
-//   pnpm --filter @pernce/web build:store-app
+//   pnpm --filter @pernce/web build:store-app [--clear]
+//
+// --clear empties Metro's cache first. To deploy, use deploy:store-app
+// (deploy-store-app.mjs), which builds with it and checks the result.
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -26,7 +29,7 @@ rmSync(out, { recursive: true, force: true });
 // shell doesn't set) points it elsewhere.
 const env = { ...process.env, SYNC_URL: "https://api.pernce.com" };
 env.WEB_BASE_URL = APP_BASE;
-execFileSync("pnpm", ["exec", "expo", "export", "--platform", "web", "--output-dir", appOut], {
+execFileSync("pnpm", ["exec", "expo", "export", "--platform", "web", "--output-dir", appOut, ...(process.argv.includes("--clear") ? ["--clear"] : [])], {
   cwd: mobile,
   env,
   stdio: "inherit",

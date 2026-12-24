@@ -16,8 +16,8 @@ config.watchFolders = [...config.watchFolders, path.resolve(__dirname, "../core"
 // The app config (app.config.ts) is baked into the bundle, and Metro's cache
 // doesn't notice when it changes: without this, switching SYNC_URL can
 // reuse the other server's config.
-// WEB_BASE_URL is appended only when set, so builds without it keep their hashes.
-config.cacheVersion = [config.cacheVersion, process.env.SYNC_URL ?? "", ...(process.env.WEB_BASE_URL ? [process.env.WEB_BASE_URL] : [])].join(":");
+// The optional ones are appended only when set, so builds without them keep their hashes.
+config.cacheVersion = [config.cacheVersion, process.env.SYNC_URL ?? "", ...[process.env.WEB_BASE_URL, process.env.GOOGLE_WEB_CLIENT_ID].filter(Boolean)].join(":");
 
 // Web: expo-sqlite runs SQLite as WebAssembly, and its synchronous API
 // needs SharedArrayBuffer, which browsers only allow on cross-origin

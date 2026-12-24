@@ -13,7 +13,7 @@
     "test:e2e-backup": "playwright test -c tests/e2e-backup/playwright.config.ts",
     "build:store-app": "node scripts/build-store-app.mjs",
     "dev:store-app": "wrangler dev -c wrangler.app.jsonc --port 8788",
-    "deploy:store-app": "wrangler deploy -c wrangler.app.jsonc",
+    "deploy:store-app": "node scripts/deploy-store-app.mjs",
     "site:screenshots": "node scripts/site-screenshots.mjs",
     "test:site": "playwright test",
     "build:store-worker": "wrangler deploy --dry-run -c wrangler.app.jsonc --outdir dist-store-worker",

@@ -10,6 +10,15 @@ release pages are not public.
 
 ## [Unreleased]
 
+### Changed
+
+- **Deploying pernce.com is one guarded command** (#92):
+  `deploy:store-app` builds with a cleared cache, checks the build, runs the
+  site tests, uploads and checks the live site. It stops if the Google
+  client ID or the Android fingerprint is missing (`web/pernce.com.env`), so
+  the site can't silently lose Drive backups or Android passkeys.
+  `--dry-run` does all but the upload.
+
 ### Removed
 
 - **The personal build and its hosting** (#99): the Vercel instance at

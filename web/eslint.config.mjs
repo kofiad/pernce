@@ -27,7 +27,7 @@ export default defineConfig([
   {
     // Plain Node scripts.
     files: ["**/*.mjs"],
-    languageOptions: { globals: { process: "readonly", console: "readonly", fetch: "readonly", setTimeout: "readonly" } },
+    languageOptions: { globals: { process: "readonly", console: "readonly", fetch: "readonly", setTimeout: "readonly", AbortSignal: "readonly" } },
   },
   {
     // The landing page's browser scripts (site/site.js) and its retire

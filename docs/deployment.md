@@ -24,7 +24,8 @@ checklist, the free-plan measurements and the caveats are in
   `pnpm --filter @pernce/web build:store-app` builds both into
   `web/public-store/` and adds
   `web/cloudflare/_headers` (COOP/COEP for `/app/*`); the config attaches
-  the `pernce.com` custom domain. Deploy with `pnpm --filter @pernce/web deploy:store-app`.
+  the `pernce.com` custom domain. Deploy with `pnpm --filter @pernce/web deploy:store-app`,
+  which builds, checks and tests it first (settings: `web/pernce.com.env`).
   `www.pernce.com` redirects to the apex with a Redirect Rule (an
   assets-only Worker can't redirect by hostname): `docs/web-deployment.md`.
 - **API Worker** (`web/wrangler.jsonc`, <https://api.pernce.com>): `src/worker.ts`,
