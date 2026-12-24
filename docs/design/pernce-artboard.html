@@ -1235,7 +1235,7 @@ ms('Sync', 'M29', 'Link — this device shows a code', 'mobile/src/components/Sy
   'The new device (mode 1). The code holds a one-time secret, so it expires in 3 minutes (countdown, then "Make a new code"). If the other device has no camera (the web), "Scan its code instead" opens M33 here and the roles flip (mode 2).',
   () => phone(`
   <h1 class="h-lg" style="margin:8px 0 8px">Link with another device</h1><p class="sm mute" style="margin-bottom:20px">On a device that already syncs, open <b style="color:var(--text)">Sync → Linked devices → Link a device</b> and scan this code.</p>
-  <div style="display:grid;place-items:center;margin-bottom:16px">${qrPlate(232)}</div>
+  <div style="display:grid;place-items:center;margin-bottom:16px">${qrPlate(294)}</div>
   <div class="cap mute" style="text-align:center;margin-bottom:8px">Expires in 2:41</div>
   <div class="col" style="gap:12px;margin-top:auto"><div class="cap mute" style="text-align:center">The other device can’t scan?</div>${btn('Scan its code instead', 'o', 'scan')}${btn('Cancel', 'txt')}</div>`, {sheet: 'Link a device'}));
 
@@ -1734,7 +1734,7 @@ wsx('Settings & sync pages', 'W29', 'Link — this browser shows a code', 'mobil
   'M29 in the sync dialog. Code only: the browser has no camera path. Then W29a. "No phone?" under the code goes to W35; first-run setup shows the same step, so it has the link too.',
   () => web('Settings', `${wtop('Sync', '', `<span class="link" style="font-weight:500">Settings</span>${I('cr', 'xs')}Sync`)}`, {narrow: true, overlay: dlg('Link a device', `
   <p class="sm mute" style="margin-bottom:20px">On your phone, open Pernce → <b style="color:var(--text)">Sync → Linked devices → Link a device</b>, and scan this code.</p>
-  <div style="display:grid;place-items:center;margin-bottom:12px">${qrPlate(232)}</div>
+  <div style="display:grid;place-items:center;margin-bottom:12px">${qrPlate(392)}</div>
   <div class="cap mute" style="text-align:center">Expires in 2:41</div>
   <div class="cap mute" style="text-align:center;margin-top:20px">No phone? <span class="link">Use your recovery key</span></div>`, btn('Cancel', 'txt', '', 'auto'))}));
 

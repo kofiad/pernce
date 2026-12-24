@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Platform, View } from "react-native";
+import { Platform, useWindowDimensions, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 import { SYNC_V2_LIMITS } from "@pernce/core";
 import { requestSync, serverUrl, syncV2 } from "../lib/syncV2";
 import { useT } from "../lib/i18n";
+import { useLayout } from "../lib/layout";
 import { useTheme } from "../lib/theme";
 import {
   approveLink,
@@ -48,10 +49,20 @@ const platformName = { ios: "iOS", android: "Android", web: "Web" } as const;
 type E2EWindow = { __PERNCE_E2E__?: boolean; __PERNCE_E2E_CODE__?: string; __PERNCE_E2E_SCAN__?: (code: string) => void };
 const e2eWindow = (): E2EWindow | null => (typeof window !== "undefined" && (window as E2EWindow).__PERNCE_E2E__ ? (window as E2EWindow) : null);
 
+/** Modules a side of a link code, at error correction L. */
+const QR_MODULES = 41;
+
+/** Pixels a module: 8 in a dialog, fewer in a short window so the whole code
+ * stays in view (404px is the rest of the dialog), and 6 on phones. At 4 a
+ * phone's camera couldn't read it off a laptop. */
+const qrModule = (wide: boolean, height: number) =>
+  wide ? Math.min(8, Math.max(6, Math.floor((height - 404) / (QR_MODULES + 8)))) : 6;
+
 /** link-code: dark modules on a white plate in both modes, a countdown. */
 function LinkCode({ qr, startedAt, onExpired }: { qr: string; startedAt: number; onExpired: () => void }) {
   const { c } = useTheme();
   const l = useT().sync.link;
+  const module = qrModule(useLayout().wide, useWindowDimensions().height);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -69,8 +80,8 @@ function LinkCode({ qr, startedAt, onExpired }: { qr: string; startedAt: number;
   const sec = String(Math.floor((left % 60000) / 1000)).padStart(2, "0");
   return (
     <View style={{ alignItems: "center", marginBottom: 16 }}>
-      <View style={{ backgroundColor: "#fff", padding: 16, borderRadius: 12, borderWidth: 1, borderColor: c.hairline }} accessible accessibilityLabel={l.code}>
-        <QRCode value={qr} size={200} color="#111" backgroundColor="#fff" />
+      <View style={{ backgroundColor: "#fff", padding: module * 4, borderRadius: 12, borderWidth: 1, borderColor: c.hairline }} accessible accessibilityLabel={l.code}>
+        <QRCode value={qr} size={module * QR_MODULES} ecl="L" color="#111" backgroundColor="#fff" />
       </View>
       <T variant="caption" color={c.mute} style={{ marginTop: 8 }}>
         {l.expiresIn(`${m}:${sec}`)}

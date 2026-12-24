@@ -44,6 +44,12 @@ for (const [size, viewport] of [
     await page.goto("/sync-link?role=new");
     await expect(page.getByText(/^Expire dans/)).toBeVisible();
     await checkScreen(page, "link", shot);
+    // Big enough for a phone's camera to read off a screen, and all in view.
+    const plate = page.getByLabel("Code de liaison").locator("svg").first();
+    const box = (await plate.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(size === "wide" ? 328 : 246);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
     for (const mode of ["add", "recover", "start-over"]) {
       await page.goto(`/sync-auth?mode=${mode}`);
       await expect(page.getByRole("button", { name: "Envoyer le code" })).toBeVisible();
