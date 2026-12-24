@@ -683,7 +683,7 @@ export const fr: Messages = {
       "Ce navigateur n’enregistre pas les données de Pernce. Son espace de stockage est peut-être plein. Gardez cet onglet ouvert, sinon vous perdrez vos dernières modifications. Pernce continue d’essayer.",
     backupDue: "Sauvegardez vos données",
     backupDueBody: "Vos données sont uniquement sur cet appareil. Exportez-les et conservez le fichier ailleurs.",
-    backupDueCloudBody: "Vos données sont uniquement sur cet appareil. Activez les sauvegardes chiffrées dans votre iCloud Drive.",
+    backupDueCloudBody: (cloud: string) => `Vos données sont uniquement sur cet appareil. Activez les sauvegardes chiffrées dans votre ${cloud}.`,
   },
 
   errorScreen: {

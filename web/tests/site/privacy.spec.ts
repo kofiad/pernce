@@ -20,7 +20,7 @@ test("covers the app, sync, email, encrypted backups, analytics, exchange rates 
     "only your recovery key, or your passkey if you add one, opens them. We never receive them",
     "our relay server at api.pernce.com, which Cloudflare runs",
     "The server deletes them after 30 days",
-    "They’re sent through Gmail",
+    "They’re sent through Zoho Mail",
     "your linked devices wake each other through Expo’s push service",
     "a wake-up that holds nothing of yours",
     "your own iCloud Drive (iPhone and iPad) or Google Drive (Android and the web)",
@@ -29,6 +29,7 @@ test("covers the app, sync, email, encrypted backups, analytics, exchange rates 
   }
   expect(await main.getByRole("link").evaluateAll((links) => links.map((a) => (a as HTMLAnchorElement).href))).toEqual([
     "https://www.cloudflare.com/privacypolicy/",
+    "https://www.zoho.com/privacy.html",
     "https://policies.google.com/privacy",
     "https://www.apple.com/legal/privacy/",
     "https://expo.dev/privacy",
