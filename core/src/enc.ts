@@ -41,8 +41,13 @@ function fieldBytes(f: EncField): Uint8Array {
 }
 
 /** enc(label, …fields) */
-export function enc(label: string, ...fields: EncField[]): Uint8Array {
-  const parts = [utf8Encode(label), ...fields.map(fieldBytes)];
+export const enc = (label: string, ...fields: EncField[]): Uint8Array => encList(label, fields);
+
+/** The same encoding from an array, for messages with a field per row:
+ * engines cap how many arguments a call can take (65,536 in Safari). */
+export function encList(label: string, fields: readonly EncField[]): Uint8Array {
+  const parts = [utf8Encode(label)];
+  for (const f of fields) parts.push(fieldBytes(f));
   const out = new Uint8Array(parts.reduce((n, p) => n + 4 + p.length, 0));
   const view = new DataView(out.buffer);
   let o = 0;

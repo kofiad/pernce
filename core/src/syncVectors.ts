@@ -23,7 +23,7 @@ import {
   sealToKey,
   type LinkRequest,
 } from "./syncKeys";
-import { batchAad, batchHash, encodeBatch, encodeHandoffDescriptor, encodeRecord, encodeSnapshot, handoffAad, snapshotAad, ZERO_HASH } from "./syncBatch";
+import { batchAad, batchHash, encodeBatch, encodeHandoffDescriptor, encodeRecord, encodeSnapshot, handoffAad, packSnapshot, snapshotAad, ZERO_HASH } from "./syncBatch";
 import { digestOf, stateElement, stateEntryOf } from "./syncDigest";
 
 /** Fixed test vectors for every sync v2 message that is signed, MACed,
@@ -148,6 +148,7 @@ export function vectorMessages(pub: Record<keyof typeof VECTOR_SEEDS, Uint8Array
     batchHash: batchHash(batch),
     batchAad: batchAad(2, deviceA.id),
     snapshot: encodeSnapshot({ seq: 42, chains: [{ deviceId: deviceA.id, deviceSeq: 1, hash: batchHash(batch) }], records: [], state: stateEntries }),
+    snapshotPack: packSnapshot({ size: 1234, deflated: fill(0xb3, 100) }),
     snapshotAad: snapshotAad(VECTOR_IDS.handoff),
     handoffDescriptor: encodeHandoffDescriptor({ handoffId: VECTOR_IDS.handoff, targetDeviceId: deviceB.id, sourceDeviceId: deviceA.id, seq: 42, blobHash: fill(0xb1), size: 1234, blobKey: fill(0xb2) }),
     handoffAad: handoffAad(2, VECTOR_IDS.handoff, deviceB.id),
@@ -184,7 +185,8 @@ export const VECTOR_HASHES: Record<string, string> = {
   batch: "88c280af7ab03c890659ad2b2231420fd3f55937b04af2d53d5f378058192d02",
   batchHash: "45b6d162992bee9a01e577a10fd9547288f7987a6dd4ef6e4c3b47e77b3a845d",
   batchAad: "10ae66dd308cd7ab1a5af124e736b619993fc3c670feab0540bb9785fc04afce",
-  snapshot: "e45487c780ca5220c01039fa04e0636068e34a1ea69fa0874a36b6777223bd02",
+  snapshot: "bdd42ea1b6d5bbc5e94bd30ff1fe337b35121d3147f978d93fb02a7030dd7d34",
+  snapshotPack: "57c32887cb507d8e89a3f582685b9a6daf46265744c519b910ec6033e2c68135",
   snapshotAad: "a0180c73f97da408c98c592089cd25852f046e700de0aec63d565613a7fa08b5",
   handoffDescriptor: "cbc47277bc08a91b979b2bf35a62fbcb74138e92957919af3e07ffcb566de6a2",
   handoffAad: "83929686097a14a5e42f5e4b035af7ced0f14e80a8adeb9ba9c4fb23720ad6aa",

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useState } from "react";
 import { ActivityIndicator, View } from "react-native";
+import { translateError } from "../i18n";
 import { getProfile, setupPlaceholderProfile, setupProfile } from "../data/profile";
 import { db } from "../db/client";
 import { useT } from "../lib/i18n";
@@ -37,7 +38,7 @@ export function SyncOnboarding({ name, baseCurrency, onBack }: { name: string; b
       }
     } catch (e) {
       setDownloading(false);
-      showAlert("Couldn't set up", e instanceof Error ? e.message : String(e));
+      showAlert(t.sync.account.couldntSetUp, translateError(e, t));
     }
   }
 
@@ -47,7 +48,7 @@ export function SyncOnboarding({ name, baseCurrency, onBack }: { name: string; b
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 16 }}>
           <ActivityIndicator color={c.text} />
           <T variant="bodySm" color={c.mute}>
-            Getting your data…
+            {t.sync.account.gettingData}
           </T>
         </View>
       </Screen>
@@ -59,7 +60,7 @@ export function SyncOnboarding({ name, baseCurrency, onBack }: { name: string; b
       {mode === "link" ? (
         <>
           <JoinLink onDone={finish} onCancel={onBack} onRecoveryKey={() => setMode("add")} />
-          <Button label="I don’t have my other devices" variant="text" onPress={() => setMode("recover")} />
+          <Button label={t.sync.noOtherDevices} variant="text" onPress={() => setMode("recover")} />
         </>
       ) : (
         <SyncAccountFlow mode={mode} onDone={finish} onCancel={() => setMode("link")} onSwitch={(m) => setMode(m === "link" ? "link" : m === "start-over" ? "start-over" : "recover")} />

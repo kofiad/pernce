@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { bytesEqual } from "./bytes";
-import { enc, EncReader, uuid } from "./enc";
+import { enc, encList, EncReader, uuid, type EncField } from "./enc";
 import { isSyncHlc, SYNC_COLLECTIONS, type SyncCollection } from "./sync";
 import { sha256 } from "./sha256";
 import { compareStateKeys, encodeStateEntry, parseStateEntry, type StateEntry } from "./syncDigest";
@@ -19,6 +19,8 @@ export const RELAY_LIMITS = {
   batchTtlMs: 30 * 24 * 3_600_000,
   handoffChunkBytes: 512 * 1024,
   handoffBytes: 16 * 1024 * 1024,
+  /** what a handoff's snapshot may decompress to */
+  snapshotBytes: 128 * 1024 * 1024,
   /** an unfinished handoff blocks other sources for this long */
   handoffClaimMs: 10 * 60_000,
   handoffTtlMs: 7 * 24 * 3_600_000,
@@ -177,32 +179,25 @@ export type Snapshot = {
   state: StateEntry[] | null;
 };
 
-/** Snapshots are padded (with the seal) to a power of two from 64 KiB, so
- * the relay learns the size only to within a factor of two. */
+/** The snapshot itself, before the device compresses it (packSnapshot). */
 export function encodeSnapshot(s: Snapshot): Uint8Array {
   const chains = [...s.chains].sort((a, b) => (a.deviceId < b.deviceId ? -1 : a.deviceId > b.deviceId ? 1 : 0));
   for (let i = 1; i < chains.length; i++) if (chains[i].deviceId === chains[i - 1].deviceId) throw new Error("Duplicate sender in chain map");
   const state = s.state ?? [];
   for (let i = 1; i < state.length; i++) if (compareStateKeys(state[i - 1], state[i]) >= 0) throw new Error("State entries aren't sorted and unique");
-  const fields = [
-    s.seq,
-    chains.length,
-    ...chains.flatMap((c) => [uuid(c.deviceId), c.deviceSeq, c.hash]),
-    s.records.length,
-    ...s.records.map(encodeRecord),
-    s.state !== null,
-    state.length,
-    ...state.map(encodeStateEntry),
-  ] as const;
-  const bare = enc("pernce-snapshot-v2", ...fields, null).length;
-  let sealed = 64 * 1024;
-  while (sealed < bare + SEAL_OVERHEAD) sealed *= 2;
-  const target = sealed - SEAL_OVERHEAD;
-  return enc("pernce-snapshot-v2", ...fields, new Uint8Array(target - bare));
+  // One field per row, so no spreading: a long history has more rows than
+  // a call can take arguments.
+  const fields: EncField[] = [s.seq, chains.length];
+  for (const c of chains) fields.push(uuid(c.deviceId), c.deviceSeq, c.hash);
+  fields.push(s.records.length);
+  for (const r of s.records) fields.push(encodeRecord(r));
+  fields.push(s.state !== null, state.length);
+  for (const e of state) fields.push(encodeStateEntry(e));
+  return encList("pernce-snapshot-v3", fields);
 }
 
 export function parseSnapshot(bytes: Uint8Array): Snapshot {
-  const r = new EncReader(bytes, "pernce-snapshot-v2");
+  const r = new EncReader(bytes, "pernce-snapshot-v3");
   const seq = r.u64();
   const m = r.count(RELAY_LIMITS.chainSenders);
   const chains: ChainMapEntry[] = [];
@@ -223,9 +218,49 @@ export function parseSnapshot(bytes: Uint8Array): Snapshot {
     if (i > 0 && compareStateKeys(state[i - 1], e) >= 0) throw new Error("State entries aren't sorted and unique");
     state.push(e);
   }
-  r.bytesField(); // padding
   r.end();
   return { seq, chains, records, state: complete ? state : null };
+}
+
+const PACK_LABEL = "pernce-snapshot-pack-v1";
+const MIN_SEALED_SNAPSHOT = 64 * 1024;
+
+/** The sealed size a snapshot is padded to: at least 64 KiB, then the next
+ * eighth of a power of two (…, 8, 9, 10, … 16, 18, 20 MiB). The relay learns
+ * the size only roughly, and padding adds at most an eighth. */
+export function paddedSnapshotSize(sealed: number): number {
+  if (sealed <= MIN_SEALED_SNAPSHOT) return MIN_SEALED_SNAPSHOT;
+  let power = MIN_SEALED_SNAPSHOT;
+  while (power * 2 < sealed) power *= 2;
+  const step = power / 8;
+  return Math.ceil(sealed / step) * step;
+}
+
+export type PackedSnapshot = {
+  /** length of the encodeSnapshot bytes */
+  size: number;
+  /** those bytes, as a raw DEFLATE stream */
+  deflated: Uint8Array;
+};
+
+/** What a handoff seals: the compressed snapshot, padded. Compressing is
+ * the device's job (core has no dependencies). */
+export function packSnapshot(p: PackedSnapshot): Uint8Array {
+  if (p.size < 1 || p.size > RELAY_LIMITS.snapshotBytes) throw new Error("Bad snapshot size");
+  const bare = enc(PACK_LABEL, p.size, p.deflated, null).length;
+  return enc(PACK_LABEL, p.size, p.deflated, new Uint8Array(paddedSnapshotSize(bare + SEAL_OVERHEAD) - SEAL_OVERHEAD - bare));
+}
+
+/** Refuses a declared size above the cap. The reader must also stop
+ * decompressing at `size`, since the stream may hold more. */
+export function unpackSnapshot(bytes: Uint8Array): PackedSnapshot {
+  const r = new EncReader(bytes, PACK_LABEL);
+  const p = { size: r.u64(), deflated: r.bytesField() };
+  const padding = r.bytesField();
+  r.end();
+  if (p.size < 1 || p.size > RELAY_LIMITS.snapshotBytes) throw new Error("Bad snapshot size");
+  if (padding.some((x) => x !== 0)) throw new Error("Bad snapshot padding");
+  return p;
 }
 
 export const snapshotAad = (handoffId: string) => enc("pernce-snapshot-aad-v1", uuid(handoffId));

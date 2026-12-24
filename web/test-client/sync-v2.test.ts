@@ -16,168 +16,24 @@ import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 import { describe, test } from "node:test";
 import { and, eq } from "drizzle-orm";
-import { createTestDb } from "../../mobile/src/data/test-utils";
-import { getProfile, setupPlaceholderProfile, setupProfile, updateProfile } from "../../mobile/src/data/profile";
+import { getProfile, setupPlaceholderProfile, updateProfile } from "../../mobile/src/data/profile";
 import { categories as categoriesTable, profile as profileTable } from "../../mobile/src/db/schema";
+import { HandoffTooBig } from "../../mobile/src/sync/v2/snapshot";
 import { createAccount, listAccounts, updateAccount } from "../../mobile/src/data/accounts";
-import type { DB } from "../../mobile/src/data/db";
-import { newBoxKey, openFrom, sealTo, setRandomSource, type BoxKey } from "../../mobile/src/sync/keys";
-import { SyncV2Api } from "../../mobile/src/sync/v2/api";
-import type { AdminKey, DeviceKeys, V2Context, V2SecretStore } from "../../mobile/src/sync/v2/context";
-import { rawSecretStore } from "../../mobile/src/sync/v2/rawDeviceKeys";
+import { sealTo } from "../../mobile/src/sync/keys";
 import { webCryptoSecretStore } from "../../mobile/src/lib/webDeviceKeys";
 import * as acct from "../../mobile/src/sync/v2/account";
 import { runSyncV2 } from "../../mobile/src/sync/v2/engine";
-import { getCursor, getScheduledStartOverAt, getTrust, getV2State, getV2Status, handoffWanted, setScheduledStartOverAt, setV2State } from "../../mobile/src/sync/v2/store";
+import { getCursor, getScheduledStartOverAt, getTrust, getV2State, getV2Status, handoffWanted, setV2State } from "../../mobile/src/sync/v2/store";
 import { KeysExpired, KeysUntrusted } from "../../mobile/src/sync/v2/trust";
 import { digestAt, getDigest, stateKnown } from "../../mobile/src/sync/v2/digest";
 import { syncAccounts, syncBatches, syncDevices, syncHandoffChunks, syncHandoffs } from "../src/db/schema";
 import { pruneSync } from "../src/cron";
 import { testApp, type TestApp } from "../test/helpers";
+import { device, fakeIdb, names, sync, webAdmin, type Device } from "./helpers";
 
-setRandomSource((n) => webcrypto.getRandomValues(new Uint8Array(n)));
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-
-/** A phone's admin key: a separate X25519 key; `declined` stands in for the
- * user cancelling the OS unlock. The web's is its box key, opened without
- * asking. */
-function phoneAdmin(): AdminKey & { declined: boolean; prompts: number } {
-  let key: BoxKey | null = null;
-  return {
-    silent: false,
-    declined: false,
-    prompts: 0,
-    async create() {
-      key = newBoxKey();
-      return key.pub;
-    },
-    async open(sealed, aad) {
-      this.prompts++;
-      if (this.declined || !key) return null;
-      return openFrom(key, sealed, aad);
-    },
-    async clear() {
-      key = null;
-    },
-  };
-}
-
-function webAdmin(getDevice: () => Promise<DeviceKeys | null>): AdminKey {
-  return {
-    silent: true,
-    async create(boxPub) {
-      return boxPub;
-    },
-    async open(sealed, aad) {
-      const d = await getDevice();
-      return d ? d.open(sealed, aad) : null;
-    },
-    async clear() {},
-  };
-}
-
-/** A minimal in-memory IndexedDB, enough for webDeviceKeys.ts: one database
- * name per test device, so web devices use the real non-extractable
- * WebCrypto key store (Node has Ed25519 and X25519, not IndexedDB). Like
- * Safari's, it reads a record holding an X25519 key back as null. */
-function installFakeIndexedDb() {
-  const dbs = new Map<string, Map<string, unknown>>();
-  let current = "default";
-  let keepsX25519 = false;
-  const hasX25519 = (v: unknown) => Object.values(v ?? {}).some((x) => x instanceof CryptoKey && x.algorithm.name === "X25519");
-  const request = <T>(fn: () => T) => {
-    const req: { result?: T; onsuccess?: () => void; onerror?: () => void; error?: unknown } = {};
-    queueMicrotask(() => {
-      req.result = fn();
-      req.onsuccess?.();
-    });
-    return req;
-  };
-  (globalThis as unknown as { indexedDB: unknown }).indexedDB = {
-    open() {
-      const name = current;
-      if (!dbs.has(name)) dbs.set(name, new Map());
-      const data = dbs.get(name)!;
-      const db = {
-        createObjectStore() {},
-        close() {},
-        transaction() {
-          const tx: { oncomplete?: () => void; objectStore: () => unknown } = {
-            objectStore: () => ({
-              get: (k: string) => request(() => (keepsX25519 || !hasX25519(data.get(k)) ? data.get(k) : null)),
-              put: (v: unknown, k: string) => request(() => void data.set(k, v)),
-              delete: (k: string) => request(() => void data.delete(k)),
-            }),
-          };
-          setTimeout(() => tx.oncomplete?.(), 0);
-          return tx;
-        },
-      };
-      return request(() => db);
-    },
-  };
-  return {
-    use: (name: string) => void (current = name),
-    record: () => dbs.get(current)?.get("device") as Record<string, CryptoKey | Uint8Array>,
-    /** As Chrome and Firefox do. */
-    keepX25519: (keeps: boolean) => void (keepsX25519 = keeps),
-  };
-}
-const fakeIdb = installFakeIndexedDb();
-
-type Device = { name: string; ctx: V2Context; db: DB; admin: AdminKey };
-
-/** `ip`: the address the server's rate limits (shared by the whole file) see. */
-async function device(t: TestApp, name: string, platform: "ios" | "android" | "web", ip?: string): Promise<Device> {
-  const db = await createTestDb();
-  setupProfile(db, { name, baseCurrency: "USD" });
-  let secrets: V2SecretStore;
-  if (platform === "web") {
-    // Each web device gets its own key database; the store is selected per call.
-    const store = webCryptoSecretStore((getDevice) => webAdmin(getDevice));
-    const scoped = <T>(fn: () => Promise<T>) => {
-      fakeIdb.use(name);
-      return fn();
-    };
-    secrets = {
-      admin: store.admin,
-      getDevice: () => scoped(() => store.getDevice()),
-      newDevice: async () => {
-        const d = await scoped(() => store.newDevice());
-        return { ...d, save: () => scoped(() => d.save()) };
-      },
-      clearDevice: () => scoped(() => store.clearDevice()),
-    };
-  } else {
-    let json: string | null = null;
-    secrets = rawSecretStore({ load: async () => json, save: async (j) => void (json = j) }, phoneAdmin());
-  }
-  const api: SyncV2Api = new SyncV2Api({
-    baseUrl: () => "https://sync.test",
-    signer: async () => {
-      const d = await secrets.getDevice();
-      return d ? { deviceId: d.deviceId, sign: (m) => d.sign(m) } : null;
-    },
-    fetch: ((url: string, init?: RequestInit) => {
-      const headers = new Headers(init?.headers);
-      if (ip) headers.set("x-forwarded-for", ip);
-      return t.app.request(url, { ...init, headers }, { SESSION_SECRET: "test-session-secret" });
-    }) as typeof fetch,
-    now: () => t.clock.now,
-    // As the app wires it (src/lib/syncV2.ts): a scheduled start over (D6).
-    onState: (state) => setScheduledStartOverAt(db, state.startOverAt ?? null),
-  });
-  const ctx: V2Context = { db, api, platform, deviceName: name, now: () => t.clock.now, secrets };
-  return { name, ctx, db, admin: secrets.admin };
-}
-
-const names = (d: Device) => listAccounts(d.db).map((a) => a.name).sort();
-async function sync(d: Device, foreground = true) {
-  const r = await runSyncV2(d.ctx, { foreground });
-  assert.ok(r.ok, `${d.name}: ${!r.ok ? r.error : ""}`);
-  return r;
-}
 
 describe("sync v2 client against the real server", async () => {
   const t = await testApp();
@@ -760,6 +616,42 @@ test("devices that each bring a history of several batches keep syncing and end 
   assert.deepEqual(names(A), names(B));
   assert.equal(getCursor(A.db), getCursor(B.db));
   assert.deepEqual(getDigest(A.db), getDigest(B.db));
+});
+
+test("a failed handoff doesn't hold back this device's own changes (#87)", async () => {
+  const t = await testApp();
+  const email = "failed-handoff@example.com";
+  const A = await device(t, "Answering iPhone", "ios", "203.0.113.88");
+  const add = (name: string) => createAccount(A.db, { name, type: "cash", currency: "USD", color: "primary", openingBalance: 0 });
+  add("Before");
+  await acct.startCreateAccount(A.ctx, email);
+  await acct.finishCreateAccount(A.ctx, email, t.lastCode(email));
+  await sync(A);
+
+  const { api } = A.ctx;
+  const createHandoff = api.createHandoff;
+  /** Adds an account while answering fails with `e`; returns the sync's error. */
+  const pushesDespite = async (e: Error) => {
+    api.createHandoff = () => Promise.reject(e);
+    add(e.message);
+    const before = getCursor(A.db);
+    const r = await runSyncV2(A.ctx, { foreground: true });
+    assert.ok(getCursor(A.db) > before, "the change went out");
+    assert.equal(getV2Status(A.db).outbox, 0);
+    return r.ok ? null : r.error;
+  };
+  api.createHandoff = () => Promise.reject(new Error("boom"));
+  const B = await device(t, "New tablet", "android", "203.0.113.88");
+  const { qr, pending } = await acct.startLink(B.ctx);
+  await acct.approveLink(A.ctx, await acct.readScannedRequest(A.ctx, qr)); // linked all the same
+  await acct.confirmJoin(B.ctx, (await acct.pollLink(B.ctx, pending))!);
+  assert.equal(await pushesDespite(new Error("boom")), "boom");
+  assert.equal(await pushesDespite(new HandoffTooBig()), "This device's data is too large to send to New tablet. Your changes still sync.");
+
+  api.createHandoff = createHandoff;
+  assert.equal((await sync(A)).handoffs, 1, "the request was still open");
+  await sync(B);
+  assert.deepEqual(names(B), names(A));
 });
 
 // Two browsers and no phone (#77): the second joins with the recovery key,

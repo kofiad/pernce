@@ -7,6 +7,7 @@ import { postHead, rotate, rotationDue } from "./account";
 import { nowOf, type V2Context } from "./context";
 import { fromBase64, parseDeviceList } from "@pernce/core";
 import { answerHandoff, askForHandoff, drainOutbox, everyoneWaits, fillOutbox, importHandoff, keepAskingForHandoff, pullAll, stopWaitingIfAlone } from "./relay";
+import { HandoffTooBig } from "./snapshot";
 import { getTrust, getV2Account, getV2State, handoffWanted, recordV2Result, setV2State, setUntrusted } from "./store";
 import { adoptKeys, DeviceOut, KeysExpired, KeysUntrusted, requireTrust } from "./trust";
 
@@ -57,13 +58,20 @@ async function syncOnce(ctx: V2Context, opts: { foreground: boolean }): Promise<
   }
   let pulled = await pullAll(ctx, secrets);
   let handoffs = 0;
+  let unanswered: { target: string; error: unknown } | null = null;
   const page = pulled.page;
   // A device waiting for a handoff doesn't trust its own state enough to
   // hand it to another (two diverged devices would swap states), unless
   // nobody is left who could do better.
   if (page && !pulled.gap && !pulled.expired && (!handoffWanted(ctx.db) || everyoneWaits(ctx.db, page))) {
     for (const target of page.handoffRequests) {
-      if (target !== secrets.deviceId && (await answerHandoff(ctx, secrets, pulled.bundle, target))) handoffs++;
+      if (target === secrets.deviceId) continue;
+      try {
+        if (await answerHandoff(ctx, secrets, pulled.bundle, target)) handoffs++;
+      } catch (error) {
+        // Reported at the end: this device's own changes still go out (#87).
+        unanswered ??= { target, error };
+      }
     }
   }
   stopWaitingIfAlone(ctx.db);
@@ -98,6 +106,10 @@ async function syncOnce(ctx: V2Context, opts: { foreground: boolean }): Promise<
   }
   await postHead(ctx, secrets);
   if (tooLarge > 0) throw new Error(`${tooLarge} change${tooLarge === 1 ? " is" : "s are"} too large to sync (very long notes?).`);
+  if (unanswered) {
+    if (!(unanswered.error instanceof HandoffTooBig)) throw unanswered.error;
+    throw new Error(`This device's data is too large to send to ${deviceName(ctx, unanswered.target)}. Your changes still sync.`);
+  }
   if (pulled.expired) throw new Error("This device was away too long. It's catching up from another device.");
   if (pulled.gap) throw new Error("Some changes from another device are missing. Retrying.");
   if (divergent.length > 0) {

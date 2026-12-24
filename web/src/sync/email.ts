@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import type { TLSSocket } from "node:tls";
 import { SyncHttpError } from "./errors";
 
 export type EmailMessage = { subject: string; text: string };
@@ -22,8 +23,7 @@ export type MailEnv = {
  * (NODE_ENV=development, which `pnpm run dev` sets) prints the email to the
  * server log instead, and everything else refuses (503) rather than pretend
  * a code was sent. nodemailer is loaded on first send, so hosts that never
- * mail don't pay for it at start-up. On Workers the SMTP connection is
- * untested (docs/web-deployment.md, "Email on Workers"). */
+ * mail don't pay for it at start-up. */
 export function smtpMailer(env: MailEnv): Mailer {
   return async (to, { subject, text }) => {
     const user = env.SMTP_USER;
@@ -37,13 +37,11 @@ export function smtpMailer(env: MailEnv): Mailer {
     }
     try {
       const { createTransport } = await import("nodemailer");
+      const host = env.SMTP_HOST || "smtp.gmail.com";
       const port = Number(env.SMTP_PORT) || 465;
-      const transport = createTransport({
-        host: env.SMTP_HOST || "smtp.gmail.com",
-        port,
-        secure: port === 465,
-        auth: { user, pass },
-      });
+      const secure = port === 465;
+      const connection = secure ? await connectTls(host, port) : undefined;
+      const transport = createTransport({ host, port, secure, connection, secured: secure, auth: { user, pass } });
       // Gmail rewrites any other From address to the account's own.
       await transport.sendMail({ from: `Pernce <${user}>`, to, subject, text });
     } catch (err) {
@@ -51,6 +49,30 @@ export function smtpMailer(env: MailEnv): Mailer {
       throw new SyncHttpError(503, "email_unavailable", "Couldn't send the email. Try again shortly.");
     }
   };
+}
+
+const CONNECT_TIMEOUT_MS = 15_000;
+
+/** A TLS connection made by host name. nodemailer looks the name up and
+ * connects to the address, which Workers refuse for TLS
+ * (docs/web-deployment.md, "Email on Workers"). */
+async function connectTls(host: string, port: number): Promise<TLSSocket> {
+  const { connect } = await import("node:tls");
+  return new Promise((resolve, reject) => {
+    const socket = connect({ host, port, servername: host });
+    const fail = (err: Error) => {
+      clearTimeout(timer);
+      socket.destroy();
+      reject(err);
+    };
+    const timer = setTimeout(() => fail(new Error(`No answer from ${host}:${port}`)), CONNECT_TIMEOUT_MS);
+    socket.once("error", fail);
+    socket.once("secureConnect", () => {
+      clearTimeout(timer);
+      socket.off("error", fail);
+      resolve(socket);
+    });
+  });
 }
 
 export function verifyEmailMessage(code: string): EmailMessage {

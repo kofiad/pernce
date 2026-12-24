@@ -464,7 +464,15 @@ export async function approveLink(ctx: V2Context, link: LinkToApprove, opts: { r
     setTrust(ctx.db, withList(trust, signed, list));
     // History for the new device (4.11): this device is here now.
     const pulled = await pullAll(ctx, secrets);
-    if (!pulled.gap && !pulled.expired) await answerHandoff(ctx, secrets, pulled.bundle, entry.id);
+    if (!pulled.gap && !pulled.expired) {
+      try {
+        await answerHandoff(ctx, secrets, pulled.bundle, entry.id);
+      } catch (e) {
+        // The device is linked and its request stays open: the next sync
+        // answers it, or says why it can't (#87).
+        console.warn("Sync: couldn't send the history to the new device", e);
+      }
+    }
     if (remove.size > 0) await rotateWithSeed(ctx, secrets, seed, {});
     notifyChange();
     return;

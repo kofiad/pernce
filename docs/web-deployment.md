@@ -222,10 +222,11 @@ a caller can forge through Cloudflare.
 
 Sign-up and reset codes go out through Gmail SMTP with nodemailer, which
 connects over TCP/TLS. It is bundled into the Worker (482 KiB raw) and
-loaded on first send, but **no SMTP send has been tested from workerd**:
-Workers' `node:net`/`node:tls` support and Cloudflare's outbound connection
-rules might not allow it. Test it with `wrangler dev` (which uses workerd)
-and real Gmail credentials before relying on it. If it fails, replace the
+loaded on first send. nodemailer connects to the address it looked up, and
+workerd refuses TLS to an IP address, so `src/sync/email.ts` opens the
+connection itself, by name (port 465 only). Connecting to Gmail this way
+works from local workerd (2026-12-23); **a real send from the deployed
+Worker still has to be tested** before launch. If it fails, replace the
 mailer in `web/src/sync/email.ts` (a `Mailer` is one async function) with an
 HTTPS email API call (Resend, Brevo...); `createSyncContext` is the only
 place it is chosen. Without `SMTP_USER`/`SMTP_PASSWORD` the Worker answers
@@ -484,8 +485,6 @@ Putting sync live (#38):
      silent wake push (#32) actually reaching another phone after a batch
      (it needs the EAS push credentials and a native build; iOS delivery is
      best-effort);
-   - **sync screens in French**: they're English only
-     (`mobile/src/components/Sync*.tsx`), written when one person used them;
    - **sign-up cap**: `SYNC_MAX_USERS` is 100; raise it when the launch
      needs more (a redeploy);
    - **privacy notice**: check `/privacy` covers the relay (an email

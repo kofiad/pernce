@@ -8,7 +8,9 @@ import { AppState, Platform } from "react-native";
 import { fromBase64, toBase64 } from "@pernce/core";
 import { notifyChange, subscribeChanges } from "../data/changes";
 import { getMeta, setMeta } from "../data/meta";
+import { languageFor } from "../data/preferences";
 import { db } from "../db/client";
+import { MESSAGES, translateError, type Messages } from "../i18n";
 import { boxKeyFromSecret, newBoxKey, openFrom, setRandomSource } from "../sync/keys";
 import { hasOutbox } from "../sync/outbox";
 import { clearV1SyncState, getServer } from "../sync/state";
@@ -88,7 +90,7 @@ const phoneAdmin: AdminKey = {
     await SecureStore.setItemAsync(ADMIN_KEY, toBase64(key.secret), {
       keychainAccessible: protectedByUnlock ? SecureStore.WHEN_PASSCODE_SET_THIS_DEVICE_ONLY : SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
       requireAuthentication: protectedByUnlock,
-      authenticationPrompt: "Protect your sync with this phone's unlock",
+      authenticationPrompt: MESSAGES[languageFor()].sync.protectPrompt,
     });
     setMeta(db, ADMIN_UNPROTECTED, protectedByUnlock ? null : "1");
     setMeta(db, ADMIN_LOST, null);
@@ -101,7 +103,7 @@ const phoneAdmin: AdminKey = {
       raw = await SecureStore.getItemAsync(ADMIN_KEY, {
         keychainAccessible: unprotected ? SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY : SecureStore.WHEN_PASSCODE_SET_THIS_DEVICE_ONLY,
         requireAuthentication: !unprotected,
-        authenticationPrompt: reason,
+        authenticationPrompt: translateError(reason, MESSAGES[languageFor()]),
       });
     } catch (e) {
       // Android invalidates the key when the fingerprints change.
@@ -164,11 +166,12 @@ function signLock(): (<T>(fn: () => Promise<T>) => Promise<T>) | undefined {
 
 /** "Chrome on Mac", "Safari on iPhone", or the phone's own name. */
 function deviceName(): string {
-  if (Platform.OS !== "web") return Constants.deviceName ?? (Platform.OS === "ios" ? "iPhone" : "Android phone");
+  const t = MESSAGES[languageFor()].sync;
+  if (Platform.OS !== "web") return Constants.deviceName ?? (Platform.OS === "ios" ? "iPhone" : t.androidPhone);
   const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
-  const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
-  const os = /iPhone|iPad/.test(ua) ? "iPhone" : /Mac OS X/.test(ua) ? "Mac" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "the web";
-  return `${browser} on ${os}`;
+  const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : t.browser;
+  const os = /iPhone|iPad/.test(ua) ? "iPhone" : /Mac OS X/.test(ua) ? "Mac" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : t.theWeb;
+  return t.browserOn(browser, os);
 }
 
 export const serverUrl = () => getV2Account(db)?.server || getServer(db) || DEFAULT_SYNC_SERVER || null;
@@ -295,13 +298,13 @@ export function useSyncTriggers(state: string) {
 }
 
 /** "5 min ago" for the last sync time. */
-export function timeAgo(iso: string | null, now = Date.now()) {
-  if (!iso) return "never";
+export function timeAgo(iso: string | null, t: Messages, now = Date.now()) {
+  if (!iso) return t.sync.never;
   const s = Math.round((now - new Date(iso).getTime()) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  return new Date(iso).toLocaleDateString();
+  if (s < 60) return t.sync.justNow;
+  if (s < 3600) return t.sync.minutesAgo(Math.floor(s / 60));
+  if (s < 86400) return t.sync.hoursAgo(Math.floor(s / 3600));
+  return new Date(iso).toLocaleDateString(t.locale);
 }
 
 /** What an encrypted backup needs from sync (lib/encryptedBackups.ts): the

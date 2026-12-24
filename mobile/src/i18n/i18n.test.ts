@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { DEFAULT_CATEGORIES, parseAmountInput } from "@pernce/core";
 import { createCategory, listCategories } from "../data/categories";
@@ -52,6 +53,33 @@ test("errors from core and the data layer are translated, values kept", async ()
   // English and unknown messages pass through.
   assert.equal(translateError(new Error("Enter an amount"), en), "Enter an amount");
   assert.equal(translateError(new Error("Something new"), fr), "Something new");
+});
+
+test("every error and unlock prompt sync can show has a French text", () => {
+  const read = (name: string) => readFileSync(new URL(`../sync/v2/${name}.ts`, import.meta.url), "utf8");
+  const source = ["account", "engine", "trust", "api"].map(read).join("\n");
+  const found = [
+    ...source.matchAll(/(?:new Error|super|new SyncV2Error)\((?:\d+, "\w+", )?"([^"]+)"\)/g),
+    ...source.matchAll(/(?:requireSeed\(ctx, secrets, |reason: |reason \?\? )"([A-Z][^"]+)"/g),
+    ...source.matchAll(/super\(.*\? ("[^"]+") : ("[^"]+")\)/g),
+  ].flatMap((m) => m.slice(1).map((text) => text.replace(/^"|"$/g, "")));
+  assert.ok(found.length > 30, `found only ${found.length}`);
+  // The ones with a value in them, and the server's own.
+  const others = [
+    'Link "Pixel"',
+    "Offline. Changes will sync when you're back online.",
+    "1 change is too large to sync (very long notes?).",
+    "3 changes are too large to sync (very long notes?).",
+    "This device's data is too large to send to Pixel. Your changes still sync.",
+    "The synced data on this device differs from Pixel. Fetching a fresh copy from another device.",
+    "The synced data on Pixel differs from this device. It's fetching a fresh copy.",
+    "This account already has 8 devices. Log one out in Linked devices first.",
+    "The sync server answered 500.",
+    "Your sync storage is full. Wait for older changes to expire.",
+    "This server isn't taking new sign-ups right now.",
+    "Another device is syncing right now. Try again in a moment.",
+  ];
+  for (const message of [...found, ...others]) assert.notEqual(translateError(message, fr), message, message);
 });
 
 test("dates follow the language", () => {

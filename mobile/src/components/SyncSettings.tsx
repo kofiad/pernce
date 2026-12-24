@@ -2,38 +2,38 @@
 import { router } from "expo-router";
 import { db } from "../db/client";
 import { useData } from "../lib/hooks";
+import { useT } from "../lib/i18n";
 import { syncV2, timeAgo } from "../lib/syncV2";
 import { useTheme } from "../lib/theme";
 import { forget } from "../sync/v2/account";
 import { getV2Status } from "../sync/v2/store";
 import { Dot, Group, GroupLabel, Inline, Row, T } from "./ui";
 
-/** Settings' Sync group (M23). English only, like the other sync screens,
- * which were written for the personal build; translating them is still to
- * do (docs/web-deployment.md, "Owner checklist"). */
+/** Settings' Sync group (M23). */
 export function SyncSettingsGroup() {
   const { c } = useTheme();
+  const t = useT();
   const sync = useData(getV2Status);
   const failing = sync.state === "on" && sync.lastError !== null;
   const value =
     sync.state === "off" ? (
-      "Off"
+      t.sync.off
     ) : (
       <Inline gap={6}>
         <Dot color={failing ? c.negative : sync.state === "on" ? c.positive : sync.state === "keys_expired" ? c.warning : c.negative} />
         <T variant="row" color={c.stone}>
-          {failing ? "Couldn’t sync" : sync.state === "on" ? timeAgo(sync.lastSyncAt) : sync.state === "keys_expired" || sync.state === "keys_untrusted" ? "Paused" : "Logged out"}
+          {failing ? t.sync.couldntSync : sync.state === "on" ? timeAgo(sync.lastSyncAt, t) : sync.state === "keys_expired" || sync.state === "keys_untrusted" ? t.sync.paused : t.sync.loggedOut}
         </T>
       </Inline>
     );
   return (
     <>
-      <GroupLabel>Sync</GroupLabel>
+      <GroupLabel>{t.sync.title}</GroupLabel>
       <Group>
-        <Row icon="cloud" title="Sync" value={value} onPress={() => router.push("/sync")} />
+        <Row icon="cloud" title={t.sync.title} value={value} onPress={() => router.push("/sync")} />
       </Group>
       <T variant="caption" color={c.stone} style={{ marginTop: 8 }}>
-        Free and end-to-end encrypted. The server can’t read your data.
+        {t.sync.settingsNote}
       </T>
     </>
   );

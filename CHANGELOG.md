@@ -59,6 +59,9 @@ release pages are not public.
   script also checks the built app's libraries fit together before it
   installs (`mobile/scripts/check-ios-symbols.sh`).
 
+- **Sync in French**: its screens, errors and unlock prompts, which were in
+  English only. The emails the server sends still are.
+
 ### Changed
 
 - **License: AGPL-3.0-only.** Pernce moves from Apache-2.0 to the GNU
@@ -106,6 +109,14 @@ release pages are not public.
 
 ### Fixed
 
+- Sync server: emails couldn't be sent from Cloudflare Workers, which don't
+  allow the mailer's TLS connection by IP address. It now connects by name.
+- **Large histories can be sent to a new device** (#87). Above about 25,000
+  transactions the copy was too big to send: the new device waited forever,
+  and the one answering stopped uploading its own changes. The copy is now
+  compressed (30,000 transactions take about 3 MB), and a device that can't
+  answer keeps syncing and says why. **Update every linked device:** older
+  builds and this one can't read each other's copies.
 - **A second browser can join sync without a phone** (#77): "Use your
   recovery key" on the Sync page and under the link code adds it with an
   email code and the recovery key, and keeps your other devices linked.
