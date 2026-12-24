@@ -25,8 +25,8 @@ The web app is installable as an iPhone PWA (Share, Add to Home Screen),
 which replaces the 7-day sideload refresh; see `mobile/README.md`, "Web".
 
 The personal instance (pernce.vercel.app, on Vercel and Turso) is retired
-(#99): nothing in the repo builds or deploys it any more. Taking the live
-one down is the "Takedown checklist" below.
+(#99): its Vercel project and database were deleted on 2026-12-24, and
+nothing in the repo builds or deploys it any more.
 
 ## The plan (decided 2026-10-21, revised 2026-11-18)
 
@@ -340,7 +340,7 @@ repo root:
 
 All external steps are yours. 1 to 5 are done: pernce.com and its `www`
 redirect are live. They're kept for reference, and 4 is how to redeploy. 6
-is worth repeating after a deploy. 7 to 14 put sync live (#38).
+is worth repeating after a deploy. 7 to 13 put sync live (#38).
 
 **Don't redeploy pernce.com (step 4) before api.pernce.com answers (step
 11).** Since #38 the store build syncs with the API, and until it is up the
@@ -435,41 +435,6 @@ Putting sync live (#38):
     (the code arrives by email), then link a second browser or phone by its
     code, add a transaction on one and see it on the other. This is #38's
     "done when".
-14. **Take the personal instance down** (#99): the checklist below.
-
-## Takedown checklist
-
-The personal instance: the Vercel project `pernce` and its Turso database.
-Delete this section once it's done.
-
-1. **Check nothing is left there.** Every device syncs with api.pernce.com
-   (Settings → Sync), and nothing you need is only in the web app at
-   <https://pernce.vercel.app>: its data lives in the browser under that
-   address and can't be opened once the site is gone.
-2. **Back up the database.** Install the Turso CLI and log in
-   (`turso auth login`). Find `<db-name>` with `turso db list`. Then:
-
-   ```bash
-   turso db shell <db-name> .dump > ~/pernce-prod-backup.sql
-   ```
-
-   Keep a copy somewhere other than the laptop. (The server only holds
-   ciphertext and reference data; people's own data lives on their devices.)
-3. **Delete the Vercel project**, before the removal is merged: without
-   `web/vercel.json` its next deploy fails or publishes something broken.
-   Settings → General → Delete Project. This removes the deployments, the
-   `*.vercel.app` URL, both crons, the env vars and the GitHub link.
-4. **Delete the Turso database** (`turso db destroy <db-name>`). This is
-   permanent.
-5. **Google sign-in** (only if Drive backups were set up for it): remove
-   `pernce.vercel.app` from the authorized domains, JavaScript origins and
-   redirect URIs of the Google Cloud project.
-6. **Clean up locally**: `web/.env.turso`, `web/.env.local` (a Vercel token),
-   the `.vercel/` folders, and a `SYNC_URL` in `mobile/.env.local` that
-   still names pernce.vercel.app (local phone builds read it).
-
-Not affected: the apps' local data (offline-first), and CI (`db:verify` runs
-on in-memory libSQL).
 
 ## History
 
