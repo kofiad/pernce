@@ -126,6 +126,8 @@ permission prompts, are in English only.
 - **Android app crashing on open** in release builds made with the background
   sync task: the build removed the constructor of WorkManager's database
   class. A build rule keeps it now (`mobile/plugins/withRoomKeepRule.js`).
+- Phones couldn't scan the link code off a computer screen: it was too small.
+  It's now about twice the size, with fewer, larger squares.
 - The backup reminder said "iCloud Drive" on Android and the web, where
   backups go to Google Drive.
 - Sync server: emails couldn't be sent from Cloudflare Workers, which don't
