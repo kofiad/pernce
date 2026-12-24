@@ -86,5 +86,6 @@ pnpm run build               # type-check of the server: tsc --noEmit
 pnpm run build:worker        # wrangler deploy --dry-run: bundle size, no login
 pnpm run build:store-app     # landing page + store app under /app -> public-store/
 pnpm run build:store-worker  # wrangler dry run of the pernce.com Worker
+pnpm run deploy:store-app    # the guarded pernce.com deploy (owner); --dry-run for all but the upload
 pnpm run test:site           # Playwright, needs build:store-app first
 ```

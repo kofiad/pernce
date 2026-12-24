@@ -45,7 +45,7 @@ Follow the full checklist and caveats in
 4. Build and deploy the store web app:
 
    ```bash
-   pnpm run build:store-app && pnpm --filter @pernce/web deploy:store-app
+   pnpm --filter @pernce/web deploy:store-app
    ```
 
 5. Verify the landing page at `/`, the app at `/app/` with its cross-origin

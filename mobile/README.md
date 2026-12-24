@@ -269,10 +269,9 @@ project):
    android`). Nothing from it goes in the app: Google matches the app by
    package and certificate.
 5. Set `GOOGLE_WEB_CLIENT_ID` wherever the app is built: `mobile/.env.local`
-   for local builds, EAS environment variables for phone builds, and the
-   environment of `build:store-app` (pernce.com) for the web export. It's public (it ships in the app), not a secret.
-   After changing it, export with `--clear` once: Metro can keep the old
-   app config in its cache.
+   for local builds, EAS environment variables for phone builds, and
+   `web/pernce.com.env` for pernce.com. It's public (it ships in the app),
+   not a secret.
 
 ### Passkeys (#37)
 
@@ -311,8 +310,8 @@ stays mandatory: it's the only way in if the passkey is lost.
   whoever controls the account controls both.
 
 **Owner's steps, passkeys** (pernce.com's `/.well-known/` files are written
-by `web/scripts/well-known.mjs` during `build:store-app`; set these in its
-environment):
+by `web/scripts/well-known.mjs` during `build:store-app`, from its environment;
+`deploy:store-app` takes `ANDROID_CERT_SHA256` from `web/pernce.com.env`):
 
 1. `APPLE_TEAM_ID` (default `JMM68997D7`) and `APP_ID` (default
    `com.pernce.app`) give `apple-app-site-association`

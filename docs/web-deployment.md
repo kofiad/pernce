@@ -12,8 +12,7 @@ including the public API Worker._
   `/privacy` (`web/wrangler.app.jsonc`, `web/cloudflare/site-worker.ts`).
   `www.pernce.com` redirects there. Checked live on 2026-11-29. The domain is
   registered at Porkbun with its nameservers on Cloudflare. Redeploy with
-  `pnpm run build:store-app` then `pnpm --filter @pernce/web
-  deploy:store-app` (checklist below).
+  `pnpm --filter @pernce/web deploy:store-app` ("Landing page deploy" below).
 - **Public API Worker, live since 2026-12-24 (#38)**:
   the same Hono app on Workers with D1 for <https://api.pernce.com>
   (`web/wrangler.jsonc`). Every build of the app syncs with it by default
@@ -310,13 +309,27 @@ Cloudflare adds, so check the live pages after each deploy (step 4 below).
 
 ### Landing page deploy (owner)
 
-The first one is done; repeat this for each deploy. In this order, from the
-repo root:
+The first one is done; repeat this for each deploy, from the repo root:
 
-1. `pnpm run build:store-app` and `pnpm run test:site` (the same run as CI).
-2. `pnpm --filter @pernce/web build:store-worker` (dry run, no login).
-3. `pnpm --filter @pernce/web deploy:store-app` (one deploy replaces the old
-   root app, the Worker and the assets together).
+1. Optional: `pnpm --filter @pernce/web deploy:store-app --dry-run` does
+   everything below except the upload, with no login.
+2. `pnpm --filter @pernce/web deploy:store-app`
+   (`web/scripts/deploy-store-app.mjs`). One command, a few minutes. It stops
+   before uploading if a step fails:
+   - the settings are there: `GOOGLE_WEB_CLIENT_ID` (without it the site
+     loses Google Drive backups) and `ANDROID_CERT_SHA256` (Android
+     passkeys). They're in `web/pernce.com.env`; the shell wins. Neither is
+     secret;
+   - the Cloudflare account is the login's only one, or
+     `CLOUDFLARE_ACCOUNT_ID`;
+   - it builds with Metro's cache cleared, then checks that the app has
+     that client ID and `https://api.pernce.com`, and that
+     `assetlinks.json` has the fingerprints;
+   - `test:site` passes on that build.
+
+   After the upload it checks that the live site serves the new build.
+3. Plain `pnpm run build:store-app` needs none of the settings (CI, forks).
+   Never upload its output with `wrangler deploy` directly.
 4. Check with `curl -I`: `/` is 200 with no COOP/COEP; `/app` is a 301 to
    `/app/`; `/app/` and `/app/settings` are 200 with
    `Cross-Origin-Embedder-Policy: require-corp` and
@@ -360,9 +373,8 @@ app's sync screens only fail.
    account's id>` in the shell you deploy from (or add `"account_id"` to the
    wrangler configs yourself). No config sets it, so a deploy never silently
    picks another account. Do this before any `deploy` or `d1 create`.
-4. **Deploy pernce.com**: `pnpm run build:store-app`, then
-   `pnpm --filter @pernce/web deploy:store-app` (`wrangler deploy -c
-   wrangler.app.jsonc`). Its `routes` entry attaches `pernce.com` as a
+4. **Deploy pernce.com**: `pnpm --filter @pernce/web deploy:store-app`. The
+   `routes` entry in `wrangler.app.jsonc` attaches `pernce.com` as a
    Custom Domain (it creates the DNS record and certificate; it fails if the
    apex already has a conflicting CNAME record: delete that record first).
    Check it with "Landing page deploy" above.
@@ -379,8 +391,8 @@ Google Drive backups (#36, optional): the web apps back up to Drive only
 when built with `GOOGLE_WEB_CLIENT_ID`. The Google Cloud project, consent
 screen, web and Android clients, and the redirect URI
 (`https://pernce.com/app/`) are in
-[mobile/README.md](../mobile/README.md), "Backups". Then set the variable
-in the shell that runs `build:store-app` before step 4.
+[mobile/README.md](../mobile/README.md), "Backups". Its client ID is in
+`web/pernce.com.env`, which step 4 reads.
 
 Putting sync live (#38):
 
