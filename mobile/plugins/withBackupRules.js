@@ -8,7 +8,7 @@
 //
 // Left out: expo-sqlite's folder (files/SQLite, the database and its
 // journal), the `database` domain in case anything uses it, and
-// expo-secure-store's preferences (personal build: keys held by the
+// expo-secure-store's preferences (sync keys, held by the
 // Keystore, which a restore can't decrypt; its own plugin's rule, so it's
 // told not to write its own, app.config.ts). Everything else, such as other
 // preferences, is still backed up.

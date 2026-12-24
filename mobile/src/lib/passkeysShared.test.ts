@@ -59,7 +59,7 @@ test("closing the system sheet is cancelled; anything else failed", async () => 
 
 test("the relying party is pernce.com unless configured, and the page's host on localhost", () => {
   assert.equal(passkeyRpId(undefined), "pernce.com");
-  assert.equal(passkeyRpId(undefined, "pernce.vercel.app"), "pernce.com");
+  assert.equal(passkeyRpId(undefined, "app.example"), "pernce.com");
   assert.equal(passkeyRpId("money.example"), "money.example");
   assert.equal(passkeyRpId("money.example", "localhost"), "localhost");
 });

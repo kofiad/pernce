@@ -1,6 +1,6 @@
 // The public API Worker (api.pernce.com): src/worker.ts, the same Hono app as
-// the Vercel instance, with D1 instead of libSQL and Cron Triggers instead
-// of Vercel Cron. The store app syncs with it (#38); to deploy it, follow
+// the local server (src/node.ts), with D1 instead of libSQL and Cron Triggers.
+// The store app syncs with it (#38); to deploy it, follow
 // docs/web-deployment.md, "Owner checklist".
 //
 // There is deliberately NO "account_id" here: a login can see several
@@ -19,7 +19,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
   "routes": [{ "pattern": "api.pernce.com", "custom_domain": true }],
-  // Same two schedules as web/vercel.json's crons (UTC). scheduled() in
+  // The two daily jobs (UTC). scheduled() in
   // src/worker.ts matches on these exact strings (src/cron.ts).
   "triggers": { "crons": ["0 6 * * *", "30 6 * * *"] },
   "d1_databases": [
@@ -48,8 +48,7 @@
     // Origins allowed to call the API from a browser, comma-separated.
     // Add http://localhost:8081 only to test against the app's dev server.
     "ALLOWED_ORIGINS": "https://pernce.com",
-    // Sign-up cap. The personal Vercel instance uses 1; set what the public
-    // service should allow.
+    // Sign-up cap: what the public service should allow.
     "SYNC_MAX_USERS": "100",
     // The audience devices sign auth requests for (docs/sync-v2-plan.md 4.3).
     "SYNC_PUBLIC_ORIGIN": "https://api.pernce.com",

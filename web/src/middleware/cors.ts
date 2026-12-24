@@ -7,8 +7,7 @@ import type { AppEnv } from "../types";
 // web app at pernce.com talking to api.pernce.com; in development the
 // app's own server, expo start --web on http://localhost:8081).
 // ALLOWED_ORIGINS lists those origins, comma-separated; nothing is allowed
-// unless it is set, so the personal Vercel instance, whose web app is
-// same-origin, sends no CORS headers at all. Auth is a bearer token, never
+// unless it is set. Auth is a bearer token, never
 // a cookie, so no credentials are allowed.
 export function allowedOrigins(env: AppEnv): Set<string> {
   return new Set(

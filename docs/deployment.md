@@ -1,89 +1,14 @@
 # Deployment
 
-How the server and the web apps are hosted. Both hosts run the same Hono app
-from `web/`. The Vercel side (the personal instance) and the public store web app at
-pernce.com (Cloudflare) are live, and so is the API Worker the store app
-syncs with, api.pernce.com (#38). For status, free-plan measurements and the owner's checklist see
-[web-deployment.md](web-deployment.md); for local development see
-[development.md](development.md).
+How the server and the web app are hosted: on Cloudflare, from `web/`. The
+public web app at pernce.com and the API Worker it syncs with,
+api.pernce.com (#38), are live. For status, free-plan measurements and the
+owner's checklist see [web-deployment.md](web-deployment.md); for local
+development see [development.md](development.md).
 
-- [Deploying to Vercel (Hobby, free)](#deploying-to-vercel-hobby-free)
-- [Deploying to Cloudflare (pernce.com live, API ready)](#deploying-to-cloudflare-perncecom-live-api-ready)
+## Deploying to Cloudflare
 
-## Deploying to Vercel (Hobby, free)
-
-One Vercel project, `pernce` (Root Directory `web`), deploys from this repo
-on every push to `main` and serves <https://pernce.vercel.app>: the API
-(the Hono app, bundled from `web/src/node-app.ts` into `web/server.mjs`, which
-Vercel's zero-config Hono support runs as a function) and the personal web app at every other path. Keep
-**Include source files outside of the Root Directory** on: the build needs
-`core/` and `mobile/`.
-
-`web/vercel.json` sets the build:
-
-- **Install**: production-only installs (`pnpm install --frozen-lockfile
-  --prod`) in `web/` (the root pnpm workspace) and then in `mobile/`, which
-  has its own lockfile (it isn't in the workspace). Vercel uses the pnpm
-  version in `packageManager` only with Corepack on, so the project sets
-  the `ENABLE_EXPERIMENTAL_COREPACK=1` environment variable.
-- **Build**: `pnpm run build:app` (the personal web export,
-  `SYNC_URL=same-origin pnpm exec expo export -p web`, written into
-  `web/public/`, which is git-ignored), then `pnpm run build`
-  (a type-check of the server, then esbuild bundles it into `web/server.mjs`,
-  the entry Vercel's Hono builder runs; `@pernce/core` and `src/` are inlined,
-  the other dependencies stay external so Vercel traces them).
-- **Framework**: `"framework": "hono"` in `web/vercel.json` selects the Hono
-  preset, so the project's Framework Preset setting needn't be edited; check Settings → Build & Deployment shows
-  Hono/Other after the first deploy and that Output Directory is empty or
-  `public`. The function serves the web app itself: `vercel.json`
-  `functions."web/server.mjs".includeFiles` copies `web/public/` into it, and
-  the app answers files and, for other non-API paths, `index.html` (deep
-  links like `/settings`), with long immutable caching for the hashed
-  `_expo/static` and `assets` files that Vercel's CDN then keeps. (Vercel's
-  hono preset lists `public/` for its CDN before the build command runs, so
-  the generated export never reaches it, and it prints a warning for any
-  `rewrites`; hence no rewrites.) `vercel.json` `headers` add the
-  cross-origin isolation headers the app's SQLite needs (`mobile/README.md`
-  "Web") on everything outside `/api/`.
-  Trade-off, accepted for now: every un-hashed response (`index.html` on each
-  load or deep link, `sw.js`, the manifest, icons) is a function invocation
-  (no `s-maxage`, no ETag), a few per app load, well within Hobby's free
-  invocation allowance for one user; a cold start also loads the libsql
-  native module. The hashed bundles and fonts are cached at the edge. A
-  missing `/_expo/` or `/assets/` file (or any path ending in an extension)
-  is a JSON 404, never `index.html`. Revisit with a prebuilt
-  `.vercel/output` (static files on the CDN) or by hosting the app on
-  Cloudflare.
-
-**Server** (`pernce`): create a free [Turso](https://turso.tech) database
-(`turso db create pernce`; `turso db show pernce --url` for `DATABASE_URL`,
-`turso db tokens create pernce` for `DATABASE_AUTH_TOKEN`) and set, for
-Production: `DATABASE_URL`, `DATABASE_AUTH_TOKEN`, `SESSION_SECRET`,
-`CRON_SECRET` (Vercel sends it to the crons as a bearer token),
-`SMTP_USER`/`SMTP_PASSWORD` (a Gmail app password, for sign-up codes), and
-`SYNC_MAX_USERS=1` to keep sign-ups to yourself. No `ALLOWED_ORIGINS`: the
-web app is same-origin (nothing sends CORS headers). Migrate and seed from your machine, again
-whenever `web/src/db/schema.ts` changes (`pnpm run db:generate`):
-
-```bash
-DATABASE_URL="<libsql://… URL>" DATABASE_AUTH_TOKEN="<token>" pnpm run db:migrate
-DATABASE_URL="<libsql://… URL>" DATABASE_AUTH_TOKEN="<token>" pnpm run db:seed
-```
-
-Migrate before merging: a production build first checks the database
-(`web/scripts/check-migrations.mjs`, read-only) and fails if a migration
-isn't applied, so the old version stays live. `DATABASE_URL` and
-`DATABASE_AUTH_TOKEN` must therefore be available to builds, not only at
-runtime. Previews skip the check.
-
-The database settings are Production-only, so preview deployments of the
-server build (it connects on first query, not at import) but can't reach
-your data: a preview's web app runs, but can't sign in to sync. `web/vercel.json` declares the two daily crons (`/api/cron/fx-rates` at
-06:00 UTC, `/api/cron/sync-prune` at 06:30); Hobby allows once-a-day crons.
-
-## Deploying to Cloudflare (pernce.com live, API ready)
-
-Cloudflare hosts the public side, from the same `web/` package. Two Workers,
+Two Workers,
 two configs, both on free tiers; neither sets an `account_id` (a login can
 see several Cloudflare accounts: run `wrangler whoami` after `wrangler
 login`, make sure the account is your personal one, and `export
@@ -97,7 +22,7 @@ checklist, the free-plan measurements and the caveats are in
   what no asset matches (`/`, `/app/` and its client-side routes, 301s for
   old root-level app links).
   `pnpm --filter @pernce/web build:store-app` builds both into
-  `web/public-store/` (never `web/public/`, the personal export) and adds
+  `web/public-store/` and adds
   `web/cloudflare/_headers` (COOP/COEP for `/app/*`); the config attaches
   the `pernce.com` custom domain. Deploy with `pnpm --filter @pernce/web deploy:store-app`.
   `www.pernce.com` redirects to the apex with a Redirect Rule (an

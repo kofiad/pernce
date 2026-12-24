@@ -5,12 +5,9 @@ import type { ConfigContext, ExpoConfig } from "expo/config";
 const PUBLIC_SYNC_URL = "https://api.pernce.com";
 
 /** SYNC_URL as an origin without a trailing slash; PUBLIC_SYNC_URL if
- * unset; "same-origin" kept as is (a web build that syncs with the origin
- * serving it, like the personal instance's: src/lib/syncFeature.ts). Fails
- * the build on anything else, so a typo doesn't ship. */
+ * unset. Fails the build on anything else, so a typo doesn't ship. */
 function syncUrl(value: string | undefined): string {
   if (!value?.trim()) return PUBLIC_SYNC_URL;
-  if (value.trim() === "same-origin") return "same-origin";
   const url = (() => {
     try {
       return new URL(value.trim());
@@ -83,9 +80,7 @@ function flag(name: string): boolean {
 const IOS_FREE_TEAM = flag("IOS_FREE_TEAM");
 
 /** One build, with sync (#38). SYNC_URL is the server new sign-ins start
- * with: https://api.pernce.com unless set; `same-origin` for a web build
- * served by its own sync server (the personal instance on Vercel:
- * web/package.json build:app). Expo reads it from mobile/.env.local too
+ * with: https://api.pernce.com unless set. Expo reads it from mobile/.env.local too
  * (.env.example). */
 const SYNC_URL = syncUrl(process.env.SYNC_URL);
 

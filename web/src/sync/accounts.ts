@@ -381,8 +381,8 @@ const pendingMaterial = (p: SyncPendingStartOver): StartOverMaterial => ({
   envelope: { data: p.envelopeData, seed: p.envelopeSeed },
 });
 
-/** Validates a start over, then either runs it at once (the default, and
- * right for the single-user personal instance) or, where
+/** Validates a start over, then either runs it at once (the default, which
+ * suits a single-user server) or, where
  * SYNC_START_OVER_DELAY_MS is set, schedules it and lets any linked device
  * cancel it until then (D6, 4.7). The requesting device finishes a
  * scheduled one with /start-over/finalize once the delay elapses; the

@@ -12,7 +12,7 @@ import { createSyncContext, type SyncEnv } from "../../src/sync/context";
 import { webAppFiles } from "../../src/web-app-files";
 
 /** The server for the sync end-to-end browser test (tests/e2e-sync): the
- * real Hono app on an in-memory libSQL database, serving the personal web
+ * real Hono app on an in-memory libSQL database, serving the web
  * build from `public-e2e/`, with a mailer that keeps the latest emailed
  * code so the test can read it. Nothing here is built into production; the
  * `/__e2e__/*` route exists only in this file. Run it on PORT 3010 (the

@@ -7,7 +7,7 @@
 # same team and the same suffixed bundle ID. app.json is left untouched.
 #
 # Usage: TEAM_ID=JMM68997D7 pnpm run ios:device [<device udid>]
-#        TEAM_ID=JMM68997D7 pnpm run ios:device:personal   (syncs with pernce.vercel.app, or SYNC_URL)
+# It syncs with api.pernce.com, or SYNC_URL (shell or .env.local).
 # Prereq: the Apple ID is added in Xcode > Settings > Accounts.
 #
 # A free Apple ID can't sign iCloud, push or associated domains, so the build

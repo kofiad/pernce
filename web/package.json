@@ -7,8 +7,7 @@
   "scripts": {
     "dev": "NODE_ENV=development tsx watch src/node.ts",
     "start": "NODE_ENV=production tsx src/node.ts",
-    "build": "tsc --noEmit && node scripts/bundle-server.mjs",
-    "build:app": "cd ../mobile && SYNC_URL=same-origin pnpm exec expo export --platform web --output-dir ../web/public && node scripts/pwa.mjs ../web/public",
+    "build": "tsc --noEmit",
     "build:app:e2e": "cd ../mobile && SYNC_URL=http://localhost:3010 GOOGLE_WEB_CLIENT_ID=1234-e2etest.apps.googleusercontent.com pnpm exec expo export --platform web --output-dir ../web/public-e2e && node scripts/pwa.mjs ../web/public-e2e",
     "test:e2e-sync": "playwright test -c tests/e2e-sync/playwright.config.ts",
     "test:e2e-backup": "playwright test -c tests/e2e-backup/playwright.config.ts",
@@ -39,7 +38,6 @@
     "@pernce/core": "workspace:*",
     "@types/node": "^20",
     "drizzle-orm": "^0.45.2",
-    "esbuild": "^0.28.2",
     "hono": "^4.13.26",
     "jose": "^6.2.12",
     "nodemailer": "^10.0.13",

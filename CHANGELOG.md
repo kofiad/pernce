@@ -10,6 +10,15 @@ release pages are not public.
 
 ## [Unreleased]
 
+### Removed
+
+- **The personal build and its hosting** (#99): the Vercel instance at
+  pernce.vercel.app with its own web export (`build:app`), and
+  `ios:device:personal`. Every build syncs with https://api.pernce.com
+  unless `SYNC_URL` names another server. `SYNC_URL=same-origin` is gone,
+  and pernce.com's `/.well-known/webauthn` is written only when
+  `PASSKEY_ORIGINS` is set. `pnpm run dev` serves the API only.
+
 ## [2026.12.0] - 2026-12-24
 
 Sync is now public and free: https://pernce.com and the apps sync through

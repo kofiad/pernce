@@ -15,8 +15,8 @@ export type SyncConfig = {
    * (src/sync/tokens.ts). Empty when unset: using it then throws. */
   sessionSecret: string;
   /** SYNC_START_OVER_DELAY_MS: the cancellable delay before a start over
-   * runs (D6, 4.7). 0 (the default) means it runs at once, which is right
-   * for the single-user personal instance; the public relay sets it (e.g.
+   * runs (D6, 4.7). 0 (the default) means it runs at once, which suits
+   * a single-user server; the public relay sets it (e.g.
    * 72 h) so any linked device can cancel a start over the email code
    * alone would otherwise trigger. */
   startOverDelayMs: number;

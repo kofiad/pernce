@@ -182,17 +182,12 @@ describe("Worker scheduled() on D1", () => {
     await assert.rejects(worker.scheduled({ cron: "1 2 3 4 5" }, env() as never, execCtx), /No job is scheduled/);
   });
 
-  test("the schedules in wrangler.jsonc and web/vercel.json are the ones the code knows", async () => {
+  test("the schedules in wrangler.jsonc are the ones the code knows", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
     const { FX_RATES_CRON, SYNC_PRUNE_CRON } = await import("../src/cron");
     const wrangler = readFileSync(join(import.meta.dirname, "..", "wrangler.jsonc"), "utf8");
     assert.ok(wrangler.includes(`"crons": ["${FX_RATES_CRON}", "${SYNC_PRUNE_CRON}"]`));
-    const vercel = JSON.parse(readFileSync(join(import.meta.dirname, "..", "vercel.json"), "utf8"));
-    assert.deepEqual(
-      vercel.crons.map((c: { path: string; schedule: string }) => [c.path, c.schedule]),
-      [["/api/cron/fx-rates", FX_RATES_CRON], ["/api/cron/sync-prune", SYNC_PRUNE_CRON]],
-    );
   });
 
   test("wrangler.app.jsonc serves /index.html as is, never as a redirect", async () => {

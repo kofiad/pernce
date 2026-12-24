@@ -4,7 +4,7 @@
 # The store web app is under /app. expo-sqlite's synchronous API on web needs
 # SharedArrayBuffer, which browsers only allow on cross-origin isolated pages.
 # require-corp rather than credentialless: Safari only supports require-corp.
-# Same headers as web/vercel.json and src/middleware/appShell.ts. The landing
+# Same headers as src/middleware/appShell.ts. The landing
 # page at / and /site/* is not isolated (it doesn't need it). Pages the Worker
 # answers itself (/app/ and /app/<route>, cloudflare/site-worker.ts) get the
 # same headers from the Worker.

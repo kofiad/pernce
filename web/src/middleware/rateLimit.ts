@@ -43,7 +43,7 @@ export function rateLimitKey(ip: string): string {
 /** Rate limits that hold across Worker isolates, in front of the sync API.
  * The in-memory limiters (src/lib/rate-limit.ts) still run after these: on
  * a Worker they count per isolate, so these bindings are what actually
- * throttles a caller there. Hosts without the bindings (Node, Vercel,
+ * throttles a caller there. Hosts without the bindings (Node,
  * tests that don't pass them) skip this. Cloudflare counts per location
  * and only roughly, which is fine for a brake on abuse. */
 export function syncRateLimit(clientIp: ClientIp): MiddlewareHandler<HonoEnv> {

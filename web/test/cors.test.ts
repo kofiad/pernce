@@ -67,7 +67,7 @@ describe("CORS configured (the API Worker: ALLOWED_ORIGINS)", async () => {
   });
 });
 
-describe("CORS not configured (the personal Vercel instance: same-origin)", async () => {
+describe("CORS not configured", async () => {
   const t = await testApp();
 
   test("no CORS headers on anything, even for a browser origin", async () => {

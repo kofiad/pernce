@@ -24,8 +24,8 @@ import { webBase } from "./webBase";
  * kept in localStorage until it expires, so a reload or a second tab within
  * the hour doesn't ask again. It only reaches the app's own Drive folder.
  *
- * The owner registers the redirect URI, the app's root on each origin
- * (https://pernce.com/app/, https://pernce.vercel.app/), on the web client
+ * The owner registers the redirect URI, the app's root
+ * (https://pernce.com/app/), on the web client
  * (mobile/README.md, "Backups"). */
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";

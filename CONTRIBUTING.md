@@ -129,7 +129,8 @@ every package is at the tagged version, runs the tests, lint, typecheck and
   `production` build as an APK, with an auto-incremented versionCode) and an
   iOS simulator build (`preview` profile).
 
-The web app isn't a release artifact: Vercel deploys `main` as usual.
+The web app isn't a release artifact: the owner deploys pernce.com and the
+API by hand (`docs/web-deployment.md`).
 
 **Mobile builds.** The EAS project is linked (`extra.eas.projectId` in
 `mobile/app.json`). The job needs an `EXPO_TOKEN` repository secret (an

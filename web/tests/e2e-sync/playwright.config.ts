@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 // The sync end-to-end browser test: it links two browser contexts of the
-// personal web build through the real relay server (tests/e2e-sync/server.ts
+// web build through the real relay server (tests/e2e-sync/server.ts
 // on in-memory libSQL). Build the e2e bundle first:
 // `pnpm run build:app:e2e` (the test:e2e-sync script and CI do). Chromium,
 // plus the linking specs (QR and recovery key) in WebKit, Safari's engine: it

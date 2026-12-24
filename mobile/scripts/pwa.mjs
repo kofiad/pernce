@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Turns the web export into an installable, offline-capable PWA. Run after
-// `expo export -p web` with the export directory (web/public):
-//   node scripts/pwa.mjs ../web/public
+// `expo export -p web` with the export directory:
+//   node scripts/pwa.mjs ../web/public-e2e
 //   node scripts/pwa.mjs ../web/public-store/app /app   # served under /app
 //
 // The optional second argument is the path the export is served under (the
@@ -17,8 +17,8 @@
 //   .pnpm directory below it to modules and pnpm (and every reference to
 //   them in the export). Expo puts fonts and package images under
 //   assets/node_modules/.pnpm/pkg/node_modules/pkg/..., and hosts skip any
-//   directory named node_modules (Vercel leaves those files out of a deploy,
-//   so the fonts would 404; wrangler skips them too).
+//   directory named node_modules (wrangler leaves those files out of a deploy,
+//   so the fonts would 404).
 // - Adds the manifest and iOS standalone tags to index.html (Expo's "single"
 //   output has no custom <head> hook).
 // - Writes sw.js with a precache list of everything the export produced. The

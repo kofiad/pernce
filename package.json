@@ -11,7 +11,6 @@
     "dev:worker": "pnpm --filter @pernce/web run dev:worker",
     "build": "pnpm --filter @pernce/web run build",
     "start": "pnpm --filter @pernce/web run start",
-    "build:app": "pnpm --filter @pernce/web run build:app",
     "build:store-app": "pnpm --filter @pernce/web run build:store-app",
     "build:worker": "pnpm --filter @pernce/web run build:worker",
     "lint": "pnpm --filter @pernce/web run lint",

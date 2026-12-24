@@ -94,7 +94,7 @@ Batches are deleted after 30 days. A device away longer gets
   was reset". Where the server sets `SYNC_START_OVER_DELAY_MS` (72 hours
   on the public relay) it is only scheduled: every linked device shows it
   and can cancel it, and the requesting device finishes it once the delay
-  has passed (or the daily cron does). The personal instance runs it at
+  has passed (or the daily cron does). Without that setting it runs at
   once. Details: plan, 4.7 and D6.
 
 ## What the server sees, and what it can't do

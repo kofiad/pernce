@@ -53,7 +53,7 @@ jobs:
       - run: pnpm test
       - run: pnpm run lint
       - run: pnpm --filter @pernce/web run typecheck
-      # The server's build as Vercel runs it (type-check of src/).
+      # Type-check of the server alone (src/).
       - run: pnpm --filter @pernce/web run build
       # HTTP tests of the Hono app (in-memory libSQL) and of the Worker's
       # handlers over a local D1.
@@ -98,18 +98,7 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm run lint
       - run: pnpm test
-      # The personal web export builds (the store one, with the landing page,
-      # is built and checked by the site job).
-      - name: Web export (personal)
-        run: |
-          SYNC_URL=same-origin pnpm exec expo export --platform web --output-dir ../web/public
-          node scripts/pwa.mjs ../web/public
-          if ! grep -rlq '\\"syncUrl\\":\\"same-origin\\"' ../web/public/_expo; then
-            echo "personal export doesn't sync with its own origin"; exit 1
-          fi
-          if [ ! -f ../web/public/index.html ] || [ -d ../web/public/app ]; then
-            echo "the personal export must be the app at its root"; exit 1
-          fi
+      # The web export, with the landing page, is built and checked by the site job.
 
   # pernce.com: the landing page at / and the store app at /app (which syncs
   # with api.pernce.com), built into web/public-store/ and tested in a browser

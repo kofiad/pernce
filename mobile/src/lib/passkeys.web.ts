@@ -6,9 +6,8 @@ import { addBackupPasskey, passkeyFailure, passkeyRpId, passkeyUser, unlockBacku
  * directly (react-native-passkeys' web side drops `prf.enabled` when a
  * browser doesn't evaluate PRF at creation, which most don't). Offered only
  * where the browser says it supports PRF (getClientCapabilities); anywhere
- * else passkeys are hidden (M39g). The store app on pernce.com/app is in the
- * relying party's own domain; the personal app on pernce.vercel.app is
- * allowed by pernce.com's /.well-known/webauthn (related origins). */
+ * else passkeys are hidden (M39g). The app on pernce.com/app is in the relying
+ * party's own domain. */
 
 type Caps = Record<string, boolean>;
 type PKC = { getClientCapabilities?: () => Promise<Caps> };

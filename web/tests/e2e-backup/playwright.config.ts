@@ -3,7 +3,7 @@ import { defineConfig } from "@playwright/test";
 // The Google Drive backup end-to-end browser test (#36): back up from one
 // browser, restore in a fresh one. Google is mocked at the network layer
 // (Identity Services' script and the Drive API, in backup.spec.ts); the
-// app itself is the personal web build the sync e2e uses, served by the same
+// app itself is the web build the sync e2e uses, served by the same
 // harness (../e2e-sync/server.ts). Build it first: `pnpm run build:app:e2e`
 // (it bakes in a test GOOGLE_WEB_CLIENT_ID). Chromium only.
 //

@@ -128,10 +128,10 @@ test("the passkey files are JSON at /.well-known/, and a missing one is a 404 (#
   expect(aasa.status()).toBe(200);
   expect(aasa.headers()["content-type"]).toMatch(/^application\/json/);
   expect((await aasa.json()).webcredentials.apps).toEqual(["JMM68997D7.com.pernce.app"]);
+  // Without PASSKEY_ORIGINS in the build: no related origins file.
   const related = await get(request, "/.well-known/webauthn");
-  expect(related.status()).toBe(200);
-  expect(related.headers()["content-type"]).toMatch(/^application\/json/);
-  expect((await related.json()).origins).toContain("https://pernce.vercel.app");
+  expect(related.status()).toBe(process.env.PASSKEY_ORIGINS ? 200 : 404);
+  expect(related.headers()["location"]).toBeUndefined();
   // Without an Android fingerprint in the build: no assetlinks.json, and no redirect into the app.
   const links = await get(request, "/.well-known/assetlinks.json");
   expect(links.status()).toBe(process.env.ANDROID_CERT_SHA256 ? 200 : 404);
