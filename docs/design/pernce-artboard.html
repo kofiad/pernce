@@ -1881,7 +1881,7 @@ const lpPrivacy = ph => `<div class="lp${ph ? ' ph' : ''}">${lpNav(ph).replace(/
 const lpFoot = ph => `<div class="lp-in lp-foot">${lpLogo(24).replace('class="logo"', 'class="logo" style="font-size:16px"')}<span class="cap stone">© 2026 Pernce</span>${ph ? '' : '<span style="margin-left:auto"></span>'}<div class="rs" style="gap:24px;flex-wrap:wrap">${['Open the app', 'Privacy notice', 'GitHub', 'Changelog'].map(t => `<span class="sm mute">${t}</span>`).join('')}</div></div>`;
 
 ss('Landing page', 'S01', 'Landing — desktop', 'web/public-store/ (pernce.com/) · app at pernce.com/app',
-  'pernce.com/ on a 1440 window; content runs 1200 wide, centred (a marketing page, unlike the app\'s left-aligned pages). One primary action, to /app: "Start free in your browser" in the hero and the closing section, "Open the app" in the nav. GitHub is the secondary. Right under the buttons, the reassurance ("No sign-up. Your data stays on your device."), then one caption for the phone apps ("iPhone and Android apps are on the way."): no store badges until there are listings, so nothing looks like a button that isn\'t one. The hero shot is two whole phones on an inset stage: M05 (dark) in front, M09 Budgets (light) peeking out behind it; both keep their theme in either page mode, so the page always shows both. Sections: hero → features (S01a) → privacy on an inset band, with "Why is it free?" → open source → closing call to action → footer. No pricing, no analytics, and no testimonials until real users give real quotes. The footer links to the privacy notice (S03).',
+  'pernce.com/ on a 1440 window; content runs 1200 wide, centred (a marketing page, unlike the app\'s left-aligned pages). One primary action, to /app: "Start free in your browser" in the hero and the closing section, "Open the app" in the nav. GitHub is the secondary. Right under the buttons, the reassurance ("No sign-up. Your data stays on your device."), then one caption for the phone apps ("On Android, download the APK. The iPhone app is on the way."), with only "download the APK" a link, to the latest GitHub release: no store badges until there are listings, so nothing looks like a button that isn\'t one. The hero shot is two whole phones on an inset stage: M05 (dark) in front, M09 Budgets (light) peeking out behind it; both keep their theme in either page mode, so the page always shows both. Sections: hero → features (S01a) → privacy on an inset band, with "Why is it free?" → open source → closing call to action → footer. No pricing, no analytics, and no testimonials until real users give real quotes. The footer links to the privacy notice (S03).',
   () => `<div class="lp">${lpNav()}
   <div class="lp-in lp-hero">
     <div>
@@ -1890,7 +1890,7 @@ ss('Landing page', 'S01', 'Landing — desktop', 'web/public-store/ (pernce.com/
       <p class="b-lg mute" style="max-width:500px;margin-bottom:40px">${LP.sub}</p>
       <div class="rs" style="gap:12px;margin-bottom:16px">${btn('Start free in your browser', 'p', '', 'auto')}${btn('View on GitHub', 'o', 'code', 'auto')}</div>
       <p class="sm mute">No sign-up. Your data stays on your device.</p>
-      <p class="cap stone" style="margin-top:24px">${I('phone', 'xs').replace('class="i xs"', 'class="i xs" style="display:inline;vertical-align:-2px;margin-right:6px"')}iPhone and Android apps are on the way.</p>
+      <p class="cap stone" style="margin-top:24px">${I('phone', 'xs').replace('class="i xs"', 'class="i xs" style="display:inline;vertical-align:-2px;margin-right:6px"')}On Android, <a style="color:var(--link);font-weight:600;text-decoration:underline">download the APK</a>. The iPhone app is on the way.</p>
     </div>
     ${heroStage()}
   </div>
@@ -1919,7 +1919,7 @@ ss('Landing page', 'S02', 'Landing — phone', 'web/public-store/ (pernce.com/) 
     <p class="b mute" style="margin-bottom:28px">${LP.sub}</p>
     <div class="col" style="gap:12px;margin-bottom:12px">${btn('Start free in your browser')}${btn('View on GitHub', 'o', 'code')}</div>
     <p class="sm mute">No sign-up. Your data stays on your device.</p>
-    <p class="cap stone" style="margin-top:16px">iPhone and Android apps are on the way.</p>
+    <p class="cap stone" style="margin-top:16px">On Android, <a style="color:var(--link);font-weight:600;text-decoration:underline">download the APK</a>. The iPhone app is on the way.</p>
     <div class="stage" style="height:460px">${devPh(phone(homeBody(), {tab: 'Home'}), .7, 'left:50%;top:40px;transform:translateX(-50%)')}</div>
   </div>
   ${featSec('Accounts', 0, true)}
