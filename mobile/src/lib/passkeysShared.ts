@@ -38,9 +38,8 @@ export type PasskeyDriver = {
 };
 
 /** The relying party: PASSKEY_RP_ID (app.config.ts, `configured`), pernce.com by default.
- * The apps prove it with pernce.com's associated-domain files, and the
- * personal web app on pernce.vercel.app with pernce.com's
- * /.well-known/webauthn (related origins). In a browser on localhost (dev,
+ * The apps prove it with pernce.com's associated-domain files; the web
+ * app is on that domain. In a browser on localhost (dev,
  * tests) it is the page's own host, as WebAuthn requires. */
 export function passkeyRpId(configured: unknown, hostname?: string): string {
   if (hostname === "localhost" || hostname === "127.0.0.1") return hostname;

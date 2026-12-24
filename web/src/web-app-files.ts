@@ -4,15 +4,11 @@ import { join, normalize, relative, sep } from "node:path";
 import type { MiddlewareHandler } from "hono";
 import { getMimeType } from "hono/utils/mime";
 
-/** Serves the web app's export (web/public/) from the server itself: the
- * files, then index.html for any other GET or HEAD that isn't the API
- * (client-side routes like /settings). Used by the local Node server
- * (src/node.ts) and by the Vercel function (src/node-app.ts). Vercel's
- * hono preset can't put an export that the build generates onto its CDN
- * (its static step lists `public/` before the build command runs), so the
- * function carries the files (vercel.json `functions.includeFiles`) and
- * answers for them; the CDN caches what it sends. Cloudflare serves the
- * public app as Workers static assets instead (wrangler.app.jsonc).
+/** Serves a web export of the app from the server itself: the files, then
+ * index.html for any other GET or HEAD that isn't the API (client-side
+ * routes like /settings). Used by the browser tests' server
+ * (tests/e2e-sync/server.ts, over public-e2e/). The public app is Workers
+ * static assets instead (wrangler.app.jsonc).
  *
  * `roots` are candidate directories, tried in order; the first with an
  * index.html is used (looked for again on every request until found, so a

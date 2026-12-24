@@ -21,7 +21,8 @@ config.cacheVersion = [config.cacheVersion, process.env.SYNC_URL ?? "", ...(proc
 
 // Web: expo-sqlite runs SQLite as WebAssembly, and its synchronous API
 // needs SharedArrayBuffer, which browsers only allow on cross-origin
-// isolated pages. The hosted site sends the same headers (vercel.json).
+// isolated pages. The hosted site sends the same headers
+// (web/cloudflare/).
 // The dev server has no setting for response headers (Expo serves the HTML
 // before Metro's middleware), so they're added to every response this
 // process sends. require-corp rather than credentialless: Safari only

@@ -9,8 +9,7 @@ export const isApiPath = (path: string) => path === "/api" || path.startsWith("/
  * expo-sqlite's synchronous API on web needs SharedArrayBuffer, which
  * browsers only allow on cross-origin isolated pages. require-corp rather
  * than credentialless: Safari only supports require-corp. The same rule is
- * in web/vercel.json (Vercel's CDN serves the files there) and
- * web/cloudflare/_headers (the public app's Worker). */
+ * in web/cloudflare/_headers and site-worker.ts (the public app's Worker). */
 export const appShellHeaders: MiddlewareHandler = async (c, next) => {
   await next();
   if (isApiPath(c.req.path)) return;

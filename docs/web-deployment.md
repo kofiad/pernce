@@ -1,19 +1,10 @@
 # Web deployment status and Cloudflare plan
 
-_Last updated: 2026-12-12. [roadmap.md](roadmap.md) says what's planned,
+_Last updated: 2026-12-24. [roadmap.md](roadmap.md) says what's planned,
 including the public API Worker._
 
 ## Current status
 
-- **Personal instance, live: Vercel Hobby + Turso** at
-  <https://pernce.vercel.app>: one project, `pernce`, serving the API and the
-  personal web app (built with `SYNC_URL=same-origin`, so it syncs there).
-  It stays for now; whether it moves to the API Worker is an open owner
-  decision (checklist, step 14). The server is one Hono app
-  (`web/src/node-app.ts`, bundled into `web/server.mjs`), and the project's
-  `vercel.json` says `"framework": "hono"`. **The owner checks each deploy
-  against "Vercel notes"** (the Production deployment of the Hono server
-  hasn't been verified yet).
 - **Public site and web app, live: Cloudflare Workers static assets** at
   <https://pernce.com> (Worker `pernce-app`): the landing page at `/`, the
   store web build at `/app/` (syncing with api.pernce.com since 2026-12-24)
@@ -33,6 +24,10 @@ including the public API Worker._
 The web app is installable as an iPhone PWA (Share, Add to Home Screen),
 which replaces the 7-day sideload refresh; see `mobile/README.md`, "Web".
 
+The personal instance (pernce.vercel.app, on Vercel and Turso) is retired
+(#99): nothing in the repo builds or deploys it any more. Taking the live
+one down is the "Takedown checklist" below.
+
 ## The plan (decided 2026-10-21, revised 2026-11-18)
 
 Everything has to run on free tiers.
@@ -41,20 +36,12 @@ Everything has to run on free tiers.
    serve every host. Money is integer minor units, and all-or-nothing
    writes use `db.batch()`, since D1 has no interactive transactions (see
    `web/src/db/batch.ts`).
-2. **Done: personal instance on Vercel Hobby + Turso,** at
-   <https://pernce.vercel.app>. A private deployment used by its owner
-   alone, with its own Turso (libSQL) database. Setup steps are in
-   `docs/deployment.md`, "Deploying to Vercel".
-3. **Done: personal mobile build with sync** pointed at that instance
-   (`pnpm run ios:device:personal` in `mobile/`; see `mobile/README.md`,
-   "Sync"). Sign-ups are capped at one account (`SYNC_MAX_USERS=1`). Its
-   web build is the personal web app, served from the same origin as the
-   API.
-4. **Done: Next.js dropped; one Hono app, two hosts.** `web/` is a
-   framework-neutral Hono app (`web/AGENTS.md`). Vercel (personal) runs it
-   as a Node function on libSQL; Cloudflare (public) runs it on Workers with
-   D1. Same routes, paths, status codes and auth on both.
-5. **Done for the web app: public Cloudflare deployment.** `pernce.com`
+2. **Done, then retired: a personal instance** on Vercel Hobby + Turso, with
+   its own web and phone builds (#99).
+3. **Done: Next.js dropped; one framework-neutral Hono app** (`web/AGENTS.md`),
+   on Cloudflare Workers with D1. The local Node server runs the same app on
+   libSQL.
+4. **Done for the web app: public Cloudflare deployment.** `pernce.com`
    was bought in 2026-11 at Porkbun (the rename to Pernce is done, GitHub
    issue #22), its nameservers moved to Cloudflare, and the store web app
    has been served there since 2026-11-22.
@@ -65,18 +52,17 @@ Everything has to run on free tiers.
 
 ## Where things are
 
-| | Vercel (personal) | Cloudflare (public) |
+| | Cloudflare | Local |
 |---|---|---|
-| Web app | personal build (`SYNC_URL=same-origin`), `web/public/` from `build:app`, app at the root, no landing page, served by the Vercel function itself (files bundled in via `vercel.json` `includeFiles`; SPA fallback in the app), COOP/COEP from `vercel.json` headers | store build (syncs with `api.pernce.com`), `web/public-store/app/` from `build:store-app` (`WEB_BASE_URL=/app`), landing page at `web/public-store/`, Workers static assets plus the site Worker (`wrangler.app.jsonc`, `cloudflare/site-worker.ts`, `cloudflare/_headers`) at `pernce.com` (`/app/` is the app) |
-| API | `web/server.mjs`, esbuild bundle of `web/src/node-app.ts` (Node function), same origin | `web/src/worker.ts` (Worker), `api.pernce.com`, CORS for `https://pernce.com` |
-| Database | Turso/libSQL (`DATABASE_URL`, `DATABASE_AUTH_TOKEN`) | D1 binding `DB` |
-| Crons | Vercel Cron to `/api/cron/*` with `CRON_SECRET` | Cron Triggers to `scheduled()` (no secret) |
-| Local | `pnpm run dev` (Node server, `file:local.db`) | `pnpm run dev:worker`, `pnpm run dev:store-app` |
+| Web app | store build (syncs with `api.pernce.com`), `web/public-store/app/` from `build:store-app` (`WEB_BASE_URL=/app`), landing page at `web/public-store/`, Workers static assets plus the site Worker (`wrangler.app.jsonc`, `cloudflare/site-worker.ts`, `cloudflare/_headers`) at `pernce.com` (`/app/` is the app) | `expo start --web` in `mobile/`, or `pnpm --filter @pernce/web dev:store-app` |
+| API | `web/src/worker.ts` (Worker), `api.pernce.com`, CORS for `https://pernce.com` | `pnpm run dev` (`web/src/node.ts`), or `pnpm run dev:worker` |
+| Database | D1 binding `DB` | libSQL `file:local.db`, or a local D1 |
+| Crons | Cron Triggers to `scheduled()` (no secret) | `/api/cron/*` by hand with `CRON_SECRET` |
 
 How the database and settings reach the app: `createApp()` takes a
-`createContext(env)`. Vercel/Node (`src/node-app.ts`) builds libSQL from
-`process.env`; the Worker (`src/worker.ts`) builds Drizzle D1 from the
-`DB` binding and the Worker's vars and secrets. `readEnv(c)` reads `c.env`
+`createContext(env)`. The Worker (`src/worker.ts`) builds Drizzle D1 from the
+`DB` binding and the Worker's vars and secrets; the Node server
+(`src/node.ts`) builds libSQL from `process.env`. `readEnv(c)` reads `c.env`
 first, then `process.env`, per request, so nothing is read at import time
 (Workers have none) and tests pass their own bindings. Details:
 `web/AGENTS.md`.
@@ -133,8 +119,8 @@ applied:
    A keyed `HMAC-SHA256` (or scrypt at N=4096, about 4 ms) would fit.
    `verifyPassword()` reads the cost from each stored hash, so old hashes
    keep verifying. This is a security design change, so it is not made here.
-3. **Keep the sync sign-in endpoints on Vercel** (Node, no 10 ms limit) and
-   run only the rest on Workers, or keep sync on Vercel altogether.
+3. **Keep the sync sign-in endpoints on a Node host** (no 10 ms limit) and
+   run only the rest on Workers.
 4. **Split by cost**: Argon2/scrypt-style work in a Durable Object or
    Workflows is not free either; not recommended.
 
@@ -180,8 +166,7 @@ index entries, and the same again when the daily prune deletes it), so
 100,000 ÷ ~30 ≈ 3,300 devices each sending ~5 batches a day. Pulls write
 nothing (devices keep their own cursors); each signed-in request writes
 `last_seen_at` at most hourly (`requireDevice` in `web/src/sync/http.ts`).
-Fine for the personal instance; **measure both after the public API
-deploys** (`wrangler tail` / the dashboard). The known cliff past the free
+**Measure both on the live API** (`wrangler tail` / the dashboard). The known cliff past the free
 plan is **Workers Paid (about $5 a month)**: 10M requests and 50M D1 rows
 written a day (research §7.5, §8). The push itself is one Expo HTTP call per
 batch, awaited best-effort inside the request (it never fails the batch, and
@@ -191,8 +176,7 @@ of the 50 allowed subrequests.
 ## Rate limiting on Workers
 
 The sign-in, sign-up, email, link and recovery limiters are in-memory maps
-(`web/src/lib/rate-limit.ts`). On Vercel they are per warm instance, which
-the comment in that file accepts for one person. On Workers every isolate
+(`web/src/lib/rate-limit.ts`). On Workers every isolate
 has its own map, and isolates start and stop freely, so on their own they
 don't stop a caller spreading requests across isolates.
 
@@ -211,7 +195,7 @@ the caller's address:
 A refusal is the same `429 rate_limited` as the in-memory limiters'. The
 bindings count per Cloudflare location and only roughly, and their period
 is at most 60 seconds, so the in-memory limiters stay behind them for the
-hourly caps. Hosts without the bindings (Vercel, Node, the HTTP tests)
+hourly caps. Hosts without the bindings (Node, the HTTP tests)
 skip them. If abuse gets past them, add a WAF rate limiting rule on
 `api.pernce.com/api/sync/*` too. The client address comes from
 `CF-Connecting-IP` (`cloudflareClientIp`), never `X-Forwarded-For`, which
@@ -236,8 +220,7 @@ development` in `.dev.vars` to print codes to the dev log).
 
 Once the deploy that gives the 3-decimal currencies (BHD, IQD, JOD, KWD,
 LYD, OMR, TND) their third decimal (mobile migration 0005, `CHANGELOG.md`)
-is live, **never roll either host back to an older build**: no Vercel
-Instant Rollback or redeploy of an older deployment of `pernce`, and no
+is live, **never roll back to an older build**: no
 `wrangler rollback` or older `deploy:store-app` for pernce.com. Each
 browser converts its own database when it opens the new app, and an older
 app reads the converted amounts in the old precision: KWD 1.234 shows as
@@ -249,90 +232,20 @@ its own, with an empty database and sync off, and import a version 2 backup
 made before the update. Nothing else changed in storage: whole-unit
 currencies like JPY keep their cents.
 
-## Vercel notes
+## HTTP behaviour worth knowing
 
-- `web/vercel.json` sets `"framework": "hono"`, which overrides the
-  project's Framework Preset (the project was created as a Next.js one), so
-  no dashboard change is required. After a deploy check Settings → Build & Deployment:
-  Framework Preset shows Hono (or Other), Output Directory is blank or
-  `public`, and the Install and Build commands are the ones from
-  `vercel.json` (they override the dashboard). Root Directory stays `web`,
-  and keep "Include source files outside of the Root Directory" on.
-- **How Vercel's Hono preset builds this** (found with a local `vercel
-  build`; without the bundle step below the function fails with
-  `FUNCTION_INVOCATION_FAILED`):
-  - It picks the entry after the build command, by name (`app`, `index`,
-    `server`, then the same under `src/`) among files that import `hono`, and
-    transpiles TypeScript file by file without bundling. Node's ESM loader
-    then can't resolve the extensionless relative imports or `@pernce/core`
-    (whose `exports` point at `.ts`). So `pnpm run build` ends with
-    `scripts/bundle-server.mjs`: esbuild bundles `src/node-app.ts`, `src/` and
-    `@pernce/core` into `web/server.mjs` (git-ignored), every other
-    dependency external so Vercel traces `node_modules` (libsql's native
-    binary included). `server.mjs` keeps a literal `from "hono"`, which the
-    builder requires, and is the only entry candidate (more than one prints a
-    "Multiple entrypoints" warning).
-  - Its static step lists `public/**/*` for the CDN *before* the build
-    command runs, so the generated export never reaches the CDN (the
-    `.vercel/output/static` folder doesn't exist). The function therefore
-    serves the web app: `vercel.json` `functions."web/server.mjs".includeFiles`
-    (`web/public/**`, relative to the repository root) copies the export
-    into the function, `src/web-app-files.ts` serves it with long immutable
-    caching for hashed files and revalidation for `index.html` and `sw.js`,
-    and returns `index.html` for other GET/HEAD paths (deep links). The CDN
-    caches the immutable responses.
-  - Any `rewrites` entry in `vercel.json` prints "Internal rewrites in
-    backend framework projects now route requests using the rewritten
-    destination path", so there are none; the fallback is in the app.
-  - Vercel (like wrangler) skips directories named `node_modules`, which is
-    where Expo puts its fonts and package images
-    (`assets/node_modules/.pnpm/...`); `mobile/scripts/pwa.mjs` renames them
-    to `assets/vendor/...` after each export, and rewrites the references.
-- **Trade-off of function-served static files** (accepted by the owner for
-  now): every un-hashed response (`index.html` on every load and deep link,
-  `sw.js`, the manifest, icons) is a function invocation (no `s-maxage`, no
-  ETag): roughly a few invocations per app load, within Hobby's free
-  invocation allowance for one user. Cold starts load the libsql native
-  module. Hashed bundles and fonts are immutable and served from the edge
-  cache after the first request. Revisit options: a prebuilt
-  `.vercel/output` (static on the CDN, our own `config.json` routes), or
-  serving the personal app from Cloudflare too.
-- Missing build files: `/_expo/...`, `/assets/...` and any path whose last
-  segment has an extension are a JSON 404 on the Node server and the Vercel
-  function, never `index.html` (the service worker's `cache.addAll` would
-  otherwise cache an HTML page as a script after a redeploy). Immutable
-  caching is decided from the file that was found, not the requested path.
-  On Cloudflare the site Worker (`web/cloudflare/site-worker.ts`) does the
-  same for `/app`: a missing file is a plain 404, never `index.html`.
-- Verified on a preview deployment (2026-11-18, no app env vars): `/`,
-  `/settings`, `/accounts/x`, `/sw.js` and `/favicon.ico` answer 200 with
-  COOP and COEP (the HTML and `sw.js` with `max-age=0, must-revalidate`);
-  the hashed entry bundle and a font answer 200 with `max-age=31536000,
-  immutable` and are `x-vercel-cache: HIT` from the second request;
-  `/api/fx` is a JSON 500 (no `DATABASE_URL` on previews), `/api/nope` a 404
-  JSON, `/api/sync/pull` and `/api/cron/fx-rates` 401 JSON, all without
-  COOP/COEP or CORS headers. The Production deployment has not been checked
-  this way yet; use the post-deploy check below.
-- After a deploy check (`curl -I`): `/`, a deep link such as `/settings`, and
-  `/sw.js` return the app files with `Cross-Origin-Opener-Policy:
-  same-origin` and `Cross-Origin-Embedder-Policy: require-corp`; `/api/fx`
-  returns JSON without those headers; `/api/nope` is
-  `{"error":"Not found"}` with a 404; `/api/sync/pull` is a 401 JSON; the
-  Crons tab lists the two jobs. Preview deployments have no database
-  settings (they are Production-only), so database routes answer a JSON 500
-  there: expected.
-- Environment variables: `DATABASE_URL`,
-  `DATABASE_AUTH_TOKEN`, `SESSION_SECRET`, `CRON_SECRET`, `SMTP_USER`,
-  `SMTP_PASSWORD`, `SYNC_MAX_USERS`; `NODE_ENV=production` is set by Vercel.
-  Optional `EXPO_ACCESS_TOKEN` only if the Expo project turns on push
-  security (#32; the silent wake push works without it by default).
-  The CORS allow-list is `ALLOWED_ORIGINS` (the older name `WEB_APP_ORIGINS`
-  still works); neither is set on Vercel.
-- HTTP behaviour worth knowing: a trailing-slash path doesn't redirect
-  (`/api/fx/` is a 404); `/api` itself is a JSON 404 like
-  other unknown API paths; unknown `/api/sync/*` paths are JSON 404s after
-  authentication (not an HTML page); unexpected errors outside the sync
-  routes are `{"error":"Internal server error"}` 500s.
+- A missing file under `/app` is a plain 404, never `index.html`
+  (`web/cloudflare/site-worker.ts`): the service worker's `cache.addAll`
+  would otherwise cache an HTML page as a script after a redeploy.
+- wrangler skips directories named `node_modules`, which is where Expo puts
+  its fonts and package images (`assets/node_modules/.pnpm/...`);
+  `mobile/scripts/pwa.mjs` renames them to `assets/vendor/...` after each
+  export, and rewrites the references.
+- On the API, a trailing-slash path doesn't redirect (`/api/fx/` is a 404);
+  `/api` itself is a JSON 404 like other unknown API paths; unknown
+  `/api/sync/*` paths are JSON 404s after authentication (not an HTML page);
+  unexpected errors outside the sync routes are
+  `{"error":"Internal server error"}` 500s.
 
 ## pernce.com layout and the landing page
 
@@ -460,16 +373,14 @@ app's sync screens only fail.
    status 301, preserve query string. (An assets-only Worker can't redirect
    by hostname, and `_redirects` can't match hosts.)
 6. **Install check**: open <https://pernce.com/app/> on an iPhone, Add to
-   Home Screen. The public app has its own origin, so its data is separate
-   from the `pernce.vercel.app` web app's.
+   Home Screen.
 
 Google Drive backups (#36, optional): the web apps back up to Drive only
 when built with `GOOGLE_WEB_CLIENT_ID`. The Google Cloud project, consent
-screen, web and Android clients, and the redirect URIs
-(`https://pernce.com/app/`, `https://pernce.vercel.app/`) are in
+screen, web and Android clients, and the redirect URI
+(`https://pernce.com/app/`) are in
 [mobile/README.md](../mobile/README.md), "Backups". Then set the variable
-in Vercel's project environment (for `build:app`) and in the shell that
-runs `build:store-app` before step 4.
+in the shell that runs `build:store-app` before step 4.
 
 Putting sync live (#38):
 
@@ -507,9 +418,7 @@ Putting sync live (#38):
     `SYNC_MAX_USERS`, `SYNC_PUBLIC_ORIGIN=https://api.pernce.com` (the
     audience devices sign for; already set),
     `SYNC_START_OVER_DELAY_MS=259200000` (the 72-hour start-over delay, D6;
-    already set; leave it unset on the personal Vercel instance); also
-    optional `SYNC_QUOTA_BYTES`. On Vercel, set `SYNC_PUBLIC_ORIGIN` to
-    `https://pernce.vercel.app` too.
+    already set); also optional `SYNC_QUOTA_BYTES`.
 11. **Deploy the API**: `pnpm --filter @pernce/web deploy:worker`
     (`wrangler deploy`, the default config; it creates the two rate
     limiters), then attach `api.pernce.com`: add `"routes": [{ "pattern":
@@ -526,20 +435,19 @@ Putting sync live (#38):
     (the code arrives by email), then link a second browser or phone by its
     code, add a transaction on one and see it on the other. This is #38's
     "done when".
-14. **Decide the personal instance's future.** pernce.vercel.app keeps
-    working as is (its web app is built with `SYNC_URL=same-origin`; phones
-    from `ios:device:personal` sync there). To move to the Worker instead:
-    on each device, Settings → Sync, leave, then create an account on
-    api.pernce.com and link the others (the data stays on the devices and
-    uploads again); then take the Vercel project down ("Takedown
-    checklist").
+14. **Take the personal instance down** (#99): the checklist below.
 
 ## Takedown checklist
 
-1. **Back up production data.** Install the Turso CLI and log in
-   (`turso auth login`). Find `<db-name>` with `turso db list` (or take it
-   from the host in the Vercel project's `DATABASE_URL`:
-   `libsql://<db-name>-<org>.turso.io`). Then:
+The personal instance: the Vercel project `pernce` and its Turso database.
+Delete this section once it's done.
+
+1. **Check nothing is left there.** Every device syncs with api.pernce.com
+   (Settings → Sync), and nothing you need is only in the web app at
+   <https://pernce.vercel.app>: its data lives in the browser under that
+   address and can't be opened once the site is gone.
+2. **Back up the database.** Install the Turso CLI and log in
+   (`turso auth login`). Find `<db-name>` with `turso db list`. Then:
 
    ```bash
    turso db shell <db-name> .dump > ~/pernce-prod-backup.sql
@@ -547,13 +455,18 @@ Putting sync live (#38):
 
    Keep a copy somewhere other than the laptop. (The server only holds
    ciphertext and reference data; people's own data lives on their devices.)
-2. **Delete the Vercel project.** Settings → General → Delete Project. This
-   removes the deployments, the `*.vercel.app` URL, both crons, the env vars
-   and the GitHub link.
-3. **Delete the Turso database** (`turso db destroy <db-name>`). This is
+3. **Delete the Vercel project**, before the removal is merged: without
+   `web/vercel.json` its next deploy fails or publishes something broken.
+   Settings → General → Delete Project. This removes the deployments, the
+   `*.vercel.app` URL, both crons, the env vars and the GitHub link.
+4. **Delete the Turso database** (`turso db destroy <db-name>`). This is
    permanent.
-4. **Clean up locally.** Remove the `DATABASE_URL` and `DATABASE_AUTH_TOKEN`
-   values from `web/.env` / `web/.env.local`.
+5. **Google sign-in** (only if Drive backups were set up for it): remove
+   `pernce.vercel.app` from the authorized domains, JavaScript origins and
+   redirect URIs of the Google Cloud project.
+6. **Clean up locally**: `web/.env.turso`, `web/.env.local` (a Vercel token),
+   the `.vercel/` folders, and a `SYNC_URL` in `mobile/.env.local` that
+   still names pernce.vercel.app (local phone builds read it).
 
 Not affected: the apps' local data (offline-first), and CI (`db:verify` runs
 on in-memory libSQL).

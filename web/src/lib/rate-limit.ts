@@ -6,11 +6,9 @@ declare global {
 }
 
 // Used by src/sync/accounts.ts for the sign-in limiters. The store lives on
-// globalThis, so it survives hot reloads in dev and warm invocations of a
-// serverless instance, and is lost on a cold start. Each instance (or
-// Worker isolate) throttles independently, so this is a modest brake rather
-// than a hard limit: on Vercel it still raises the cost of a brute-force run
-// with no extra infrastructure, but on Workers it is weak (see
+// globalThis, so it survives hot reloads in dev, and is lost on a restart. Each
+// Worker isolate throttles independently, so on Workers this is a weak brake
+// behind the Rate Limiting bindings (src/middleware/rateLimit.ts; see
 // docs/web-deployment.md, "Rate limiting on Workers").
 const attempts = globalThis.__pernce_login_attempts__ ?? new Map<string, Bucket>();
 globalThis.__pernce_login_attempts__ = attempts;

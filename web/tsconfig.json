@@ -1,8 +1,7 @@
 {
-  // The server: what Vercel's build and the Worker bundle. Checked with
-  // production dependencies only (`pnpm run build`), so nothing here may
-  // import a devDependency; node.ts, the tests and the scripts are in
-  // tsconfig.tools.json.
+  // The server: what the Worker bundles (`pnpm run build` checks it). Nothing
+  // here may import a devDependency; node.ts, the tests and the scripts are
+  // in tsconfig.tools.json.
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["esnext"],

@@ -7,8 +7,8 @@ import { createSyncContext } from "./sync/context";
 import type { AppEnv } from "./types";
 
 /** The API on Cloudflare Workers (api.pernce.com): the same app as
- * src/node-app.ts with D1 bound as `DB` (wrangler.jsonc) instead of libSQL, and
- * Cron Triggers instead of Vercel Cron. Everything the app reads comes from
+ * src/node.ts with D1 bound as `DB` (wrangler.jsonc) instead of libSQL, and
+ * Cron Triggers. Everything the app reads comes from
  * the Worker's `env` (vars, secrets, bindings) per request; Workers have no
  * process.env at import time.
  *

@@ -12,9 +12,8 @@ function sameSecret(given: string, expected: string): boolean {
   return timingSafeEqual(digest(given), digest(expected));
 }
 
-// Vercel Cron calls these on a schedule (web/vercel.json) with
-// `Authorization: Bearer $CRON_SECRET`: set CRON_SECRET as an env var and
-// Vercel adds the header itself. They're reachable by anyone on the
+// Run the scheduled jobs by hand, with `Authorization: Bearer $CRON_SECRET`
+// (the Worker's Cron Triggers don't use these routes). They're reachable by anyone on the
 // internet, so they fail closed: never skip the check if CRON_SECRET isn't
 // configured, instead of leaving them wide open.
 

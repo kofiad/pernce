@@ -56,7 +56,7 @@ export class SyncV2Error extends Error {
 export type DeviceSigner = { deviceId: string; sign(message: Uint8Array): Promise<Uint8Array> };
 
 export type SyncV2ApiOptions = {
-  /** The server's origin, e.g. "https://pernce.vercel.app". It is also the
+  /** The server's origin, e.g. "https://api.pernce.com". It is also the
    * audience devices sign for (SYNC_PUBLIC_ORIGIN on the server). */
   baseUrl: () => string | null;
   /** Null until this device is linked. */

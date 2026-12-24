@@ -83,7 +83,7 @@ flowchart LR
   rates["jsDelivr, or its mirror<br/>public exchange rates"] -->|"today's and past rates"| app
   rates --> fx
   app <-->|"encrypted records (optional)"| sync
-  server -.- hosts["Hosts: Vercel + Turso (personal, live)<br/>Cloudflare Workers + D1 (public, live)"]
+  server -.- hosts["Host: Cloudflare Workers + D1"]
   site["pernce.com: landing page, and the offline app at /app<br/>as static files on Cloudflare"] -.->|"serves"| app
 ```
 
@@ -93,8 +93,7 @@ flowchart LR
   and the web. Everything lives in a local SQLite database; balances are
   derived from the ledger.
 - `web/` (`@pernce/web`): one Hono app serving the sync API, public FX rates
-  and the crons. It stores only ciphertext for sync, and on Vercel also
-  hosts the personal web app.
+  and the crons. It stores only ciphertext for sync.
 
 ## Developer quick start
 

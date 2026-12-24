@@ -5,7 +5,7 @@ import type { RateLimitEnv } from "./middleware/rateLimit";
 import type { SyncContext, SyncEnv } from "./sync/context";
 
 /** Everything the app reads from its host's environment: process.env on
- * Node and Vercel, the Worker's vars, secrets and bindings on Cloudflare.
+ * Node, the Worker's vars, secrets and bindings on Cloudflare.
  * It is always read per request (`readEnv(c)`, src/env.ts), never at
  * import time. */
 export type AppEnv = SyncEnv &
@@ -15,7 +15,7 @@ export type AppEnv = SyncEnv &
   /** `Authorization: Bearer <this>` authenticates the cron routes. */
   CRON_SECRET?: string;
   /** Origins allowed to call the API from a browser, comma-separated, e.g.
-   * https://pernce.com. Unset on Vercel, where the web app is same-origin. */
+   * https://pernce.com. */
   ALLOWED_ORIGINS?: string;
   /** The old name of ALLOWED_ORIGINS (development: http://localhost:8081). */
   WEB_APP_ORIGINS?: string;

@@ -5,10 +5,10 @@ import { describe, test } from "node:test";
 import { webAppFiles } from "../src/web-app-files";
 import { testApp } from "./helpers";
 
-// The web app's files and SPA fallback as the Node server and the Vercel function serve them
-// (Vercel and Cloudflare do the same with vercel.json and _headers, which
-// can't run here). What must hold on every host: app paths get the
-// cross-origin isolation headers, /api never does, and the API wins.
+// The web app's files and SPA fallback as the browser tests' server serves
+// them (tests/e2e-sync/server.ts; pernce.com's Worker has its own tests).
+// App paths get the cross-origin isolation headers, /api never does, and the
+// API wins.
 const staticFiles = webAppFiles([join(import.meta.dirname, "fixtures", "app")]);
 
 describe("web app files and SPA fallback", async () => {
@@ -129,7 +129,7 @@ describe("an export that isn't there (no index.html)", async () => {
   });
 });
 
-describe("without static files (the API Worker, Vercel's function)", async () => {
+describe("without static files (the API Worker, the local server)", async () => {
   const t = await testApp();
   test("a non-API path is a JSON 404", async () => {
     const res = await t.request("/settings");

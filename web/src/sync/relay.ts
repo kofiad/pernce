@@ -19,7 +19,7 @@ import type { AccessClaims } from "./tokens";
  * the account's seq and kept 30 days, and handoffs stored as chunks. The
  * server can't read either; it only orders, stores and deletes. */
 
-/** Bounds one pull response, well under Vercel's 4.5 MB limit. */
+/** Bounds one pull response. */
 const PULL_MAX_BYTES = 2 * 1024 * 1024;
 const PUSH_ATTEMPTS = 6;
 const RESET_DEVICES_TTL_MS = 90 * 24 * 3_600_000;

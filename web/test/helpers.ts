@@ -39,7 +39,7 @@ export async function memoryDb(): Promise<DbClient> {
 
 export type TestApp = Awaited<ReturnType<typeof testApp>>;
 
-/** The Hono app wired like src/node-app.ts but over a given database, a mailer
+/** The Hono app wired like src/node.ts but over a given database, a mailer
  * that keeps the emails, and a clock the test can move. `env` is what each
  * request gets as its bindings (secrets, ALLOWED_ORIGINS...). */
 export async function testApp(

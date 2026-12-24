@@ -9,12 +9,9 @@ export type LibsqlEnv = { DATABASE_URL?: string; DATABASE_AUTH_TOKEN?: string };
 
 let cached: { key: string; db: DbClient } | null = null;
 
-/** libSQL for the Vercel host, local development and the scripts: a
- * `file:local.db` SQLite file, or a Turso `libsql://…` database (the
- * personal instance). Connects on first use rather than at import, so the
- * server builds without database settings (Vercel preview builds, whose
- * settings are Production-only), and the client is reused across requests
- * on a warm instance. */
+/** libSQL for the local Node server and the scripts: a `file:local.db`
+ * SQLite file, or a remote `libsql://…` database. Connects on first use
+ * rather than at import, and the client is reused across requests. */
 export function libsqlFromEnv(env: LibsqlEnv): DbClient {
   const url = env.DATABASE_URL;
   if (!url) {

@@ -7,7 +7,7 @@ import { sql } from "drizzle-orm";
  * holds ciphertext. People's money lives in the app (mobile/, also the web
  * app), never here in plaintext.
  *
- * Runs on Turso (libSQL) for the personal Vercel instance and on D1 later:
+ * Runs on D1 (api.pernce.com) and on libSQL (local development and tests):
  *
  * - Dates are INTEGER milliseconds; ids are UUIDs made in JS
  *   (crypto.randomUUID works on Node and Workers).

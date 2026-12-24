@@ -4,9 +4,7 @@
 // web build of the app, which syncs with https://api.pernce.com (no SYNC_URL:
 // app.config.ts's default), under /app (WEB_BASE_URL=/app, so Expo prefixes
 // every URL it makes and pwa.mjs does the same for the manifest and service
-// worker). The personal build is `pnpm run build:app`, into public/ for the
-// Vercel instance, syncing with its own origin, with the app at its root and
-// no landing page; the two never share a directory.
+// worker).
 //
 //   pnpm --filter @pernce/web build:store-app
 import { createHash } from "node:crypto";

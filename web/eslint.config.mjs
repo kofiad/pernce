@@ -42,11 +42,9 @@ export default defineConfig([
     },
   },
   globalIgnores([
-    // The web app's export (pnpm run build:app) and the public store app's
-    // (pnpm run build:store-app), linted in mobile/.
-    "public/**",
+    // pernce.com's build (pnpm run build:store-app); the app is linted in mobile/.
     "public-store/**",
-    // The personal export for the sync e2e harness (build:app:e2e).
+    // The web app's export for the sync e2e harness (build:app:e2e).
     "public-e2e/**",
     // wrangler's local state and build output.
     ".wrangler/**",
@@ -55,8 +53,6 @@ export default defineConfig([
     // Playwright output.
     "test-results/**",
     "playwright-report/**",
-    // The Vercel function bundle (scripts/bundle-server.mjs).
-    "server.mjs",
     // Test fixtures standing in for the web app's export.
     "test/fixtures/**",
   ]),

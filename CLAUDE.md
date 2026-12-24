@@ -8,11 +8,9 @@ Personal multi-currency finance tracker. Three packages, versioned and
 released together:
 
 - `web/` — `@pernce/web`, the server: one framework-neutral Hono app (API
-  only: sync, `/api/fx`, crons), SQLite via Drizzle, on two hosts: Vercel
-  (personal instance, Node, Turso/libSQL, `src/node-app.ts`, bundled into `web/server.mjs`) and Cloudflare
-  Workers (public API, D1, `src/worker.ts`; live at api.pernce.com).
-  On Vercel it also hosts the personal web app: the build exports it into
-  `web/public/` (generated, git-ignored), served at every non-API path.
+  only: sync, `/api/fx`, crons), SQLite via Drizzle, on Cloudflare Workers
+  (D1, `src/worker.ts`; live at api.pernce.com). `src/node.ts` runs it
+  locally on libSQL.
   Read `web/AGENTS.md` before touching it (layout, how the db and env reach
   the app per request, the D1 and production-dependency rules).
 - `core/` — `@pernce/core`, framework-free money logic shared by both apps.
@@ -30,18 +28,17 @@ From the repo root (root scripts forward to `web/`, except `test`/`core:build`):
 
 ```bash
 pnpm install                           # pnpm only (packageManager in package.json)
-pnpm run dev                           # Hono server on Node :3000 (web/.env.local), serves web/public/
+pnpm run dev                           # Hono server (API) on Node :3000 (web/.env.local)
 pnpm run dev:worker                    # the Cloudflare Worker build (wrangler dev, local D1)
 pnpm run lint                          # web ESLint
 pnpm --filter @pernce/web typecheck   # server (prod deps) + tools tsconfig
-pnpm --filter @pernce/web build       # what Vercel runs after build:app (tsc --noEmit)
+pnpm --filter @pernce/web build       # type-check of the server alone (tsc --noEmit)
 pnpm test                              # core tests (tsx --test core/src/*.test.ts)
 pnpm run test:web                      # HTTP tests of the app + Worker handlers on local D1
 pnpm run db:verify                     # sync server checks on in-memory libSQL
 pnpm run db:verify:d1                  # the same checks on a local Cloudflare D1 (workerd)
 pnpm --filter @pernce/web test:client  # the mobile sync v2 client against the real server (needs mobile deps)
 pnpm run build:worker                  # wrangler dry-run bundle of the API Worker (no login)
-pnpm run build:app                     # personal web export -> web/public/
 pnpm run build:store-app               # pernce.com: landing page (web/site/) + store app under /app -> web/public-store/
 pnpm run test:site                     # Playwright tests of pernce.com on wrangler dev (build:store-app first)
 pnpm --filter @pernce/web site:screenshots   # regenerate the landing page screenshots (web/site/img/)
@@ -65,7 +62,7 @@ pnpm expo run:ios|android # dev build (Expo Go won't work: native quick-actions 
 
 CI (`.github/workflows/ci.yml`) runs: `pnpm audit`, `pnpm test`, lint, web
 typecheck, web `build`, web tests, `db:verify`, `db:verify:d1`, `build:worker`,
-`core:build`, then mobile audit/typecheck/lint/test and the personal web export, and a
+`core:build`, then mobile audit/typecheck/lint/test, and a
 `site` job (build:store-app, the app Worker dry run, `test:site`).
 
 ## Architecture
@@ -107,16 +104,12 @@ typecheck, web `build`, web tests, `db:verify`, `db:verify:d1`, `build:worker`,
   `syncBatch.ts`, `syncWire.ts`. Design: `docs/sync.md` (summary),
   `docs/sync-v2-plan.md` (details). Sync is free and in every build: one
   build, whose `SYNC_URL` (`mobile/app.config.ts`) defaults to
-  https://api.pernce.com (`same-origin` for the personal Vercel web app).
+  https://api.pernce.com.
   Encrypted backups too (file export everywhere, automatic backups to
   iCloud Drive on iOS and to Google Drive on Android and the web:
   `mobile/README.md`, "Backups"). See `mobile/README.md`, "Sync".
-- **Web app**: `mobile/` also runs in the browser (Expo web). Two builds:
-  the personal one (https://pernce.vercel.app), exported with
-  `SYNC_URL=same-origin` into `web/public/` by `pnpm --filter @pernce/web
-  build:app` and served by the Vercel server from the same origin, so it
-  syncs with its own origin, app at its root, no landing page; and the
-  store one (syncing with https://api.pernce.com), built
+- **Web app**: `mobile/` also runs in the browser (Expo web). One
+  build, syncing with https://api.pernce.com, built
   with `WEB_BASE_URL=/app` into `web/public-store/app/` by `build:store-app`
   and served at https://pernce.com/app by a Cloudflare Workers
   static-assets Worker (`pernce-app`) with a script in front
@@ -126,16 +119,12 @@ typecheck, web `build`, web tests, `db:verify`, `db:verify:d1`, `build:worker`,
   browser by `pnpm run test:site` (Playwright, after `build:store-app`). There are no server-rendered pages. Web-specific
   behaviour and gotchas: `mobile/README.md`, "Web". Use `showAlert()`
   rather than `Alert.alert` so messages show on web.
-- **Deployment**: two hosts for the one Hono app (`web/`), all on free
-  tiers. (1) Personal instance on Vercel Hobby: one project, `pernce`
-  (https://pernce.vercel.app, Turso database), the API and the personal web
-  app; install/build/headers/crons and the function's included files in `web/vercel.json`. (2)
-  Cloudflare, public: the store web app, live at https://pernce.com
-  (`web/wrangler.app.jsonc`, deployed with `deploy:store-app`), and the API
-  Worker for https://api.pernce.com (`web/wrangler.jsonc`: D1, Cron
-  Triggers, Rate Limiting bindings, CORS for pernce.com), live since
-  2026-12-24; the store app syncs with it. Status, measurements and the owner's checklist:
-  `docs/web-deployment.md`.
+- **Deployment**: Cloudflare, all on free tiers, deployed by hand: the web
+  app at https://pernce.com (`web/wrangler.app.jsonc`, `deploy:store-app`)
+  and the API Worker for https://api.pernce.com (`web/wrangler.jsonc`: D1,
+  Cron Triggers, Rate Limiting bindings, CORS for pernce.com), live since
+  2026-12-24; the app syncs with it. Status, measurements and the owner's
+  checklist: `docs/web-deployment.md`.
 - Keep `mobile/src/data/` and `mobile/src/sync/` free of React Native/Expo
   imports — their tests run in plain Node.
 - **Roadmap**: `docs/roadmap.md` decides what's going ahead: Pernce is
@@ -150,7 +139,7 @@ typecheck, web `build`, web tests, `db:verify`, `db:verify:d1`, `build:worker`,
 ## Rules
 
 - Always use Playwright for any test or check that needs a browser: the
-  web app (personal or store build), `docs/design/pernce-artboard.html`,
+  web app, `docs/design/pernce-artboard.html`,
   and anything else rendered in a page. Drive it headless with Playwright
   (screenshots, console errors, interactions), not the Chrome extension,
   manual browser checks or ad-hoc scripts, and say what it showed. A design
@@ -164,8 +153,8 @@ typecheck, web `build`, web tests, `db:verify`, `db:verify:d1`, `build:worker`,
   `pnpm run version:set <ver>`, never by hand. Releases: see "Releases"
   in CONTRIBUTING.md and `CHANGELOG.md` (tag push runs `release.yml`).
 - Builds must stay warning-free: see "Keeping builds warning-free" in
-  `docs/development.md`. Vercel installs `web/` without devDependencies, so anything
-  the server or `pnpm run build` needs (Hono, Drizzle, TypeScript) goes in
+  `docs/development.md`. Anything the server or
+  `pnpm run build` needs (Hono, Drizzle, TypeScript) goes in
   `dependencies`. Packages with install scripts
   need `allowBuilds` approval, and dependency overrides go in `overrides`
   (root and `mobile/` `pnpm-workspace.yaml`). pnpm doesn't hoist: declare

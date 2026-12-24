@@ -29,8 +29,7 @@ sync or the FX API:
    pnpm run db:seed      # currencies and starter FX rates
    ```
 
-4. **Run it**: `pnpm run dev` (the Hono server on Node, port 3000: the API
-   and `web/public/`, with the same SPA fallback and headers as Vercel;
+4. **Run it**: `pnpm run dev` (the Hono server on Node, port 3000: the API;
    `.env.local` is read at start), and in another terminal the app pointed
    at it:
 
@@ -40,20 +39,17 @@ sync or the FX API:
    ```
 
    `SYNC_URL` is needed here because the dev server (port 8081) isn't the
-   sync server (unset, the app would use https://api.pernce.com); the
-   personal hosted web app uses its own origin (`SYNC_URL=same-origin`). A dev build on a
+   sync server (unset, the app would use https://api.pernce.com). A dev build on a
    phone needs your machine's LAN address instead of `localhost`.
-5. **Check the production build** (the app and the API from one server,
-   as Vercel serves them):
+5. **Check the production build** (the landing page and the app, as
+   pernce.com serves them):
 
    ```bash
-   pnpm --filter @pernce/web build:app   # personal web export into web/public/
-   pnpm start                            # http://localhost:3000
+   pnpm run build:store-app
+   pnpm --filter @pernce/web dev:store-app   # http://localhost:8788
    ```
 
-   `pnpm start` runs with `NODE_ENV=production`, so sign-up needs SMTP; for
-   a sign-up you can finish without email, run `pnpm run dev` on the same
-   export instead.
+   This build always syncs with https://api.pernce.com.
 6. **Verify**: `pnpm run db:verify` runs the sync server through sign-up,
    sessions, push/pull, last-writer-wins, racing pushes, quotas and resets
    on an in-memory SQLite database; `pnpm run db:verify:d1` runs the same
@@ -70,23 +66,11 @@ sync or the FX API:
 
 ## Keeping builds warning-free
 
-`web/vercel.json` installs production dependencies only
-(`pnpm install --frozen-lockfile --prod`, in `web/` and `mobile/`), so dev tooling
-like ESLint and drizzle-kit never reaches the Vercel build and its
-deprecation notices stay out of the log. The app's web export must run on
-`mobile/`'s production dependencies too. Anything the server (`web/src/`, except the local Node server's two files) or
-`pnpm run build` needs (Hono, Drizzle, TypeScript, `@types/node`) must be
-in `web/package.json` `dependencies`, not `devDependencies`. Dev tooling is
+Anything the server (`web/src/`, except the local Node server's `node.ts`) or
+`pnpm run build` needs (Hono, Drizzle, TypeScript, `@types/node`) goes in
+`web/package.json` `dependencies`, not `devDependencies`. Dev tooling is
 type-checked separately (`web/tsconfig.tools.json`) and CI runs both:
 `pnpm --filter @pernce/web typecheck`.
-
-The build command runs its scripts with
-`--config.verify-deps-before-run=false`. `core` has only
-devDependencies, so a `--prod` install leaves it without a
-`node_modules`, and pnpm's check before each `pnpm run` takes that for an
-out-of-date install: it warns ("Workspace package @pernce/core has
-dependencies but does not have a modules directory") and installs
-everything again.
 
 `mobile/pnpm-workspace.yaml` overrides `esbuild` to `^0.28.2`, like the root, so
 drizzle-kit's `@esbuild-kit/*` loader doesn't pull in a vulnerable esbuild.
@@ -150,14 +134,13 @@ The root `pnpm run …` scripts forward to the `web/` package (except
 `test`/`core:build`); `mobile/` has its own (see `mobile/README.md`).
 
 ```
-web/                   @pernce/web — the server: one Hono app, two hosts
+web/                   @pernce/web — the server: one Hono app
   src/
     create-app.ts       the app: routes, CORS, app-shell headers; the host
                         hands it the database and settings per request
-    node-app.ts         Node entry (libSQL): bundled into web/server.mjs,
-                        the Vercel function
     worker.ts           Cloudflare Worker entry (D1, scheduled() crons)
-    node.ts             the local server; web-app-files.ts serves public/
+    node.ts             the local server (libSQL)
+    web-app-files.ts    serves a web export; used by the browser tests
     routes/             /api/sync/*, /api/fx, /api/cron/*
     middleware/         CORS, COOP/COEP headers for app paths
     db/
@@ -170,12 +153,8 @@ web/                   @pernce/web — the server: one Hono app, two hosts
                          records.ts (push/pull), tokens.ts
     cron.ts              the two scheduled jobs (HTTP and Cron Trigger)
   test/                  HTTP tests, Worker tests (local D1)
-  public/                the personal web app, exported by `pnpm run
-                         build:app` (generated, git-ignored)
   public-store/          the public store web app, `build:store-app`
                          (generated, git-ignored)
-  vercel.json            Hono framework, build, headers, crons, public/ into
-                         the function
   wrangler.jsonc         the API Worker (D1, crons, CORS origin)
   wrangler.app.jsonc     the public app Worker (static assets); cloudflare/
                          holds its _headers

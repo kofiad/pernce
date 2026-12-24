@@ -16,7 +16,7 @@ The agent starts every session from instructions checked into the repo. You can 
   - Builds must stay warning-free (see "Keeping builds warning-free" in `docs/development.md`).
   - `docs/design/` is the single source of truth for design; when code and the docs disagree, the docs win. Design work happens in place there.
   - `mobile/src/data/` and `mobile/src/sync/` must stay free of React Native and Expo imports so their tests run in plain Node.
-- **[`web/AGENTS.md`](../web/AGENTS.md)** (`web/CLAUDE.md` just includes it) holds the server rules: D1 compatibility (no interactive transactions, all-or-nothing writes through `runBatch()`, inserts under 100 bound parameters), no globals for config or the database, the same API on both hosts, and which dependencies must be production dependencies.
+- **[`web/AGENTS.md`](../web/AGENTS.md)** (`web/CLAUDE.md` just includes it) holds the server rules: D1 compatibility (no interactive transactions, all-or-nothing writes through `runBatch()`, inserts under 100 bound parameters), no globals for config or the database, the same API on Workers and Node, and which dependencies must be production dependencies.
 - **[`mobile/AGENTS.md`](../mobile/AGENTS.md)** tells the agent not to trust its training data for Expo APIs and to read the versioned docs first, to use `pnpm expo install` rather than `pnpm add`, never to hand-edit the generated `ios/` and `android/` folders, and to run lint and typecheck before declaring a task done.
 
 The Claude Code features I leaned on most were plan mode, subagents, skills and MCP servers. Skills and `CLAUDE.md` together are what made Claude do what I needed, when and how I needed it.
@@ -25,7 +25,7 @@ The Claude Code features I leaned on most were plan mode, subagents, skills and 
 
 Instructions are only requests. These are the checks that don't depend on the agent remembering them.
 
-**CI** ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs on every pull request and on pushes to `main`, and a release tag runs it again before releasing. The `verify` job runs `pnpm audit` on the server and core packages, core tests, lint, the web typecheck and build, the web tests, `db:verify` (in-memory libSQL), `db:verify:d1` (a local Cloudflare D1), the Worker dry-run bundle, and the core build. It also checks that package versions match the tag and that the CHANGELOG has a section for it. The `mobile` job runs `pnpm audit` on the app's own packages, typecheck, lint and tests, and builds the personal web export. The `site` job builds the landing page and the store (offline-only) web app, fails if the store app contains the personal variant marker, and runs the browser tests. The root audit ignores one advisory, in build tooling with no fix yet (see `docs/development.md`).
+**CI** ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs on every pull request and on pushes to `main`, and a release tag runs it again before releasing. The `verify` job runs `pnpm audit` on the server and core packages, core tests, lint, the web typecheck and build, the web tests, `db:verify` (in-memory libSQL), `db:verify:d1` (a local Cloudflare D1), the Worker dry-run bundle, and the core build. It also checks that package versions match the tag and that the CHANGELOG has a section for it. The `mobile` job runs `pnpm audit` on the app's own packages, typecheck, lint and tests. The `site` job builds the landing page and the store (offline-only) web app, checks that the app syncs with api.pernce.com, and runs the browser tests. The root audit ignores one advisory, in build tooling with no fix yet (see `docs/development.md`).
 
 **Tests.** Counts go out of date, so run them instead. These are tests, not a coverage figure:
 
@@ -60,7 +60,7 @@ Instructions are only requests. These are the checks that don't depend on the ag
 
 **My advice.** Read the code and understand what's going on. Don't trust the AI blindly.
 
-**For the record.** The first release, 2026.10.0, shipped on 2026-09-30. I've used Pernce daily since September 2026, and the repo went public in November 2026. Hosting runs on free tiers (Vercel Hobby, Turso, Cloudflare), so hosting has cost nothing beyond the domain. That doesn't include Claude Code.
+**For the record.** The first release, 2026.10.0, shipped on 2026-09-30. I've used Pernce daily since September 2026, and the repo went public in November 2026. Hosting runs on free tiers (Cloudflare; Vercel Hobby and Turso too, until December 2026), so hosting has cost nothing beyond the domain. That doesn't include Claude Code.
 
 ## Try it yourself
 

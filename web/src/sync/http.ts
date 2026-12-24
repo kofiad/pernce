@@ -83,8 +83,9 @@ export async function requireDevice(c: C): Promise<AccessClaims> {
  * or the sign-up limit can be dodged by sending a fresh fake address. */
 export type ClientIp = (headers: Headers) => string;
 
-/** Vercel sets both headers itself (and Node development has no proxy). */
-export const vercelClientIp: ClientIp = (headers) =>
+/** The Node server: the headers a reverse proxy in front of it sets (it must
+ * overwrite them). Local development has no proxy. */
+export const proxyClientIp: ClientIp = (headers) =>
   headers.get("x-real-ip") ?? headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "unknown";
 
 /** Cloudflare sets CF-Connecting-IP itself. X-Forwarded-For is not used:

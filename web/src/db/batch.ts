@@ -3,7 +3,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import type * as schema from "./schema";
 
-/** The database every data-layer function takes: libSQL (Turso, local
+/** The database every data-layer function takes: libSQL (local
  * files, the in-memory databases scripts/ and test/ use) or Cloudflare D1.
  * Both are Drizzle async SQLite databases, so queries are written once;
  * the one thing that differs in type is `batch()`, which runBatch() wraps.

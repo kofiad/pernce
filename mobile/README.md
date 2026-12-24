@@ -108,20 +108,13 @@ into `extra.syncUrl`):
 - unset: <https://api.pernce.com>, the public API Worker
   (`web/wrangler.jsonc`; `../docs/web-deployment.md`). The store builds,
   phone and web (`build:store-app`), use it.
-- `same-origin`: the page's own origin, for a web build served by its own
-  sync server: the personal instance's `build:app` on Vercel. On phones it
-  means no default, so the create-account screen asks for the address.
 - any other `http(s)` address: that server, e.g. your own deployment of
   `web/`. The build stops on anything else.
 
 Set it in the shell, or once in `mobile/.env.local` (copy `.env.example`),
 which Expo reads for every command, native builds and `expo export`
 included (so a local web export talks to that server unless you override
-`SYNC_URL`). `ios:device:personal` builds for the personal instance:
-
-```bash
-TEAM_ID=JMM68997D7 pnpm run ios:device:personal   # SYNC_URL=https://pernce.vercel.app unless set
-```
+`SYNC_URL`).
 
 A device that already syncs keeps the server it signed in with (stored on
 the device), whatever the build's default. Every build has the sync native
@@ -258,18 +251,16 @@ project):
    a project (e.g. "Pernce") and enable the **Google Drive API**.
 2. **OAuth consent screen** (Google Auth Platform → Branding): app name
    Pernce, the support email, the logo, the home page
-   `https://pernce.com`, the privacy policy URL, and `pernce.com` (and
-   `pernce.vercel.app` if the personal web app backs up) as authorized
-   domains. Data access: add only `.../auth/drive.appdata`. It's
+   `https://pernce.com`, the privacy policy URL, and `pernce.com` as an authorized
+   domain. Data access: add only `.../auth/drive.appdata`. It's
    non-sensitive, so publishing to production needs only the basic
    verification (no security assessment). Until it's published, add your
    test accounts under Audience.
 3. **Web client** (Clients → Create → Web application): authorized
-   JavaScript origins `https://pernce.com` and `https://pernce.vercel.app`
+   JavaScript origins `https://pernce.com`
    (and `http://localhost:8081` for `expo start --web`); authorized
    redirect URIs are the app's root on each, with the trailing slash:
-   `https://pernce.com/app/`, `https://pernce.vercel.app/` (and
-   `http://localhost:8081/`). Its client ID is `GOOGLE_WEB_CLIENT_ID`.
+   `https://pernce.com/app/` (and `http://localhost:8081/`). Its client ID is `GOOGLE_WEB_CLIENT_ID`.
 4. **Android client** (Clients → Create → Android): package `com.pernce.app`
    (or the fork's `APP_ID`) and the SHA-1 of each signing certificate: the
    EAS/Play upload key (`eas credentials`), Google Play's app signing key
@@ -279,8 +270,7 @@ project):
    package and certificate.
 5. Set `GOOGLE_WEB_CLIENT_ID` wherever the app is built: `mobile/.env.local`
    for local builds, EAS environment variables for phone builds, and the
-   environment of `build:app` (Vercel) and `build:store-app` (pernce.com)
-   for the web exports. It's public (it ships in the app), not a secret.
+   environment of `build:store-app` (pernce.com) for the web export. It's public (it ships in the app), not a secret.
    After changing it, export with `--clear` once: Metro can keep the old
    app config in its cache.
 
@@ -312,11 +302,8 @@ stays mandatory: it's the only way in if the passkey is lost.
 - **Native**: `react-native-passkeys` (ASAuthorization, Credential Manager).
   The iOS entitlement `webcredentials:<PASSKEY_RP_ID>` comes from
   `app.config.ts`; the domain has to serve the association files below.
-- **Web**: WebAuthn called directly. The store app on `pernce.com/app` is
-  in the relying party's domain. The personal app on `pernce.vercel.app` is
-  allowed by `https://pernce.com/.well-known/webauthn` (related origin
-  requests, Chrome and Safari 18+); a browser without that support fails
-  the passkey and keeps the recovery key. On `localhost` the relying party
+- **Web**: WebAuthn called directly. The app on `pernce.com/app` is
+  in the relying party's domain. On `localhost` the relying party
   is `localhost` (dev and the Playwright test).
 - **Residual risk** (research §6, §7.4): the passkey and the backup sit with
   the same provider (iCloud Keychain and iCloud Drive, or Google Password
@@ -337,8 +324,9 @@ environment):
    the debug keystore for dev builds. Without it, `assetlinks.json` isn't
    written and passkeys fail on Android (no crash: the recovery key still
    works).
-3. `PASSKEY_ORIGINS` (default `https://pernce.vercel.app`): other web
-   origins allowed to use pernce.com passkeys.
+3. `PASSKEY_ORIGINS` (unset by default): other web origins allowed to use
+   pernce.com passkeys, written to `/.well-known/webauthn` (related origin
+   requests, Chrome and Safari 18+).
 4. Deploy pernce.com (`deploy:store-app`), then check
    `https://pernce.com/.well-known/apple-app-site-association` and
    `/.well-known/assetlinks.json` return JSON.
@@ -375,17 +363,10 @@ SYNC_URL=http://localhost:3000 pnpm expo start --web   # dev server
 pnpm expo export -p web      # static build in dist/ (syncs with api.pernce.com)
 ```
 
-The personal sync server hosts its own web app: its Vercel build runs the
-export with `SYNC_URL=same-origin` into `web/public/` (`pnpm --filter
-@pernce/web build:app`) and serves it
-at <https://pernce.vercel.app>, next to the API, with an SPA fallback and
-the headers below (`web/vercel.json`; the local Node server,
-`web/src/web-app-files.ts`, does the same). So the hosted app syncs with
-its own origin (`window.location.origin`, `src/lib/syncFeature.ts`), and
-needs no CORS. The dev server is on another port: point it at the server
-with `SYNC_URL`, and the server allows its origin with `ALLOWED_ORIGINS`
-(`web/.env.example`). `docs/development.md`, "Local setup (server)", has
-both, and the production-like check.
+The dev server is on another port than the sync server: point it at the
+server with `SYNC_URL`, and the server allows its origin with
+`ALLOWED_ORIGINS` (`web/.env.example`). `docs/development.md`, "Local setup
+(server)", has both, and the production-like check.
 
 The **store** web export is the public web app at
 <https://pernce.com/app> (see `docs/web-deployment.md`; the landing page is
@@ -398,8 +379,7 @@ headers below. A Cloudflare Workers static-assets Worker serves it
 fallback for `/app/*`).
 
 **`WEB_BASE_URL`** (build time, like `SYNC_URL`; read in `app.config.ts`)
-is the path the web export is served under. Unset, the app is at `/` (the
-personal build). `build:store-app` sets it to `/app`, which becomes
+is the path the web export is served under. Unset, the app is at `/`. `build:store-app` sets it to `/app`, which becomes
 `experiments.baseUrl`: Expo prefixes the bundle, font, wasm and worker URLs
 with it, and exposes it as `process.env.EXPO_BASE_URL` (`src/lib/webBase.ts`
 reads it for the service worker). `scripts/pwa.mjs <dir> /app` does the same
@@ -415,8 +395,8 @@ What differs on web:
 - **Database**: expo-sqlite runs SQLite as WebAssembly in a worker. Its
   synchronous API needs `SharedArrayBuffer`, so pages must be cross-origin
   isolated (`Cross-Origin-Embedder-Policy: require-corp`,
-  `Cross-Origin-Opener-Policy: same-origin`; `web/vercel.json`,
-  `web/cloudflare/_headers` and the Node server send them, and `metro.config.js` adds them to the dev server). Each
+  `Cross-Origin-Opener-Policy: same-origin`;
+  `web/cloudflare/_headers` and the site Worker send them, and `metro.config.js` adds them to the dev server). Each
   synchronous call spins the page's main thread until the worker answers,
   and with the database in OPFS that deadlocks in Safari (the worker's OPFS
   write waits on the spinning main thread). So `src/db/client.web.ts`
@@ -514,10 +494,10 @@ What differs on web:
   under the dialog. Hover is a `--hover` tint (`hoverTint()`), and
   keyboard focus is a `:focus-visible` ring injected by `useFocusRing()`.
 - **PWA** (install on an iPhone, no 7-day sideload refresh): in Safari open
-  https://pernce.vercel.app, Share, "Add to Home Screen". It then runs
+  https://pernce.com/app/, Share, "Add to Home Screen". It then runs
   standalone with its own storage, which iOS doesn't expire after a week
-  of disuse like Safari tabs. `scripts/pwa.mjs` (run by `build:app` after
-  the export) adds the manifest and iOS tags (`public/manifest.webmanifest`,
+  of disuse like Safari tabs. `scripts/pwa.mjs` (run by `build:store-app`
+  after the export) adds the manifest and iOS tags (`public/manifest.webmanifest`,
   icons in `public/`) to `index.html` and writes `sw.js`, which precaches
   the whole export so the app launches offline. A new build installs in
   the background and takes over the next time the app is opened
