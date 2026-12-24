@@ -18,6 +18,7 @@
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
+  "routes": [{ "pattern": "api.pernce.com", "custom_domain": true }],
   // Same two schedules as web/vercel.json's crons (UTC). scheduled() in
   // src/worker.ts matches on these exact strings (src/cron.ts).
   "triggers": { "crons": ["0 6 * * *", "30 6 * * *"] },
@@ -25,10 +26,7 @@
     {
       "binding": "DB",
       "database_name": "pernce",
-      // PLACEHOLDER: `wrangler d1 create pernce` prints the real id. Deploy
-      // fails until it is replaced. Local development (`wrangler dev`,
-      // `pnpm run db:migrate:d1:local`, tests) ignores it.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "214eea33-36d7-4ee1-93b6-34331e93b2ff",
       // drizzle-kit's migration files are plain SQL named NNNN_name.sql,
       // which is what `wrangler d1 migrations apply` reads.
       "migrations_dir": "drizzle"

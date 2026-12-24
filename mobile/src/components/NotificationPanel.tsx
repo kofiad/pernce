@@ -7,6 +7,7 @@ import { notifyChange } from "../data/changes";
 import { cloudBackupsOn } from "../data/cloudBackup";
 import { db } from "../db/client";
 import { cloudBackupsSupported } from "../lib/cloudBackups";
+import { cloudProvider } from "../lib/cloudProvider";
 import { useData } from "../lib/hooks";
 import { useT } from "../lib/i18n";
 import { RAIL_WIDTH, SIDE_WIDTH, useLayout } from "../lib/layout";
@@ -75,7 +76,7 @@ function Notification({ kind }: AppNotification) {
         <View style={{ flex: 1, gap: 4 }}>
           <T variant="label">{reminder ? t.notifications.backupDue : t.notifications.notSaving}</T>
           <T variant="caption" color={c.mute}>
-            {reminder ? (offerCloud ? t.notifications.backupDueCloudBody : t.notifications.backupDueBody) : t.notifications.notSavingBody}
+            {reminder ? (offerCloud ? t.notifications.backupDueCloudBody(cloudProvider === "icloud" ? t.backups.iCloudDrive : t.backups.googleDrive) : t.notifications.backupDueBody) : t.notifications.notSavingBody}
           </T>
         </View>
       </View>

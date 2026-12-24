@@ -2,9 +2,8 @@
 
 How the server and the web apps are hosted. Both hosts run the same Hono app
 from `web/`. The Vercel side (the personal instance) and the public store web app at
-pernce.com (Cloudflare) are live; the API Worker for api.pernce.com is built
-and tested, and the store app syncs with it; the owner deploys it from the
-checklist (#38). For status, free-plan measurements and the owner's checklist see
+pernce.com (Cloudflare) are live, and so is the API Worker the store app
+syncs with, api.pernce.com (#38). For status, free-plan measurements and the owner's checklist see
 [web-deployment.md](web-deployment.md); for local development see
 [development.md](development.md).
 
@@ -106,14 +105,14 @@ checklist, the free-plan measurements and the caveats are in
 - **API Worker** (`web/wrangler.jsonc`, <https://api.pernce.com>): `src/worker.ts`,
   the same Hono app with a D1 binding (`DB`), CORS for `ALLOWED_ORIGINS`
   (`https://pernce.com`), Cron Triggers for the two jobs and two Rate
-  Limiting bindings. **Built and tested, ready to deploy**: the store app
-  syncs with it, so deploy it before redeploying pernce.com. `pnpm --filter @pernce/web build:worker` bundles it
+  Limiting bindings. **Live since 2026-12-24.** The store app
+  syncs with it, so deploy API changes before redeploying pernce.com. `pnpm --filter @pernce/web build:worker` bundles it
   (`wrangler deploy --dry-run`: no login, nothing uploaded).
   `drizzle-kit`'s `web/drizzle/` SQL files are what `wrangler d1
-  migrations apply` reads (`migrations_dir`); the `database_id` in
-  `wrangler.jsonc` is a placeholder until `wrangler d1 create pernce`.
-  Secrets (`wrangler secret put`): `SESSION_SECRET`, `SMTP_USER`,
-  `SMTP_PASSWORD`. Its in-memory rate limiters don't work across isolates
+  migrations apply` reads (`migrations_dir`); a fork puts its own
+  `database_id` in `wrangler.jsonc` (`wrangler d1 create`).
+  Secrets (`wrangler secret put`): `SESSION_SECRET`, `SMTP_HOST`,
+  `SMTP_USER`, `SMTP_PASSWORD`. Its in-memory rate limiters don't work across isolates
   and scrypt sign-in is over the free plan's 10 ms CPU: read
   `docs/web-deployment.md` ("Free plan measurements", "Rate limiting")
   before making it public.

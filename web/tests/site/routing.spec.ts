@@ -132,8 +132,8 @@ test("the passkey files are JSON at /.well-known/, and a missing one is a 404 (#
   expect(related.status()).toBe(200);
   expect(related.headers()["content-type"]).toMatch(/^application\/json/);
   expect((await related.json()).origins).toContain("https://pernce.vercel.app");
-  // No Android fingerprint in this build: no assetlinks.json, and no redirect into the app.
+  // Without an Android fingerprint in the build: no assetlinks.json, and no redirect into the app.
   const links = await get(request, "/.well-known/assetlinks.json");
-  expect(links.status()).toBe(404);
+  expect(links.status()).toBe(process.env.ANDROID_CERT_SHA256 ? 200 : 404);
   expect(links.headers()["location"]).toBeUndefined();
 });

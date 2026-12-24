@@ -10,7 +10,7 @@ released together:
 - `web/` — `@pernce/web`, the server: one framework-neutral Hono app (API
   only: sync, `/api/fx`, crons), SQLite via Drizzle, on two hosts: Vercel
   (personal instance, Node, Turso/libSQL, `src/node-app.ts`, bundled into `web/server.mjs`) and Cloudflare
-  Workers (public API, D1, `src/worker.ts`; built and tested, ready to deploy).
+  Workers (public API, D1, `src/worker.ts`; live at api.pernce.com).
   On Vercel it also hosts the personal web app: the build exports it into
   `web/public/` (generated, git-ignored), served at every non-API path.
   Read `web/AGENTS.md` before touching it (layout, how the db and env reach
@@ -133,9 +133,8 @@ typecheck, web `build`, web tests, `db:verify`, `db:verify:d1`, `build:worker`,
   Cloudflare, public: the store web app, live at https://pernce.com
   (`web/wrangler.app.jsonc`, deployed with `deploy:store-app`), and the API
   Worker for https://api.pernce.com (`web/wrangler.jsonc`: D1, Cron
-  Triggers, Rate Limiting bindings, CORS for pernce.com), built, tested and
-  measured against the Workers free plan; the store app syncs with it, and
-  the owner deploys it from the checklist. Status, measurements and the owner's checklist:
+  Triggers, Rate Limiting bindings, CORS for pernce.com), live since
+  2026-12-24; the store app syncs with it. Status, measurements and the owner's checklist:
   `docs/web-deployment.md`.
 - Keep `mobile/src/data/` and `mobile/src/sync/` free of React Native/Expo
   imports — their tests run in plain Node.

@@ -83,7 +83,7 @@ flowchart LR
   rates["jsDelivr, or its mirror<br/>public exchange rates"] -->|"today's and past rates"| app
   rates --> fx
   app <-->|"encrypted records (optional)"| sync
-  server -.- hosts["Hosts: Vercel + Turso (personal, live)<br/>Cloudflare Workers + D1 (built, not deployed)"]
+  server -.- hosts["Hosts: Vercel + Turso (personal, live)<br/>Cloudflare Workers + D1 (public, live)"]
   site["pernce.com: landing page, and the offline app at /app<br/>as static files on Cloudflare"] -.->|"serves"| app
 ```
 

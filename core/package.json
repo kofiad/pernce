@@ -1,6 +1,6 @@
 {
   "name": "@pernce/core",
-  "version": "2026.11.2",
+  "version": "2026.12.0",
   "private": true,
   "description": "Framework-free money logic shared by the Pernce web and mobile apps.",
   "license": "AGPL-3.0-only",

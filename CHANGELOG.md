@@ -10,6 +10,20 @@ release pages are not public.
 
 ## [Unreleased]
 
+## [2026.12.0] - 2026-12-24
+
+Sync is now public and free: https://pernce.com and the apps sync through
+https://api.pernce.com, end-to-end encrypted, with no password.
+
+**Before you update:** update every device you sync before editing on any of
+them. This version can't exchange full histories with older builds, changes
+how some currencies are stored, and **you can't go back to an older version**
+(see "currencies follow their ISO 4217 decimals" below). Devices that synced
+with an older version have to be linked again; their data stays on them.
+
+**Known limits:** the emails the server sends, and the camera and Face ID
+permission prompts, are in English only.
+
 ### Added
 
 - **Automatic encrypted backups to iCloud Drive** (iPhone and iPad, every
@@ -77,7 +91,7 @@ release pages are not public.
   logging a device out renews the keys (also monthly); recovery uses the
   email and the recovery key; start over erases the relay copy. The server
   keeps sealed batches of changes for 30 days, never every record.
-  Personal build only for now. **Breaking:** the server drops the v1 sync
+  **Breaking:** the server drops the v1 sync
   tables (migrations 0005, 0006, 0007); devices forget their v1 sync state on
   upgrade and queue every local row for the account they link to. Follow
   docs/sync-v2-plan.md, section 8, before deploying. Emailed codes allow
@@ -100,7 +114,7 @@ release pages are not public.
 - pernce.com describes sync as live and free (#39): the landing page's
   privacy band says how linking, the 30-day relay and backups work, and
   the privacy notice names the sync relay (Cloudflare, what it keeps and
-  for how long), the email sender (Gmail) and automatic backups to the
+  for how long), the email sender (Zoho Mail) and automatic backups to the
   user's own iCloud Drive or Google Drive.
 
 ### Removed
@@ -109,6 +123,11 @@ release pages are not public.
 
 ### Fixed
 
+- **Android app crashing on open** in release builds made with the background
+  sync task: the build removed the constructor of WorkManager's database
+  class. A build rule keeps it now (`mobile/plugins/withRoomKeepRule.js`).
+- The backup reminder said "iCloud Drive" on Android and the web, where
+  backups go to Google Drive.
 - Sync server: emails couldn't be sent from Cloudflare Workers, which don't
   allow the mailer's TLS connection by IP address. It now connects by name.
 - **Large histories can be sent to a new device** (#87). Above about 25,000
@@ -157,7 +176,7 @@ release pages are not public.
   XChaCha20-Poly1305, so a cut or rearranged file is refused. Continue on
   the recovery key screen stays disabled until the key is saved (a
   `pernce-recovery-key.txt` download on the web), and a new key is kept
-  only then. Automatic backups to iCloud and Google Drive come next.
+  only then.
 
 ### Added
 

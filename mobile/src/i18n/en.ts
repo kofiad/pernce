@@ -692,7 +692,7 @@ export const en = {
       "This browser isn’t saving Pernce’s data. Its storage may be full. Keep this tab open, or you’ll lose your latest changes. Pernce keeps trying.",
     backupDue: "Back up your data",
     backupDueBody: "Your data is only on this device. Export it and keep the file somewhere else.",
-    backupDueCloudBody: "Your data is only on this device. Turn on encrypted backups to your iCloud Drive.",
+    backupDueCloudBody: (cloud: string) => `Your data is only on this device. Turn on encrypted backups to your ${cloud}.`,
   },
 
   errorScreen: {

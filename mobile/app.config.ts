@@ -135,6 +135,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ...(IOS_FREE_TEAM ? [] : ["react-native-cloud-storage"]),
     // Android's own device backup leaves the database out, in every build (#36).
     "./plugins/withBackupRules",
+    // Without it, Android release builds crash on launch (see the file).
+    "./plugins/withRoomKeepRule",
     [
       "expo-secure-store",
       // Its Android backup rule is in plugins/withBackupRules.js, with the database's.

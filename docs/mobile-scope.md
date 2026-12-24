@@ -15,7 +15,7 @@
 >   Cloudflare Worker, with a landing page at pernce.com.
 > - `web/` is one Hono app (API only: sync, `/api/fx`, crons) on SQLite via
 >   Drizzle. It runs on Vercel with Turso/libSQL (the personal instance) and
->   on Cloudflare Workers with D1 (api.pernce.com, ready to deploy). There is no
+>   on Cloudflare Workers with D1 (api.pernce.com). There is no
 >   Postgres or Neon.
 > - Sync is end-to-end encrypted, free and in every build (#38). The design as
 >   built, including where it differs from §5–6 below, is in `docs/sync.md`.

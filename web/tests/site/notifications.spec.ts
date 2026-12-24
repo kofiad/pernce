@@ -145,6 +145,13 @@ test("exporting from the backup reminder clears it, and Your data says when it w
   await importOldData(page);
   await bell(page).click();
   const panel = page.getByRole("dialog", { name: "Notifications" });
+  // Built with Google Drive backups, the reminder offers those instead.
+  if (process.env.GOOGLE_WEB_CLIENT_ID) {
+    await expect(panel.getByText("Turn on encrypted backups to your Google Drive.")).toBeVisible();
+    await panel.getByRole("button", { name: "Turn on backups" }).click();
+    await expect(page).toHaveURL(/\/app\/backups$/);
+    return;
+  }
   const download = page.waitForEvent("download");
   await panel.getByRole("button", { name: "Export data" }).click();
   expect((await download).suggestedFilename()).toMatch(/^pernce-backup-.*\.json$/);
